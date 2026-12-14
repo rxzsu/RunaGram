@@ -46,8 +46,37 @@ export function detectCountryByPhone(phone: string): Country | null {
   return sorted.find((c) => normalized.startsWith(c.dial)) ?? null
 }
 
+// digitsWithDial brings user input to a full international number (digits only).
+// Handles the usual "8 999 123-45-67" habit in +7 countries and numbers typed
+// without a country code, so TDLib never gets something like +78999123456.
+function digitsWithDial(raw: string, country: Country): string {
+  let digits = raw.replace(/\D/g, '')
+  const dialDigits = country.dial.replace(/\D/g, '')
+
+  if (dialDigits === '7') {
+    if (digits.startsWith('78') && digits.length === 12) {
+      // "+7" prefix is already in the field and the user typed "8" after it.
+      digits = '7' + digits.slice(2)
+    } else if (digits.length === 11 && digits.startsWith('8')) {
+      // Pasted "8 999 123-45-67".
+      digits = '7' + digits.slice(1)
+    } else if (digits.length === 10) {
+      digits = '7' + digits
+    }
+  } else if (digits && !digits.startsWith(dialDigits) && digits.length <= 10) {
+    digits = dialDigits + digits
+  }
+
+  return digits
+}
+
+// normalizePhoneNumber returns the value TDLib expects: "+" plus digits only.
+export function normalizePhoneNumber(raw: string, country: Country): string {
+  return '+' + digitsWithDial(raw, country)
+}
+
 export function formatPhoneNumber(raw: string, country: Country): string {
-  const digits = raw.replace(/\D/g, '')
+  const digits = digitsWithDial(raw, country)
   const dialDigits = country.dial.replace(/\D/g, '')
   if (!digits) return country.dial + ' '
 

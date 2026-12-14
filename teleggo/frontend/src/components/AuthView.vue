@@ -4,7 +4,7 @@ import { AnimatePresence, Motion } from 'motion-v'
 import QRCode from 'qrcode'
 import { useTelegramStore } from '../stores/telegram'
 import { TeleggoService } from '../../bindings/teleggo'
-import { detectCountryByPhone, detectDefaultCountry, formatPhoneNumber, type Country } from '../data/countries'
+import { detectCountryByPhone, detectDefaultCountry, formatPhoneNumber, normalizePhoneNumber, type Country } from '../data/countries'
 import CountryFlag from './CountryFlag.vue'
 
 const tg = useTelegramStore()
@@ -41,7 +41,11 @@ const onPhoneInput = (e: Event) => {
 }
 
 const submitFormattedPhone = () => {
-  const clean = '+' + phoneInput.value.replace(/\D/g, '')
+  const clean = normalizePhoneNumber(phoneInput.value, selectedCountry.value)
+  if (clean.replace(/\D/g, '').length < 8) {
+    tg.authError = 'Номер неполный — проверь код страны и количество цифр'
+    return
+  }
   tg.submitPhone(clean)
 }
 

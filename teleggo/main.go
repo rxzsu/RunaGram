@@ -3,6 +3,8 @@ package main
 import (
 	"embed"
 	"log"
+	"net/http"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -16,6 +18,7 @@ func init() {
 
 func main() {
 	teleggo := NewTeleggoService()
+	assetsHandler := application.AssetFileServerFS(assets)
 
 	app := application.New(application.Options{
 		Name:        appName,
@@ -25,7 +28,13 @@ func main() {
 			application.NewService(teleggo),
 		},
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, "/tdmedia/") {
+					teleggo.serveLocalMedia(w, r)
+					return
+				}
+				assetsHandler.ServeHTTP(w, r)
+			}),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,

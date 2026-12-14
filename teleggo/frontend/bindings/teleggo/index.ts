@@ -6,6 +6,6 @@ export {
     TeleggoService
 };
 
-export {
+export type {
     ProxySettings
 } from "./models.js";

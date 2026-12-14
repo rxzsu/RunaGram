@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { MessageItem } from '../stores/telegram'
+import { computed, ref } from 'vue'
+import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { formatCount, formatFeedDate } from '../utils/format'
 import { escapeHtml } from '../utils/richtext'
+import ForwardHeader from './ForwardHeader.vue'
 
 const props = defineProps<{
   msg: MessageItem
@@ -18,32 +19,107 @@ const emit = defineEmits<{
   edit: []
   forward: []
   comments: []
+  'video-note': [msg: MessageItem]
 }>()
 
+const tg = useTelegramStore()
 const bodyHtml = computed(() => props.msg.html ?? escapeHtml(props.msg.text))
+const noteVideoRef = ref<HTMLVideoElement | null>(null)
+
+function toggleNoteVideo() {
+  const el = noteVideoRef.value
+  if (!el) return
+  if (el.paused) void el.play().catch(() => {})
+  else el.pause()
+}
 </script>
 
 <template>
   <div class="group relative w-full max-w-[560px] self-start">
     <div class="overflow-hidden rounded-2xl bg-[#1c1c1e]">
-      <div v-if="props.msg.photoUrl" class="relative">
-        <img
-          :src="props.msg.photoUrl"
-          @click="emit('preview', props.msg.photoUrl!)"
-          :class="[
-            'cursor-pointer object-cover transition hover:opacity-95',
-            props.msg.isVideoNote
-              ? 'mx-auto my-3 h-28 w-28 rounded-full'
-              : 'max-h-[420px] w-full',
-          ]"
-        />
-        <div v-if="props.msg.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div class="flex h-11 w-11 items-center justify-center rounded-full bg-black/55">
-            <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M8 5l11 7-11 7z" />
-            </svg>
-          </div>
+      <div v-if="props.msg.forward" class="px-3 pt-2">
+        <ForwardHeader :forward="props.msg.forward" tone="feed" />
+      </div>
+      <div v-if="props.msg.giftInfo" class="px-3 pt-2">
+        <div class="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-black/25 px-2.5 py-2">
+          <span
+            class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/10"
+            :style="
+              props.msg.giftInfo.background
+                ? {
+                    background: `radial-gradient(circle at 30% 22%, ${props.msg.giftInfo.background.center} 0%, ${props.msg.giftInfo.background.edge} 100%)`,
+                    color: props.msg.giftInfo.background.text,
+                  }
+                : undefined
+            "
+          >
+            <img
+              v-if="props.msg.giftInfo.thumbFileId && tg.giftImages[props.msg.giftInfo.thumbFileId]"
+              :src="tg.giftImages[props.msg.giftInfo.thumbFileId]"
+              :alt="props.msg.giftInfo.emoji"
+              class="h-10 w-10 object-contain drop-shadow"
+            />
+            <span v-else class="text-2xl">{{ props.msg.giftInfo.emoji }}</span>
+          </span>
+          <span class="min-w-0">
+            <span class="block text-[12px] font-semibold text-white/90">Подарок</span>
+            <span class="block text-[10px] text-white/45">Telegram Stars</span>
+          </span>
         </div>
+      </div>
+      <div v-if="props.msg.photoUrl || props.msg.isVideoNote" class="relative">
+        <template v-if="props.msg.isVideoNote">
+          <div class="flex justify-center py-3">
+            <div class="relative h-32 w-32 overflow-hidden rounded-full bg-black">
+              <video
+                v-if="props.msg.videoUrl"
+                ref="noteVideoRef"
+                :src="props.msg.videoUrl"
+                class="h-full w-full cursor-pointer rounded-full object-cover"
+                loop
+                muted
+                autoplay
+                playsinline
+                @click="toggleNoteVideo"
+              />
+              <img
+                v-else-if="props.msg.photoUrl"
+                :src="props.msg.photoUrl"
+                alt="Видеосообщение"
+                class="h-full w-full cursor-pointer rounded-full object-cover opacity-90"
+                @click="emit('video-note', props.msg)"
+              />
+              <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <span
+                  v-if="props.msg.videoLoading"
+                  class="h-8 w-8 animate-spin rounded-full border-2 border-white/25 border-t-white"
+                />
+                <span
+                  v-else-if="!props.msg.videoUrl"
+                  class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 backdrop-blur-md"
+                >
+                  <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M8 5l11 7-11 7z" />
+                  </svg>
+                </span>
+              </div>
+            </div>
+          </div>
+        </template>
+        <template v-else>
+          <img
+            :src="props.msg.photoUrl"
+            @click="emit('preview', props.msg.photoUrl!)"
+            class="block max-h-[420px] w-full cursor-pointer object-cover transition hover:opacity-95"
+          />
+          <div v-if="props.msg.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div class="flex h-11 w-11 items-center justify-center rounded-full bg-black/55">
+              <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M8 5l11 7-11 7z" />
+              </svg>
+            </div>
+          </div>
+        </template>
       </div>
 
       <div v-if="props.msg.text" class="px-3 pt-2">

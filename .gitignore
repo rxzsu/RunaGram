@@ -17,3 +17,7 @@ teleggo/frontend/node_modules/
 
 # Workspace memory
 .workbuddy-ai/
+
+# Windows shell metadata
+desktop.ini
+Thumbs.db

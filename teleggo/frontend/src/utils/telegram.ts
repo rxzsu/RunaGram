@@ -84,6 +84,42 @@ export function pickPhotoSize(photo: any, maxSide = 800): any {
   return best.photo
 }
 
+export function formatChatAction(action: any): string {
+  if (!action) return ''
+  switch (action['@type']) {
+    case 'chatActionTyping':
+      return 'печатает…'
+    case 'chatActionRecordingVoiceNote':
+      return 'записывает голосовое…'
+    case 'chatActionRecordingVideoNote':
+      return 'записывает видеосообщение…'
+    case 'chatActionRecordingVideo':
+      return 'записывает видео…'
+    case 'chatActionUploadingVoiceNote':
+      return 'отправляет голосовое…'
+    case 'chatActionUploadingVideoNote':
+      return 'отправляет видеосообщение…'
+    case 'chatActionUploadingVideo':
+      return 'отправляет видео…'
+    case 'chatActionUploadingPhoto':
+      return 'отправляет фото…'
+    case 'chatActionUploadingDocument':
+      return 'отправляет файл…'
+    case 'chatActionChoosingSticker':
+      return 'выбирает стикер…'
+    case 'chatActionChoosingLocation':
+      return 'выбирает геопозицию…'
+    case 'chatActionChoosingContact':
+      return 'выбирает контакт…'
+    case 'chatActionStartPlayingGame':
+      return 'играет…'
+    case 'chatActionWatchingAnimations':
+      return 'смотрит анимацию…'
+    default:
+      return ''
+  }
+}
+
 export function formatUserStatus(status: any): string {
   if (!status) return ''
   switch (status['@type']) {
@@ -98,7 +134,14 @@ export function formatUserStatus(status: any): string {
     case 'userStatusOffline': {
       if (!status.was_online) return 'был(а) недавно'
       const d = new Date(status.was_online * 1000)
-      return `был(а) в ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`
+      const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+      const today = new Date()
+      if (d.toDateString() === today.toDateString()) return `был(а) в ${time}`
+      const yesterday = new Date(today)
+      yesterday.setDate(today.getDate() - 1)
+      if (d.toDateString() === yesterday.toDateString()) return `был(а) вчера в ${time}`
+      const date = d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
+      return `был(а) ${date} в ${time}`
     }
     default:
       return ''

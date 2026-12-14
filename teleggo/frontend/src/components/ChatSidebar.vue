@@ -5,6 +5,9 @@ import { getInitials } from '../utils/format'
 
 const tg = useTelegramStore()
 const showSettings = ref(false)
+
+const isChatOnline = (chat: { privateUserId?: number }) =>
+  !!chat.privateUserId && tg.userStatuses[chat.privateUserId] === 'в сети'
 </script>
 
 <template>
@@ -39,7 +42,13 @@ const showSettings = ref(false)
     </div>
 
     <div v-if="showSettings" class="ios-glass mb-2.5 space-y-2.5 rounded-2xl border border-white/10 p-3 shadow-xl">
-      <div v-if="tg.me" class="flex items-center gap-2.5 border-b border-white/8 pb-2.5">
+      <button
+        v-if="tg.me"
+        type="button"
+        class="flex w-full items-center gap-2.5 border-b border-white/8 pb-2.5 text-left transition hover:opacity-80"
+        title="Открыть мой профиль"
+        @click="showSettings = false; tg.openUserProfile(tg.me.id)"
+      >
         <div class="flex h-9 w-9 items-center justify-center rounded-full bg-[#0a84ff]/20 text-xs font-semibold text-[#0a84ff]">
           {{ getInitials(tg.me.name) }}
         </div>
@@ -49,7 +58,7 @@ const showSettings = ref(false)
             {{ tg.me.username ? `@${tg.me.username}` : tg.me.phone }}
           </div>
         </div>
-      </div>
+      </button>
       <button
         @click="showSettings = false; tg.logout()"
         class="w-full rounded-xl bg-[#ff453a]/15 py-2 text-xs font-medium text-[#ff453a] transition hover:bg-[#ff453a]/25"
@@ -158,45 +167,74 @@ const showSettings = ref(false)
         </div>
       </button>
 
-      <button
+      <div
         v-for="chat in tg.sortedChats"
         :key="chat.id"
-        @click="tg.selectChat(chat.id)"
         :class="[
-          'flex w-full items-center gap-3 rounded-2xl px-2.5 py-2 text-left transition',
+          'group flex w-full items-center gap-3 rounded-2xl px-2.5 py-2 transition',
           tg.activeChatId === chat.id ? 'bg-[#0a84ff]/20 text-white' : 'hover:bg-white/[0.05] text-white/85',
         ]"
       >
-        <img
-          v-if="chat.avatarUrl"
-          :src="chat.avatarUrl"
-          :alt="chat.title"
-          class="h-11 w-11 shrink-0 rounded-full object-cover"
-        />
-        <div
-          v-else
-          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-white/15 to-white/5 text-xs font-semibold text-white/90"
+        <button
+          type="button"
+          :class="[
+            'relative h-11 w-11 shrink-0 rounded-full transition',
+            chat.isPrivate ? 'hover:ring-2 hover:ring-[#0a84ff]/60' : '',
+          ]"
+          :title="chat.isPrivate ? 'Открыть профиль' : chat.title"
+          @click.stop="chat.privateUserId ? tg.openUserProfile(chat.privateUserId) : tg.selectChat(chat.id)"
         >
-          {{ getInitials(chat.title) }}
-        </div>
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center justify-between gap-2">
+          <img
+            v-if="chat.avatarUrl"
+            :src="chat.avatarUrl"
+            :alt="chat.title"
+            class="h-11 w-11 rounded-full object-cover transition-opacity duration-300"
+          />
+          <span
+            v-else
+            class="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-white/15 to-white/5 text-xs font-semibold text-white/90"
+          >
+            {{ getInitials(chat.title) }}
+          </span>
+          <Transition name="status-dot">
+            <span
+              v-if="isChatOnline(chat)"
+              class="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#111114] bg-[#30d158]"
+              title="В сети"
+            />
+          </Transition>
+        </button>
+        <button
+          type="button"
+          class="min-w-0 flex-1 text-left"
+          @click="tg.selectChat(chat.id)"
+        >
+          <span class="flex items-center justify-between gap-2">
             <span class="truncate text-[14px] font-medium">{{ chat.title }}</span>
-            <div class="flex shrink-0 items-center gap-1.5">
+            <span class="flex shrink-0 items-center gap-1.5">
               <svg v-if="chat.isPinned" class="h-3.5 w-3.5 text-white/35" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z" />
               </svg>
               <span v-if="chat.unreadCount" class="rounded-full bg-[#0a84ff] px-2 py-0.5 text-[11px] font-semibold text-white">
                 {{ chat.unreadCount }}
               </span>
-            </div>
-          </div>
-          <p class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-white/45">
-            <img v-if="chat.lastMessagePhotoUrl" :src="chat.lastMessagePhotoUrl" alt="" class="h-4 w-4 shrink-0 rounded object-cover" />
-            <span class="truncate">{{ chat.lastMessage || (chat.lastMessagePhotoUrl ? '' : 'Нет сообщений') }}</span>
-          </p>
-        </div>
-      </button>
+            </span>
+          </span>
+          <span class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-white/45">
+            <img
+              v-if="chat.lastMessagePhotoUrl && !tg.typingChats[chat.id]"
+              :src="chat.lastMessagePhotoUrl"
+              alt=""
+              class="h-4 w-4 shrink-0 rounded object-cover"
+            />
+            <span
+              :class="['truncate transition-colors duration-300', tg.typingChats[chat.id] ? 'text-[#0a84ff]' : '']"
+            >
+              {{ tg.typingChats[chat.id] || chat.lastMessage || (chat.lastMessagePhotoUrl ? '' : 'Нет сообщений') }}
+            </span>
+          </span>
+        </button>
+      </div>
     </div>
   </aside>
 </template>

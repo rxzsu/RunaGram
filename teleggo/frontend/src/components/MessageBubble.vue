@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { MessageItem } from '../stores/telegram'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { formatTime } from '../utils/format'
 import { escapeHtml } from '../utils/richtext'
+import ForwardHeader from './ForwardHeader.vue'
+
+const tg = useTelegramStore()
 
 const props = defineProps<{
   msg: MessageItem
@@ -19,9 +22,83 @@ const emit = defineEmits<{
   pin: []
   edit: []
   forward: []
+  profile: [userId: number]
+  'video-note': [msg: MessageItem]
 }>()
 
 const bodyHtml = computed(() => props.msg.html ?? escapeHtml(props.msg.text))
+const giftImage = computed(() => {
+  const fileId = props.msg.giftInfo?.thumbFileId
+  return fileId ? tg.giftImages[fileId] : undefined
+})
+const giftStyle = computed(() => {
+  const bg = props.msg.giftInfo?.background
+  if (!bg) return undefined
+  return {
+    background: `radial-gradient(circle at 30% 22%, ${bg.center} 0%, ${bg.edge} 100%)`,
+    color: bg.text,
+  }
+})
+
+const noteVideoRef = ref<HTMLVideoElement | null>(null)
+const notePlaying = ref(false)
+const noteMuted = ref(false)
+
+function formatDuration(seconds?: number) {
+  if (!seconds) return ''
+  const m = Math.floor(seconds / 60)
+  const s = Math.floor(seconds % 60)
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+async function playNote() {
+  const el = noteVideoRef.value
+  if (!el) return
+  try {
+    el.muted = false
+    await el.play()
+    noteMuted.value = false
+  } catch {
+    // Autoplay with sound can be blocked; start muted instead of doing nothing.
+    el.muted = true
+    noteMuted.value = true
+    await el.play().catch(() => {})
+  }
+}
+
+async function toggleNote() {
+  if (!props.msg.videoUrl) {
+    emit('video-note', props.msg)
+    return
+  }
+  const el = noteVideoRef.value
+  if (!el) return
+  if (el.paused) {
+    await el.play().catch(() => {})
+  } else {
+    el.pause()
+  }
+}
+
+function toggleNoteSound() {
+  const el = noteVideoRef.value
+  if (!el) return
+  el.muted = !el.muted
+  noteMuted.value = el.muted
+}
+
+watch(
+  () => props.msg.videoUrl,
+  async (url) => {
+    if (!url) return
+    await nextTick()
+    void playNote()
+  }
+)
+
+onBeforeUnmount(() => {
+  noteVideoRef.value?.pause()
+})
 </script>
 
 <template>
@@ -32,11 +109,11 @@ const bodyHtml = computed(() => props.msg.html ?? escapeHtml(props.msg.text))
         : 'group relative w-fit max-w-[68%] rounded-2xl text-[14px] leading-snug',
       props.feed
         ? 'bg-transparent p-0'
-        : props.msg.photoUrl
+        : props.msg.photoUrl || props.msg.isVideoNote
           ? 'p-0 bg-transparent'
           : props.msg.isOutgoing
-            ? 'ml-auto rounded-br-[6px] bg-[#0a84ff] px-3.5 py-2 text-white'
-            : 'mr-auto rounded-bl-[6px] bg-[#1c1c1e] px-3.5 py-2 text-white/95',
+            ? 'ml-auto rounded-br-[6px] bg-gradient-to-br from-[#2b9bff] to-[#0a6ff0] px-3.5 py-2 text-white shadow-[0_2px_14px_rgba(10,132,255,0.22)]'
+            : 'mr-auto rounded-bl-[6px] border border-white/[0.05] bg-[#1c1c1e] px-3.5 py-2 text-white/95',
       props.feed ? '' : props.msg.isOutgoing ? 'ml-auto' : 'mr-auto',
     ]"
   >
@@ -44,44 +121,185 @@ const bodyHtml = computed(() => props.msg.html ?? escapeHtml(props.msg.text))
       v-if="!props.feed && props.showSender && props.msg.senderName"
       class="mb-0.5 text-[12px] font-medium text-[#64d2ff]"
     >
-      {{ props.msg.senderName }}
+      <button
+        v-if="props.msg.senderUserId"
+        type="button"
+        class="cursor-pointer text-left transition hover:text-[#9ae6ff] hover:underline"
+        title="Открыть профиль"
+        @click.stop="emit('profile', props.msg.senderUserId!)"
+      >
+        {{ props.msg.senderName }}
+      </button>
+      <span v-else>{{ props.msg.senderName }}</span>
     </div>
 
-    <div v-if="props.msg.photoUrl" class="relative">
-      <img
-        :src="props.msg.photoUrl"
-        @click="emit('preview', props.msg.photoUrl!)"
-        :class="[
-          'cursor-pointer object-cover transition hover:opacity-95',
-          props.msg.isVideoNote
-            ? 'h-20 w-20 rounded-full'
-            : props.feed
-              ? 'block max-h-96 w-full rounded-xl'
-              : 'block max-h-72 max-w-full rounded-2xl',
-        ]"
+    <div
+      v-if="props.msg.forward"
+      :class="props.msg.photoUrl ? 'px-2 pt-2' : ''"
+    >
+      <ForwardHeader
+        :forward="props.msg.forward"
+        :tone="props.feed ? 'feed' : props.msg.isOutgoing ? 'outgoing' : 'incoming'"
       />
-      <div v-if="props.msg.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <div class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
-          <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M8 5l11 7-11 7z" />
-          </svg>
+    </div>
+
+    <div
+      v-if="props.msg.giftInfo"
+      class="mt-1 flex items-center gap-2.5 rounded-2xl border border-white/10 bg-black/20 px-2.5 py-2"
+    >
+      <span
+        class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/10"
+        :style="giftStyle"
+      >
+        <img
+          v-if="giftImage"
+          :src="giftImage"
+          :alt="props.msg.giftInfo.emoji"
+          class="h-10 w-10 object-contain drop-shadow"
+        />
+        <span v-else class="text-2xl">{{ props.msg.giftInfo.emoji }}</span>
+      </span>
+      <span class="min-w-0">
+        <span class="block text-[12px] font-semibold text-white/90">Подарок</span>
+        <span class="block text-[10px] text-white/45">Telegram Stars</span>
+      </span>
+    </div>
+
+    <div v-if="props.msg.photoUrl || props.msg.isVideoNote" class="relative">
+      <div v-if="props.msg.isVideoNote" class="flex flex-col items-center">
+        <div
+          class="relative h-44 w-44 rounded-full bg-gradient-to-br from-[#64d2ff]/50 via-[#0a84ff]/35 to-[#bf5af2]/50 p-[2px] shadow-[0_10px_32px_rgba(0,0,0,0.45)] transition hover:from-[#64d2ff]/70 hover:to-[#bf5af2]/70"
+        >
+          <div class="relative h-full w-full overflow-hidden rounded-full bg-black">
+            <video
+              v-if="props.msg.videoUrl"
+              ref="noteVideoRef"
+              :src="props.msg.videoUrl"
+              class="h-full w-full cursor-pointer rounded-full object-cover"
+              loop
+              playsinline
+              @click="toggleNote"
+              @play="notePlaying = true"
+              @pause="notePlaying = false"
+            />
+            <img
+              v-else-if="props.msg.photoUrl"
+              :src="props.msg.photoUrl"
+              alt="Видеосообщение"
+              class="h-full w-full rounded-full object-cover opacity-90"
+            />
+            <div v-else class="flex h-full w-full items-center justify-center text-2xl text-white/25">●</div>
+
+            <button
+              v-if="!props.msg.videoUrl"
+              type="button"
+              class="absolute inset-0 flex items-center justify-center bg-black/25 transition hover:bg-black/10"
+              title="Загрузить видеосообщение"
+              @click="emit('video-note', props.msg)"
+            >
+              <span v-if="props.msg.videoLoading" class="flex flex-col items-center gap-1.5">
+                <span class="h-9 w-9 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+                <span class="text-[10px] font-medium text-white/80">{{ props.msg.videoProgress || 0 }}%</span>
+              </span>
+              <span
+                v-else-if="props.msg.videoError"
+                class="flex flex-col items-center gap-1 text-white/85"
+              >
+                <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M20 11a8 8 0 10-2.3 5.7" stroke-linecap="round" />
+                  <path d="M20 4v7h-7" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="text-[10px] font-medium">Ещё раз</span>
+              </span>
+              <span
+                v-else
+                class="flex h-12 w-12 items-center justify-center rounded-full bg-black/55 backdrop-blur-md transition hover:scale-105"
+              >
+                <svg class="ml-0.5 h-5 w-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M8 5l11 7-11 7z" />
+                </svg>
+              </span>
+            </button>
+
+            <button
+              v-if="props.msg.videoUrl"
+              type="button"
+              class="absolute right-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-black/45 text-white/85 backdrop-blur-md transition hover:bg-black/65"
+              :title="noteMuted ? 'Включить звук' : 'Выключить звук'"
+              @click.stop="toggleNoteSound"
+            >
+              <svg v-if="noteMuted" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M11 5L6 9H3v6h3l5 4V5z" stroke-linejoin="round" />
+                <path d="M22 9l-6 6M16 9l6 6" stroke-linecap="round" />
+              </svg>
+              <svg v-else class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M11 5L6 9H3v6h3l5 4V5z" stroke-linejoin="round" />
+                <path d="M15.5 8.5a5 5 0 010 7M18 6a8 8 0 010 12" stroke-linecap="round" />
+              </svg>
+            </button>
+
+            <div
+              v-if="props.msg.videoUrl && !notePlaying"
+              class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25"
+            >
+              <span class="flex h-12 w-12 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
+                <svg class="ml-0.5 h-5 w-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M8 5l11 7-11 7z" />
+                </svg>
+              </span>
+            </div>
+          </div>
+        </div>
+        <div class="mt-1.5 flex items-center gap-1.5 text-[10px] text-white/55">
+          <span v-if="props.msg.videoNoteDuration">{{ formatDuration(props.msg.videoNoteDuration) }}</span>
+          <span class="text-white/30">·</span>
+          <span>{{ formatTime(props.msg.date) }}</span>
+          <span v-if="props.msg.isOutgoing" class="inline-flex items-center">
+            <svg v-if="props.isRead" class="h-3.5 w-3.5 text-[#64d2ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M2 13l4 4L15 7" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M9 13l4 4L22 7" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <svg v-else class="h-3.5 w-3.5 text-white/60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
         </div>
       </div>
-      <span
-        v-if="!props.msg.text"
-        class="absolute bottom-2 right-2 flex items-center gap-1 rounded-full bg-black/50 px-2 py-0.5 text-[10px] text-white backdrop-blur-md"
-      >
-        {{ formatTime(props.msg.date) }}
-        <span v-if="props.msg.isOutgoing" class="inline-flex items-center">
-          <svg v-if="props.isRead" class="h-3.5 w-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M2 13l4 4L15 7" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M9 13l4 4L22 7" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <svg v-else class="h-3.5 w-3.5 text-white/80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
+
+      <template v-else>
+        <img
+          :src="props.msg.photoUrl"
+          @click="emit('preview', props.msg.photoUrl!)"
+          :class="[
+            'cursor-pointer object-cover transition hover:opacity-95',
+            props.feed
+              ? 'block max-h-96 w-full rounded-xl'
+              : 'block max-h-72 max-w-full rounded-2xl',
+          ]"
+        />
+        <div v-if="props.msg.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
+            <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 5l11 7-11 7z" />
+            </svg>
+          </div>
+        </div>
+        <span
+          v-if="!props.msg.text"
+          class="absolute bottom-2 right-2 flex items-center gap-1 rounded-full bg-black/50 px-2 py-0.5 text-[10px] text-white backdrop-blur-md"
+        >
+          {{ formatTime(props.msg.date) }}
+          <span v-if="props.msg.isOutgoing" class="inline-flex items-center">
+            <svg v-if="props.isRead" class="h-3.5 w-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M2 13l4 4L15 7" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M9 13l4 4L22 7" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <svg v-else class="h-3.5 w-3.5 text-white/80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
         </span>
-      </span>
+      </template>
     </div>
 
     <div

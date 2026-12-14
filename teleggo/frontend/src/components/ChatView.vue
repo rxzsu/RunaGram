@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { TeleggoService } from '../../bindings/teleggo'
 import { formatDateLabel, getInitials } from '../utils/format'
 import MessageBubble from './MessageBubble.vue'
 import ChannelPost from './ChannelPost.vue'
 import ImagePreview from './ImagePreview.vue'
+import UserProfile from './UserProfile.vue'
 
 const tg = useTelegramStore()
 
@@ -280,6 +281,7 @@ const handlePaste = async (e: ClipboardEvent) => {
 const handleKeydown = (e: KeyboardEvent) => {
   if (e.key === 'Escape') {
     if (previewImageUrl.value) previewImageUrl.value = null
+    else if (tg.profileUserId) tg.closeUserProfile()
     else if (forwardingMessage.value) forwardingMessage.value = null
     else if (editingMessage.value) cancelEdit()
     else if (pendingAttachments.value.length) pendingAttachments.value = []
@@ -344,6 +346,23 @@ const shouldShowDate = (idx: number) => {
   const curr = new Date(list[idx].date * 1000).toDateString()
   return prev !== curr
 }
+
+const activeOnline = computed(() => {
+  const id = tg.activeChat?.privateUserId
+  return !!id && tg.userStatuses[id] === 'в сети'
+})
+
+const activeStatusText = computed(() => {
+  const chat = tg.activeChat
+  if (!chat) return ''
+  if (tg.activeChatId && tg.typingChats[tg.activeChatId]) return tg.typingChats[tg.activeChatId]
+  if (chat.isForum) return 'Форум'
+  if (chat.isPrivate) {
+    if (chat.isBot) return 'бот'
+    return (chat.privateUserId && tg.userStatuses[chat.privateUserId]) || ''
+  }
+  return 'Группа / Канал'
+})
 </script>
 
 <template>
@@ -371,38 +390,60 @@ const shouldShowDate = (idx: number) => {
 
     <template v-else>
       <div class="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-center px-4 pb-4 pt-3">
-        <div class="pointer-events-auto flex items-center gap-3 rounded-2xl border border-white/15 bg-[#1c1c20]/90 px-4 py-2 shadow-2xl">
-          <img
-            v-if="tg.activeChat?.avatarUrl"
-            :src="tg.activeChat.avatarUrl"
-            :alt="tg.activeChat.title"
-            class="h-9 w-9 rounded-full object-cover ring-1 ring-white/10"
-          />
-          <div v-else class="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-xs font-semibold">
-            {{ getInitials(tg.activeChat?.title || '') }}
+        <div
+          :class="[
+            'pointer-events-auto flex items-center gap-3 rounded-2xl border border-white/15 bg-[#1c1c20]/90 px-4 py-2 shadow-2xl',
+            tg.activeChat?.isPrivate
+              ? 'cursor-pointer transition hover:border-white/30 hover:bg-[#232329]/95'
+              : '',
+          ]"
+          :title="tg.activeChat?.isPrivate ? 'Открыть профиль' : undefined"
+          @click="tg.activeChat?.privateUserId && tg.openUserProfile(tg.activeChat.privateUserId)"
+        >
+          <div class="relative shrink-0">
+            <img
+              v-if="tg.activeChat?.avatarUrl"
+              :src="tg.activeChat.avatarUrl"
+              :alt="tg.activeChat.title"
+              class="h-9 w-9 rounded-full object-cover ring-1 ring-white/10 transition-opacity duration-300"
+            />
+            <div v-else class="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-xs font-semibold">
+              {{ getInitials(tg.activeChat?.title || '') }}
+            </div>
+            <Transition name="status-dot">
+              <span
+                v-if="activeOnline"
+                class="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#1c1c20] bg-[#30d158]"
+                title="В сети"
+              />
+            </Transition>
           </div>
           <div class="text-center">
             <div class="text-[14px] font-semibold tracking-tight text-white">{{ tg.activeChat?.title }}</div>
-            <div
-              :class="[
-                'text-[11px]',
-                (tg.activeChatId && tg.typingChats[tg.activeChatId]) ||
-                (tg.activeChat?.privateUserId && tg.userStatuses[tg.activeChat.privateUserId] === 'в сети')
-                  ? 'text-[#0a84ff]'
-                  : 'text-white/50',
-              ]"
-            >
-              {{
-                tg.activeChatId && tg.typingChats[tg.activeChatId]
-                  ? tg.typingChats[tg.activeChatId]
-                  : tg.activeChat?.isForum
-                    ? 'Форум'
-                    : tg.activeChat?.isPrivate
-                      ? tg.userStatuses[tg.activeChat.privateUserId || 0] || 'был(а) недавно'
-                      : 'Группа / Канал'
-              }}
-            </div>
+            <Transition name="status-fade" mode="out-in">
+              <div
+                :key="activeStatusText"
+                :class="[
+                  'min-h-[14px] text-[11px] transition-colors duration-500',
+                  activeOnline || (tg.activeChatId && tg.typingChats[tg.activeChatId])
+                    ? 'text-[#0a84ff]'
+                    : 'text-white/50',
+                ]"
+              >
+                {{ activeStatusText }}
+              </div>
+            </Transition>
           </div>
+          <svg
+            v-if="tg.activeChat?.isPrivate"
+            class="h-3.5 w-3.5 shrink-0 text-white/30"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
         </div>
       </div>
 
@@ -454,6 +495,7 @@ const shouldShowDate = (idx: number) => {
             @edit="onEdit(msg)"
             @forward="onForward(msg)"
             @pin="tg.togglePin(msg.chatId, msg.id, !msg.isPinned)"
+            @video-note="tg.openVideoNote"
           />
           <MessageBubble
             v-else
@@ -469,6 +511,8 @@ const shouldShowDate = (idx: number) => {
             @edit="onEdit(msg)"
             @forward="onForward(msg)"
             @pin="tg.togglePin(msg.chatId, msg.id, !msg.isPinned)"
+            @profile="tg.openUserProfile($event)"
+            @video-note="tg.openVideoNote"
           />
         </template>
       </div>
@@ -596,7 +640,20 @@ const shouldShowDate = (idx: number) => {
               forwardTarget === chat.id ? 'bg-[#0a84ff]/25 text-white' : 'text-white/80 hover:bg-white/[0.06]',
             ]"
           >
-            {{ chat.title }}
+            <img
+              v-if="chat.avatarUrl"
+              :src="chat.avatarUrl"
+              :alt="chat.title"
+              class="h-7 w-7 shrink-0 rounded-full object-cover"
+            />
+            <span
+              v-else
+              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-[9px] font-semibold text-white/80"
+            >
+              {{ getInitials(chat.title) }}
+            </span>
+            <span class="min-w-0 flex-1 truncate">{{ chat.title }}</span>
+            <span v-if="forwardTarget === chat.id" class="text-[11px] text-[#64d2ff]">выбрано</span>
           </button>
         </div>
         <button
@@ -618,5 +675,6 @@ const shouldShowDate = (idx: number) => {
     </div>
 
     <ImagePreview :url="previewImageUrl" @close="previewImageUrl = null" />
+    <UserProfile />
   </section>
 </template>

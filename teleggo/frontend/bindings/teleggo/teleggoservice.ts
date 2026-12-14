@@ -3,7 +3,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -43,9 +43,7 @@ export function HasCredentials(): $CancellablePromise<boolean> {
  * directory. A missing file is not an error: an empty struct is returned.
  */
 export function LoadProxySettings(): $CancellablePromise<$models.ProxySettings> {
-    return $Call.ByID(4117310167).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(4117310167);
 }
 
 /**
@@ -60,10 +58,8 @@ export function MinimizeWindow(): $CancellablePromise<void> {
  * from the clipboard) currently copied in Explorer / another app. It returns
  * an error when the clipboard contains neither files nor an image.
  */
-export function ReadClipboardFiles(): $CancellablePromise<string[]> {
-    return $Call.ByID(1118343815).then(($result: any) => {
-        return $$createType1($result);
-    });
+export function ReadClipboardFiles(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(1118343815);
 }
 
 /**
@@ -133,7 +129,3 @@ export function Start(): $CancellablePromise<void> {
 export function ToggleMaximizeWindow(): $CancellablePromise<void> {
     return $Call.ByID(57273648);
 }
-
-// Private type creation functions
-const $$createType0 = $models.ProxySettings.createFrom;
-const $$createType1 = $Create.Array($Create.Any);

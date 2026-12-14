@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -406,6 +407,39 @@ func (s *TeleggoService) SaveProxySettings(settings ProxySettings) error {
 // cache, so full-resolution files would otherwise stay in memory indefinitely.
 func (s *TeleggoService) ReadLocalFileDataURL(path string) (string, error) {
 	return media.DataURL(path, media.MaxSide)
+}
+
+// ServeLocalMedia streams a downloaded TDLib file to the webview. Videos are
+// too large for base64 data URLs, and <video> needs HTTP range support for
+// seeking, so the asset handler proxies them from the local files directory.
+func (s *TeleggoService) serveLocalMedia(w http.ResponseWriter, r *http.Request) {
+	raw := r.URL.Query().Get("path")
+	if raw == "" {
+		http.NotFound(w, r)
+		return
+	}
+	root := s.filesDir
+	if root == "" {
+		root = s.ensureFilesDir()
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	target, err := filepath.Abs(raw)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	// Windows paths are case-insensitive, so compare them lowercased; the
+	// original target is still what gets served.
+	rel, err := filepath.Rel(strings.ToLower(rootAbs), strings.ToLower(target))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeFile(w, r, target)
 }
 
 func (s *TeleggoService) ensureFilesDir() string {
