@@ -64,9 +64,16 @@ type TeleggoService struct {
 	window     *application.WebviewWindow
 	client     *tdlib.Client
 	config     TDLibConfig
-	configPath string
-	filesDir   string
-	mu         sync.Mutex
+	configPath  string
+	filesDir    string
+	databaseDir string
+	mu          sync.Mutex
+
+	// Updates emitted before the frontend is listening are buffered here and
+	// replayed in one batch when it subscribes (see subscribeUpdates).
+	updateMu         sync.Mutex
+	updateSubscribed bool
+	updateBuffer     []string
 }
 
 func NewTeleggoService() *TeleggoService {
@@ -233,6 +240,7 @@ func (s *TeleggoService) applyPaths(cfg TDLibConfig, configPath string) TDLibCon
 	cfg.FilesDirectory = resolveWritableDir(base, cfg.FilesDirectory)
 	s.configPath = configPath
 	s.filesDir = cfg.FilesDirectory
+	s.databaseDir = cfg.DatabaseDirectory
 	return cfg
 }
 
@@ -285,11 +293,28 @@ func (s *TeleggoService) Start() error {
 	})
 
 	s.client = tdlib.NewClient()
-	go s.client.ReceiveLoop(func(rawJSON string) {
-		if s.app != nil {
-			s.app.Event.Emit("tdlib:update", rawJSON)
+	go s.client.ReceiveLoopBatched(func(batchJSON string) {
+		// TDLib asks for parameters right after the client is created. Send
+		// them from Go so opening the local database doesn't have to wait for
+		// the webview to boot and call back into Go.
+		if strings.Contains(batchJSON, "authorizationStateWaitTdlibParameters") {
+			_ = s.SendTdlibParameters()
 		}
-	})
+		s.updateMu.Lock()
+		if !s.updateSubscribed {
+			// Keep updates until the frontend is listening, then replay them
+			// in a single batch (keeps startup chats from being missed).
+			if len(batchJSON) > 2 && len(s.updateBuffer) < 4096 {
+				s.updateBuffer = append(s.updateBuffer, batchJSON[1:len(batchJSON)-1])
+			}
+			s.updateMu.Unlock()
+			return
+		}
+		s.updateMu.Unlock()
+		if s.app != nil {
+			s.app.Event.Emit("tdlib:update", batchJSON)
+		}
+	}, 12*time.Millisecond)
 
 	// Trigger initial authorizationStateWaitTdlibParameters
 	return s.client.Send(map[string]any{
@@ -321,12 +346,36 @@ func (s *TeleggoService) SendTdlibParameters() error {
 }
 
 // SendRaw forwards any JSON request from the frontend to TDLib.
+// The synthetic "teleggoSubscribe" request switches the update stream to live
+// mode and replays everything TDLib emitted while the frontend was starting.
 func (s *TeleggoService) SendRaw(rawJSON string) error {
+	if strings.Contains(rawJSON, "teleggoSubscribe") {
+		s.subscribeUpdates()
+		return nil
+	}
 	if s.client == nil {
 		return fmt.Errorf("tdlib client not started")
 	}
 	s.client.SendRaw(rawJSON)
 	return nil
+}
+
+func (s *TeleggoService) subscribeUpdates() {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+	if s.updateSubscribed {
+		return
+	}
+	s.updateSubscribed = true
+	if len(s.updateBuffer) == 0 {
+		return
+	}
+	batch := "[" + strings.Join(s.updateBuffer, ",") + "]"
+	s.updateBuffer = nil
+	if s.app != nil {
+		// Emit while holding updateMu so newer updates can't overtake the replay.
+		s.app.Event.Emit("tdlib:update", batch)
+	}
 }
 
 // AddProxy configures and enables a proxy in TDLib (socks5, http, mtproto).
@@ -409,36 +458,62 @@ func (s *TeleggoService) ReadLocalFileDataURL(path string) (string, error) {
 	return media.DataURL(path, media.MaxSide)
 }
 
+// isAllowedMediaPath checks that the requested file is one TDLib downloaded.
+// TDLib splits downloaded media between files_directory (photos, videos,
+// documents) and database_directory (profile_photos, thumbnails, temp), so
+// both roots must be accepted — otherwise every avatar and video-note
+// thumbnail 404s while ordinary message photos still load.
+func (s *TeleggoService) isAllowedMediaPath(target string) bool {
+	filesRoot := s.filesDir
+	if filesRoot == "" {
+		filesRoot = s.ensureFilesDir()
+	}
+	roots := []struct {
+		path          string
+		requireSubdir bool
+	}{
+		{path: filesRoot},
+		{path: s.databaseDir, requireSubdir: true},
+	}
+	for _, root := range roots {
+		if root.path == "" {
+			continue
+		}
+		rootAbs, err := filepath.Abs(root.path)
+		if err != nil {
+			continue
+		}
+		// Windows paths are case-insensitive, so compare them lowercased.
+		rel, err := filepath.Rel(strings.ToLower(rootAbs), strings.ToLower(target))
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		// Never expose the TDLib database itself: only its media subfolders.
+		if root.requireSubdir && !strings.Contains(rel, string(filepath.Separator)) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // ServeLocalMedia streams a downloaded TDLib file to the webview. Videos are
 // too large for base64 data URLs, and <video> needs HTTP range support for
-// seeking, so the asset handler proxies them from the local files directory.
+// seeking, so the asset handler proxies them from the local TDLib folders.
 func (s *TeleggoService) serveLocalMedia(w http.ResponseWriter, r *http.Request) {
 	raw := r.URL.Query().Get("path")
 	if raw == "" {
 		http.NotFound(w, r)
 		return
 	}
-	root := s.filesDir
-	if root == "" {
-		root = s.ensureFilesDir()
-	}
-	rootAbs, err := filepath.Abs(root)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
 	target, err := filepath.Abs(raw)
-	if err != nil {
+	if err != nil || !s.isAllowedMediaPath(target) {
 		http.NotFound(w, r)
 		return
 	}
-	// Windows paths are case-insensitive, so compare them lowercased; the
-	// original target is still what gets served.
-	rel, err := filepath.Rel(strings.ToLower(rootAbs), strings.ToLower(target))
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		http.NotFound(w, r)
-		return
-	}
+	// Downloaded media files never change once written, so let the webview
+	// reuse them instead of re-reading from disk on every re-render.
+	w.Header().Set("Cache-Control", "private, max-age=3600")
 	http.ServeFile(w, r, target)
 }
 

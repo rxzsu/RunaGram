@@ -25,6 +25,13 @@
   --wails-draggable: no-drag;
 }
 
+/* Text that must stay selectable/copyable inside the non-selectable app shell */
+.text-selectable {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
 /* iOS / macOS Frosted Glass */
 .ios-glass {
   background: rgba(28, 28, 32, 0.62);
@@ -39,6 +46,17 @@
 }
 
 /* Rich text / rich messages / KaTeX */
+.rich-text {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.rich-text pre {
+  max-width: 100%;
+  overflow-wrap: normal;
+  word-break: normal;
+}
 .rich-text a {
   color: #64d2ff;
   text-decoration: underline;
@@ -133,6 +151,54 @@
   transform: scale(0.3);
 }
 
+/* Animated typing / recording / uploading action labels */
+@keyframes typing-bounce {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+.typing-dot {
+  animation: typing-bounce 1.15s infinite ease-in-out;
+}
+
+@keyframes action-bar {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scaleY(0.35);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.action-bar {
+  transform-origin: bottom;
+  animation: action-bar 0.9s infinite ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typing-dot,
+  .action-bar {
+    animation: none;
+  }
+}
+
+/* Chat rows off-screen skip layout/paint; keeps long chat lists responsive */
+.chat-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
+}
+
 /* Subtle Apple-like scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
@@ -146,4 +212,180 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.28);
+}
+
+/* --------------------------------------------------------------------------
+   Appearance system. The UI already uses Tailwind arbitrary color classes;
+   these attribute selectors remap them to CSS variables set by the appearance
+   store. That lets every theme apply instantly without rewriting components.
+   -------------------------------------------------------------------------- */
+[data-themed] #app,
+[data-themed] [class*="bg-[#0b0b0d]"],
+[data-themed] [class*="bg-[#09090b]"] {
+  background: var(--app-background) !important;
+}
+
+[data-themed] [class*="bg-[#0a84ff]"] { background-color: var(--accent) !important; }
+[data-themed] [class*="bg-[#2b9bff]"],
+[data-themed] [class*="bg-[#0a6ff0]"] { background-color: var(--accent) !important; }
+[data-themed] [class*="bg-[#64d2ff]"] { background-color: var(--accent-2) !important; }
+[data-themed] [class*="bg-[#1c1c20]"],
+[data-themed] [class*="bg-[#1c1c1e]"],
+[data-themed] [class*="bg-[#232329]"] { background-color: var(--surface) !important; }
+[data-themed] [class*="bg-[#17171c]"],
+[data-themed] [class*="bg-[#141417]"] { background-color: var(--surface-2) !important; }
+[data-themed] [class*="bg-[#111114]"],
+[data-themed] [class*="bg-[#101014]"] { background-color: var(--panel-bg) !important; }
+
+[data-themed] [class*="bg-white/["] { background-color: var(--overlay-2) !important; }
+[data-themed] [class*="bg-white/1"],
+[data-themed] [class*="bg-white/2"] { background-color: var(--overlay-3) !important; }
+
+[data-themed] [class*="text-white/8"],
+[data-themed] [class*="text-white/9"] { color: var(--text-soft) !important; }
+[data-themed] [class*="text-white/"] { color: var(--text-muted) !important; }
+[data-themed] .text-white { color: var(--text) !important; }
+[data-themed] [class*="hover:text-white"]:hover { color: var(--text) !important; }
+[data-themed] [class*="placeholder:text-white"]::placeholder { color: var(--text-faint) !important; }
+[data-themed] [class*="text-[#64d2ff]"],
+[data-themed] [class*="text-[#bfe8ff]"] { color: var(--accent-2) !important; }
+[data-themed] [class*="text-[#0a84ff]"],
+[data-themed] [class*="text-[#9ae6ff]"] { color: var(--accent) !important; }
+
+[data-themed] [class*="border-white/"] { border-color: var(--border) !important; }
+[data-themed] [class*="border-[#0a84ff]"] { border-color: var(--accent) !important; }
+[data-themed] [class*="border-[#30d158]"] { border-color: #30d158 !important; }
+[data-themed] [class*="ring-white/"] { --tw-ring-color: var(--border); }
+
+[data-themed] .rounded-xl { border-radius: var(--radius-sm) !important; }
+[data-themed] .rounded-2xl { border-radius: var(--radius) !important; }
+[data-themed] .rounded-3xl { border-radius: calc(var(--radius) + 6px) !important; }
+
+[data-themed] .ios-glass,
+[data-themed] .ios-glass-light {
+  background: color-mix(in srgb, var(--surface) 72%, transparent) !important;
+  backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+  border-color: var(--border) !important;
+}
+[data-themed] [class*="backdrop-blur"] {
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+}
+
+[data-themed] [class*="shadow-["] {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, calc(var(--shadow-alpha) * 0.6)) !important;
+}
+[data-themed] [class*="bg-[#0a84ff]"]:not([disabled]) {
+  box-shadow: 0 0 var(--glow-size, 0px) rgba(var(--overlay-rgb), 0.22);
+}
+
+[data-themed] [class*="transition"] { transition-duration: calc(0.2s / var(--anim-scale)) !important; }
+[data-themed] .typing-dot { animation-duration: calc(1.15s / var(--anim-scale)) !important; }
+[data-themed] .action-bar { animation-duration: calc(0.9s / var(--anim-scale)) !important; }
+[data-themed].animations-off *,
+[data-themed].animations-off *::before,
+[data-themed].animations-off *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+[data-themed] .message-text { font-size: calc(14px * var(--font-scale)) !important; }
+[data-themed] .chat-title-text { font-size: calc(13px * var(--font-scale)) !important; }
+[data-themed] .chat-preview-text { font-size: calc(11px * var(--font-scale)) !important; }
+
+[data-message-style="compact"] .msg-bubble:not(.feed) { padding: 4px 9px !important; }
+[data-message-style="compact"] .msg-bubble:not(.feed) { border-radius: var(--radius-sm) !important; }
+[data-message-style="flat"] .msg-bubble:not(.feed) {
+  background: var(--overlay-1) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: none !important;
+}
+
+.rich-text a { color: var(--accent-2, #64d2ff); }
+.rich-text blockquote { border-left-color: var(--accent, #0a84ff); }
+[data-themed] ::-webkit-scrollbar-thumb { background: var(--overlay-3); }
+[data-themed] ::-webkit-scrollbar-thumb:hover { background: var(--border); }
+
+/* Festive layer: background-position animation only, no per-flake DOM nodes */
+.festive-snow #app::before {
+  content: '';
+  position: fixed;
+  inset: -20% 0 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, rgba(255,255,255,0.75) 1px, transparent 1.6px),
+    radial-gradient(circle, rgba(255,255,255,0.45) 1.5px, transparent 2.2px);
+  background-size: 130px 130px, 210px 210px;
+  animation: tg-snowfall 22s linear infinite;
+  opacity: 0.6;
+}
+@keyframes tg-snowfall {
+  from { background-position: 0 0, 40px 0; }
+  to { background-position: -60px 260px, 90px 420px; }
+}
+
+.festive-lights #app::after {
+  content: '';
+  position: fixed;
+  top: 2px;
+  left: 0;
+  right: 0;
+  height: 8px;
+  z-index: 42;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 12px 3px, #ff4d4d 2.2px, transparent 3px),
+    radial-gradient(circle at 34px 3px, #ffd166 2.2px, transparent 3px),
+    radial-gradient(circle at 56px 3px, #4ade80 2.2px, transparent 3px);
+  background-size: 66px 8px;
+  animation: tg-twinkle 1.8s ease-in-out infinite alternate;
+}
+@keyframes tg-twinkle {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+
+.festive-background #app {
+  background:
+    radial-gradient(900px 500px at 12% -10%, rgba(255, 77, 109, 0.16), transparent 60%),
+    radial-gradient(900px 500px at 90% 110%, rgba(74, 222, 128, 0.14), transparent 60%),
+    var(--app-background) !important;
+}
+
+.santa-hat { display: none; }
+.festive-hats .santa-hat {
+  display: block;
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: -22%;
+  width: 66%;
+  height: 52%;
+  transform: translateX(-50%) rotate(-12deg);
+  pointer-events: none;
+  background: linear-gradient(150deg, #ff5b63, #c81e36);
+  clip-path: polygon(50% 0%, 100% 88%, 0% 88%);
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.35));
+}
+.festive-hats .santa-hat::before {
+  content: '';
+  position: absolute;
+  left: -8%;
+  right: -8%;
+  bottom: 0;
+  height: 22%;
+  border-radius: 999px;
+  background: #fff8f0;
+}
+.festive-hats .santa-hat::after {
+  content: '';
+  position: absolute;
+  top: -18%;
+  left: 38%;
+  width: 26%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fff8f0;
 }

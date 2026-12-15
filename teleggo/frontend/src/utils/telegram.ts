@@ -20,6 +20,48 @@ export function documentMessageContent(filePath: string, caption: string) {
   }
 }
 
+// TDLib's getAvailableGifts returns regular gifts, limited ("лимитки") gifts
+// and collectible ones that can be upgraded into unique (NFT-like) ones. Only
+// plain unlimited regular gifts are supported by TelegGo: no auctions, no
+// limited editions, no resale, no upgrade.
+export function isRegularGift(gift: any): boolean {
+  if (!gift) return false
+  if (gift.auction_info) return false
+  if (gift.overall_limits) return false
+  if ((gift.upgrade_star_count || 0) > 0) return false
+  if ((gift.upgrade_variant_count || 0) > 0) return false
+  return true
+}
+
+// Upgraded/unique gift messages are intentionally hidden together with all
+// other NFT gift features. Regular gift messages that were later upgraded,
+// converted to stars, refunded or won at an auction are hidden as well.
+export function isUpgradedGiftMessage(content: any): boolean {
+  const type = content?.['@type']
+  if (typeof type !== 'string') return false
+  if (type === 'messageGift') {
+    return (
+      !!content.is_from_auction ||
+      !!content.was_upgraded ||
+      !!content.was_converted ||
+      !!content.was_refunded ||
+      (content.unique_gift_number || 0) > 0
+    )
+  }
+  return type.startsWith('messageUpgradedGift') || type === 'messageRefundedUpgradedGift'
+}
+
+// messageGift.gift is a Gift object in current TDLib; older schemas wrapped it
+// in sentGiftRegular. Support both shapes and ignore NFT variants.
+export function messageGiftCard(content: any): any | undefined {
+  if (content?.['@type'] !== 'messageGift' || isUpgradedGiftMessage(content)) return undefined
+  const raw = content.gift
+  if (!raw) return undefined
+  if (raw['@type'] === 'sentGiftRegular') return raw.gift
+  if (raw['@type'] === 'gift' || raw['@type'] === undefined) return raw
+  return undefined
+}
+
 // Chat/topic previews show a tiny thumbnail instead of the raw "[Photo]" label.
 export function lastMessageInfo(content: any): { text: string; photoUrl?: string } {
   if (content?.['@type'] === 'messageRichMessage') {
@@ -42,6 +84,8 @@ export function extractText(content: any): string {
   if (content['@type'] === 'messageText') {
     return content.text?.text || ''
   }
+  if (isUpgradedGiftMessage(content)) return ''
+  if (content['@type'] === 'messageGift') return '🎁 Подарок'
   return `[${content['@type']?.replace('message', '') || 'Media'}]`
 }
 
@@ -69,19 +113,20 @@ export function minithumbnailUrl(photo: any): string | undefined {
   return `data:image/jpeg;base64,${data}`
 }
 
-// Pick a reasonably sized photo instead of the original full-resolution one.
-export function pickPhotoSize(photo: any, maxSide = 800): any {
-  const sizes = (photo?.sizes as any[] | undefined) ?? []
+// Pick a reasonably sized photo instead of always loading the original.
+// TDLib normally sends sizes in ascending order, but sorting makes this safe
+// for saved/forwarded photos where the order is not guaranteed.
+export function pickPhotoSizeEntry(photo: any, maxSide = 800): any {
+  const sizes = [...((photo?.sizes as any[] | undefined) ?? [])]
+    .filter((size) => !!size?.photo?.id)
+    .sort((a, b) => Math.max(a.width || 0, a.height || 0) - Math.max(b.width || 0, b.height || 0))
   if (sizes.length === 0) return undefined
-  let best = sizes[0]
-  for (const size of sizes) {
-    if (Math.max(size.width || 0, size.height || 0) <= maxSide) {
-      best = size
-    } else {
-      break
-    }
-  }
-  return best.photo
+  const fitting = sizes.filter((size) => Math.max(size.width || 0, size.height || 0) <= maxSide)
+  return fitting.length ? fitting[fitting.length - 1] : sizes[0]
+}
+
+export function pickPhotoSize(photo: any, maxSide = 800): any {
+  return pickPhotoSizeEntry(photo, maxSide)?.photo
 }
 
 export function formatChatAction(action: any): string {
@@ -120,6 +165,11 @@ export function formatChatAction(action: any): string {
   }
 }
 
+// Creating Intl formatters on every call is surprisingly expensive; startup
+// formats ~160 user statuses, so reuse module-level instances.
+const statusTimeFormatter = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' })
+const statusDateFormatter = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' })
+
 export function formatUserStatus(status: any): string {
   if (!status) return ''
   switch (status['@type']) {
@@ -134,13 +184,13 @@ export function formatUserStatus(status: any): string {
     case 'userStatusOffline': {
       if (!status.was_online) return 'был(а) недавно'
       const d = new Date(status.was_online * 1000)
-      const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+      const time = statusTimeFormatter.format(d)
       const today = new Date()
       if (d.toDateString() === today.toDateString()) return `был(а) в ${time}`
       const yesterday = new Date(today)
       yesterday.setDate(today.getDate() - 1)
       if (d.toDateString() === yesterday.toDateString()) return `был(а) вчера в ${time}`
-      const date = d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
+      const date = statusDateFormatter.format(d)
       return `был(а) ${date} в ${time}`
     }
     default:

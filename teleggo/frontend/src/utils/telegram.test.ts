@@ -2,9 +2,13 @@ import { describe, expect, test } from 'bun:test'
 import {
   documentMessageContent,
   extractText,
+  formatChatAction,
   formatUserStatus,
   historyKey,
+  isRegularGift,
+  isUpgradedGiftMessage,
   lastMessageInfo,
+  messageGiftCard,
   minithumbnailUrl,
   parseReactions,
   pickPhotoSize,
@@ -72,6 +76,18 @@ describe('pickPhotoSize', () => {
   test('handles empty photos', () => {
     expect(pickPhotoSize(undefined, 800)).toBeUndefined()
   })
+
+  test('sorts unsorted sizes and can return the original', () => {
+    const shuffled = {
+      sizes: [
+        { width: 1600, height: 1200, photo: { id: 3 } },
+        { width: 100, height: 100, photo: { id: 1 } },
+        { width: 800, height: 600, photo: { id: 2 } },
+      ],
+    }
+    expect(pickPhotoSize(shuffled, 800).id).toBe(2)
+    expect(pickPhotoSize(shuffled, Number.POSITIVE_INFINITY).id).toBe(3)
+  })
 })
 
 test('lastMessageInfo uses a thumbnail instead of the [Photo] label', () => {
@@ -116,4 +132,70 @@ test('formatUserStatus maps common statuses', () => {
 test('historyKey separates chats and topics', () => {
   expect(historyKey(42, null)).toBe('42')
   expect(historyKey(42, 7)).toBe('42:7')
+})
+
+describe('formatChatAction', () => {
+  test('formats typing and recording actions', () => {
+    expect(formatChatAction({ '@type': 'chatActionTyping' })).toBe('печатает…')
+    expect(formatChatAction({ '@type': 'chatActionRecordingVoiceNote' })).toBe('записывает голосовое…')
+    expect(formatChatAction({ '@type': 'chatActionRecordingVideoNote' })).toBe(
+      'записывает видеосообщение…'
+    )
+  })
+
+  test('returns an empty string for unknown or missing actions', () => {
+    expect(formatChatAction(undefined)).toBe('')
+    expect(formatChatAction({ '@type': 'chatActionCancel' })).toBe('')
+  })
+})
+
+describe('gifts', () => {
+  const regularGift = {
+    '@type': 'gift',
+    id: '5992502615223568003',
+    star_count: 25,
+    sticker: { emoji: '🎁', thumbnail: { file: { id: 10 } } },
+  }
+
+  test('isRegularGift accepts only plain regular gifts', () => {
+    expect(isRegularGift(regularGift)).toBe(true)
+    expect(isRegularGift({ ...regularGift, auction_info: { start_star_count: 1 } })).toBe(false)
+    expect(isRegularGift({ ...regularGift, upgrade_star_count: 50 })).toBe(false)
+    expect(isRegularGift({ ...regularGift, upgrade_variant_count: 3 })).toBe(false)
+    expect(
+      isRegularGift({
+        ...regularGift,
+        overall_limits: { '@type': 'giftPurchaseLimits', total_count: 10000, remaining_count: 0 },
+      })
+    ).toBe(false)
+    expect(isRegularGift(undefined)).toBe(false)
+  })
+
+  test('isUpgradedGiftMessage flags NFT / upgraded variants', () => {
+    expect(isUpgradedGiftMessage({ '@type': 'messageUpgradedGift' })).toBe(true)
+    expect(isUpgradedGiftMessage({ '@type': 'messageRefundedUpgradedGift' })).toBe(true)
+    expect(isUpgradedGiftMessage({ '@type': 'messageGift', was_upgraded: true })).toBe(true)
+    expect(isUpgradedGiftMessage({ '@type': 'messageGift', is_from_auction: true })).toBe(true)
+    expect(isUpgradedGiftMessage({ '@type': 'messageGift', unique_gift_number: 5 })).toBe(true)
+    expect(isUpgradedGiftMessage({ '@type': 'messageGift' })).toBe(false)
+  })
+
+  test('messageGiftCard unwraps both messageGift shapes', () => {
+    expect(messageGiftCard({ '@type': 'messageGift', gift: regularGift })).toBe(regularGift)
+    expect(
+      messageGiftCard({
+        '@type': 'messageGift',
+        gift: { '@type': 'sentGiftRegular', gift: regularGift },
+      })
+    ).toBe(regularGift)
+    expect(
+      messageGiftCard({ '@type': 'messageGift', gift: regularGift, was_upgraded: true })
+    ).toBeUndefined()
+    expect(messageGiftCard({ '@type': 'messageText' })).toBeUndefined()
+  })
+
+  test('extractText hides upgraded gifts and labels regular ones', () => {
+    expect(extractText({ '@type': 'messageGift', gift: regularGift })).toBe('🎁 Подарок')
+    expect(extractText({ '@type': 'messageUpgradedGift' })).toBe('')
+  })
 })

@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: teleggo/frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Unit tests
+        run: bun test
+
+      - name: Type-check and build
+        run: bun run build
+
+  go:
+    name: Go tests (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: teleggo
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: teleggo/go.mod
+          cache-dependency-path: teleggo/go.sum
+
+      - name: Setup MSYS2 (UCRT64 toolchain)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Download prebuilt TDLib
+        shell: pwsh
+        run: |
+          curl.exe -fL --retry 3 --retry-delay 2 `
+            -o tdlib.zip `
+            https://github.com/rxzsu/TelegGo/releases/download/tdlib-v1.8.72-ba53e6a/tdlib-v1.8.72-windows-x64.zip
+
+      - name: Install TDLib
+        shell: msys2 {0}
+        run: |
+          mkdir -p frontend/dist
+          printf '<!doctype html>' > frontend/dist/index.html
+          TELEGGO_TDLIB_ZIP="$PWD/tdlib.zip" bash scripts/fetch-tdlib.sh 1.8.72
+
+      - name: Run Go tests
+        shell: msys2 {0}
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          # The Go test binary is a native Windows executable, so keep the
+          # TDLib runtime DLLs next to it (the current directory is searched
+          # first on Windows).
+          cp third_party/tdlib/current/bin/*.dll .
+          go test ./...

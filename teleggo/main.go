@@ -18,6 +18,9 @@ func init() {
 
 func main() {
 	teleggo := NewTeleggoService()
+	// Start TDLib right away so opening the local database runs in parallel
+	// with WebView startup. Updates are buffered until the frontend subscribes.
+	go func() { _ = teleggo.Start() }()
 	assetsHandler := application.AssetFileServerFS(assets)
 
 	app := application.New(application.Options{

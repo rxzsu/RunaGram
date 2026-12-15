@@ -13,7 +13,9 @@ package tdlib
 import "C"
 import (
 	"encoding/json"
+	"strings"
 	"sync"
+	"time"
 	"unsafe"
 )
 
@@ -77,6 +79,48 @@ func (c *Client) ReceiveLoop(handler func(rawJSON string)) {
 			if res != nil {
 				handler(C.GoString(res))
 			}
+		}
+	}
+}
+
+// ReceiveLoopBatched polls td_receive and delivers updates as JSON arrays.
+// TDLib emits hundreds of updates within milliseconds on startup; forwarding
+// each one as a separate Wails event floods the IPC bridge. Batching keeps the
+// original order and cuts the number of events by an order of magnitude.
+func (c *Client) ReceiveLoopBatched(flush func(batchJSON string), window time.Duration) {
+	var parts []string
+	var deadline time.Time
+	emit := func() {
+		if len(parts) == 0 {
+			return
+		}
+		batch := "[" + strings.Join(parts, ",") + "]"
+		parts = parts[:0]
+		flush(batch)
+	}
+	for {
+		select {
+		case <-c.stop:
+			emit()
+			return
+		default:
+		}
+		res := C.td_receive(C.double(0.005))
+		if res != nil {
+			if len(parts) == 0 {
+				deadline = time.Now().Add(window)
+			}
+			parts = append(parts, C.GoString(res))
+			if len(parts) >= 96 {
+				emit()
+			}
+			continue
+		}
+		if len(parts) > 0 && (len(parts) == 1 || !time.Now().Before(deadline)) {
+			// A lone update (e.g. a response to getChatHistory or a file
+			// download completion) is delivered right after the first empty
+			// poll instead of waiting out the whole batching window.
+			emit()
 		}
 	}
 }

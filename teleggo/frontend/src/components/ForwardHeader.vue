@@ -22,7 +22,7 @@ const title = computed(() => {
 })
 const avatarUrl = computed(() => {
   const forward = props.forward
-  if (forward.userId) return tg.profiles[forward.userId]?.avatarUrl
+  if (forward.userId) return tg.userAvatars[forward.userId] || tg.profiles[forward.userId]?.avatarUrl
   if (forward.chatId) return tg.chats[forward.chatId]?.avatarUrl
   return undefined
 })

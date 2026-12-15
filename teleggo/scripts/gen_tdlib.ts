@@ -13,7 +13,8 @@ const methods: { name: string; params: { name: string; type: string }[]; ret: st
 
 function mapType(tlType: string): string {
   const t = tlType.replace(/^#/, '')
-  if (t === 'int32' || t === 'int53' || t === 'int64' || t === 'double') return 'number'
+  if (t === 'int32' || t === 'int53' || t === 'double') return 'number'
+  if (t === 'int64') return 'string | number'
   if (t === 'string' || t === 'bytes') return 'string'
   if (t === 'Bool') return 'boolean'
   if (t.startsWith('vector<')) {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { formatTime } from '../utils/format'
 import { escapeHtml } from '../utils/richtext'
@@ -15,7 +15,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  preview: [url: string]
+  preview: [url: string, msg: MessageItem]
   reply: []
   remove: []
   react: [emoji: string]
@@ -27,6 +27,13 @@ const emit = defineEmits<{
 }>()
 
 const bodyHtml = computed(() => props.msg.html ?? escapeHtml(props.msg.text))
+// Reserve the real photo ratio while the file downloads, so a late thumbnail
+// never squashes or crops the message.
+const photoStyle = computed(() =>
+  props.msg.photoWidth && props.msg.photoHeight
+    ? { aspectRatio: `${props.msg.photoWidth} / ${props.msg.photoHeight}` }
+    : undefined
+)
 const giftImage = computed(() => {
   const fileId = props.msg.giftInfo?.thumbFileId
   return fileId ? tg.giftImages[fileId] : undefined
@@ -41,8 +48,10 @@ const giftStyle = computed(() => {
 })
 
 const noteVideoRef = ref<HTMLVideoElement | null>(null)
+const noteRoot = ref<HTMLElement | null>(null)
 const notePlaying = ref(false)
 const noteMuted = ref(false)
+let noteObserver: IntersectionObserver | null = null
 
 function formatDuration(seconds?: number) {
   if (!seconds) return ''
@@ -96,17 +105,47 @@ watch(
   }
 )
 
+// Round video messages should behave like videos, not like static pictures.
+// Start downloading as soon as the circle scrolls into view (and show the
+// cached video immediately when it is already on disk).
+onMounted(() => {
+  if (!props.msg.isVideoNote) return
+  if (props.msg.videoUrl) {
+    void nextTick(playNote)
+    return
+  }
+  if (typeof IntersectionObserver === 'undefined') {
+    emit('video-note', props.msg)
+    return
+  }
+  noteObserver = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return
+      noteObserver?.disconnect()
+      noteObserver = null
+      if (!props.msg.videoUrl && !props.msg.videoLoading) emit('video-note', props.msg)
+    },
+    { rootMargin: '160px' }
+  )
+  if (noteRoot.value) noteObserver.observe(noteRoot.value)
+})
+
 onBeforeUnmount(() => {
+  noteObserver?.disconnect()
+  noteObserver = null
   noteVideoRef.value?.pause()
 })
 </script>
 
 <template>
   <div
+    ref="noteRoot"
     :class="[
+      'msg-bubble',
+      props.feed ? 'feed' : '',
       props.feed
-        ? 'group relative w-full border-b border-white/[0.06] pb-3 text-[14px] leading-snug'
-        : 'group relative w-fit max-w-[68%] rounded-2xl text-[14px] leading-snug',
+        ? 'group relative w-full min-w-0 border-b border-white/[0.06] pb-3 text-[14px] leading-snug'
+        : 'group relative w-fit min-w-0 max-w-[68%] rounded-2xl text-[14px] leading-snug',
       props.feed
         ? 'bg-transparent p-0'
         : props.msg.photoUrl || props.msg.isVideoNote
@@ -165,7 +204,7 @@ onBeforeUnmount(() => {
       </span>
     </div>
 
-    <div v-if="props.msg.photoUrl || props.msg.isVideoNote" class="relative">
+    <div v-if="props.msg.photoUrl || props.msg.isVideoNote" class="relative min-w-0 max-w-full">
       <div v-if="props.msg.isVideoNote" class="flex flex-col items-center">
         <div
           class="relative h-44 w-44 rounded-full bg-gradient-to-br from-[#64d2ff]/50 via-[#0a84ff]/35 to-[#bf5af2]/50 p-[2px] shadow-[0_10px_32px_rgba(0,0,0,0.45)] transition hover:from-[#64d2ff]/70 hover:to-[#bf5af2]/70"
@@ -176,6 +215,7 @@ onBeforeUnmount(() => {
               ref="noteVideoRef"
               :src="props.msg.videoUrl"
               class="h-full w-full cursor-pointer rounded-full object-cover"
+              preload="auto"
               loop
               playsinline
               @click="toggleNote"
@@ -269,12 +309,11 @@ onBeforeUnmount(() => {
       <template v-else>
         <img
           :src="props.msg.photoUrl"
-          @click="emit('preview', props.msg.photoUrl!)"
+          @click="emit('preview', props.msg.photoUrl!, props.msg)"
+          :style="photoStyle"
           :class="[
-            'cursor-pointer object-cover transition hover:opacity-95',
-            props.feed
-              ? 'block max-h-96 w-full rounded-xl'
-              : 'block max-h-72 max-w-full rounded-2xl',
+            'block h-auto w-auto max-w-full cursor-pointer rounded-2xl object-contain transition hover:opacity-95',
+            props.feed ? 'max-h-[560px] rounded-xl' : 'max-h-[460px]',
           ]"
         />
         <div v-if="props.msg.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -305,12 +344,12 @@ onBeforeUnmount(() => {
     <div
       v-if="props.msg.text"
       :class="[
-        'flex items-end gap-2',
+        'flex min-w-0 max-w-full items-end gap-2',
         props.msg.photoUrl ? 'px-1 pb-0.5 pt-1.5 text-white' : '',
         props.feed ? 'text-white/95' : '',
       ]"
     >
-      <span class="rich-text whitespace-pre-wrap break-words" v-html="bodyHtml" />
+      <span class="message-text rich-text min-w-0 whitespace-pre-wrap break-words" v-html="bodyHtml" />
       <span
         v-if="!props.feed"
         :class="[

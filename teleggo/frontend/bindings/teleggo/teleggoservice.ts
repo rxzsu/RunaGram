@@ -96,6 +96,8 @@ export function SendPhoto(chatID: number, filePath: string, caption: string, top
 
 /**
  * SendRaw forwards any JSON request from the frontend to TDLib.
+ * The synthetic "teleggoSubscribe" request switches the update stream to live
+ * mode and replays everything TDLib emitted while the frontend was starting.
  */
 export function SendRaw(rawJSON: string): $CancellablePromise<void> {
     return $Call.ByID(4085991234, rawJSON);

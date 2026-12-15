@@ -9,10 +9,14 @@ import {
   formatChatAction,
   formatUserStatus,
   historyKey,
+  isRegularGift,
+  isUpgradedGiftMessage,
   lastMessageInfo,
+  messageGiftCard,
   minithumbnailUrl,
   parseReactions,
   pickPhotoSize,
+  pickPhotoSizeEntry,
   toTopicId,
   type ReactionItem,
 } from '../utils/telegram'
@@ -32,6 +36,10 @@ export interface ChatItem {
   isBot: boolean
   privateUserId?: number
   isArchived: boolean
+  inMainList: boolean
+  inArchiveList: boolean
+  isMarkedAsUnread: boolean
+  canBeDeletedForAllUsers: boolean
   isForum: boolean
   isChannel: boolean
   lastMessagePhotoUrl?: string
@@ -88,12 +96,15 @@ export interface ProfileGift {
   thumbFileId?: number
   isPremium?: boolean
   date?: number
-  number?: number
+  senderUserId?: number
+  senderChatId?: number
+  text?: string
   background?: GiftBackground
 }
 
 export interface CatalogGift {
-  id: number
+  // TDLib encodes int64 ids as strings; Number() would silently lose precision.
+  id: string
   title: string
   emoji: string
   starCount: number
@@ -135,6 +146,10 @@ export interface MessageItem {
   date: number
   photoFileId?: number
   photoUrl?: string
+  photoWidth?: number
+  photoHeight?: number
+  photoFullFile?: any
+  photoFullUrl?: string
   isVideo?: boolean
   isVideoNote?: boolean
   videoFile?: any
@@ -160,10 +175,10 @@ export type AuthState =
   | 'wait_password'
   | 'ready'
 
-// Maximum number of decoded media data URLs kept in memory. Messages keep
-// their own photoUrl reference, so this bounds the number of full images that
-// can be loaded by scrolling through many chats.
-const PHOTO_MAX_SIDE = 800
+// TDLib thumbnail size used in the chat flow. Big enough to look sharp at the
+// displayed size without downloading the original for every message; the
+// original is only fetched when the fullscreen preview is opened.
+const PHOTO_MAX_SIDE = 1280
 const HISTORY_PAGE = 80
 const HISTORY_MORE = 50
 
@@ -185,6 +200,10 @@ export const useTelegramStore = defineStore('telegram', () => {
   const pinnedMessages = ref<Record<number, MessageItem | null>>({})
   const me = ref<{ id: number; name: string; username?: string; phone?: string } | null>(null)
   const profiles = ref<Record<number, UserProfile>>({})
+  // Avatars of users that are shown outside a full profile (forwards, gift
+  // senders, own account). Kept apart from `profiles` so startup does not
+  // create a profile object for every user in the account.
+  const userAvatars = ref<Record<number, string>>({})
   const profileUserId = ref<number | null>(null)
   const profileLoading = ref(false)
   const profileGifts = ref<ProfileGift[]>([])
@@ -198,15 +217,53 @@ export const useTelegramStore = defineStore('telegram', () => {
   const searchQuery = ref('')
   const activeTab = ref<'all' | 'private' | 'archive'>('all')
 
-  const media = createMediaController(chats, messages, profiles, giftImages)
-  const { cacheMedia, getCachedMedia, ensureMessagePhoto, ensureAvatar, ensureUserAvatar, loadVideoNote, ensureGiftImage } = media
+  const media = createMediaController(chats, messages, profiles, giftImages, userAvatars)
+  const {
+    cacheMedia,
+    getCachedMedia,
+    ensureMessagePhoto,
+    ensureFullPhoto,
+    ensureAvatar,
+    ensureUserAvatar,
+    loadVideoNote,
+    ensureGiftImage,
+  } = media
 
   // History loading state, per chat or per forum topic ("<chatId>:<topicId>").
   const loadingHistory = new Set<string>()
+  // Reactive mirror used by the UI to show that history is being fetched.
+  const historyLoadingKeys = ref<Record<string, boolean>>({})
   const historyExhausted = new Set<string>()
   const historyLoaded = new Set<string>()
   const historyRequestLimit = new Map<string, number>()
   const pendingHistory: string[] = []
+  const historyTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
+
+  // Keep the non-reactive Set (used for guards) and the reactive mirror in
+  // sync so components can react to loading without watching the whole store.
+  function setHistoryLoading(key: string, loading: boolean) {
+    if (loading) {
+      loadingHistory.add(key)
+      historyLoadingKeys.value[key] = true
+      return
+    }
+    // Any completion (response, error, or retry) invalidates the watchdog of
+    // the request that started it, so it cannot cancel a later page request.
+    const timer = historyTimeouts.get(key)
+    if (timer) {
+      clearTimeout(timer)
+      historyTimeouts.delete(key)
+    }
+    loadingHistory.delete(key)
+    delete historyLoadingKeys.value[key]
+  }
+
+  function clearHistoryLoading() {
+    for (const timer of historyTimeouts.values()) clearTimeout(timer)
+    historyTimeouts.clear()
+    loadingHistory.clear()
+    historyLoadingKeys.value = {}
+  }
 
   let initialized = false
   let initPromise: Promise<void> | null = null
@@ -220,24 +277,36 @@ export const useTelegramStore = defineStore('telegram', () => {
   let profileLoadingTimer: ReturnType<typeof setTimeout> | undefined
   let profileChatTarget: number | null = null
   let profileChatTimer: ReturnType<typeof setTimeout> | undefined
-  let pendingGiftOwner: number | null = null
+  const pendingGiftOwners: { userId: number; at: number }[] = []
   let giftsLoadingTimer: ReturnType<typeof setTimeout> | undefined
   const pendingFullInfo: number[] = []
   const forwardUserIds = new Set<number>()
   const forwardChatIds = new Set<number>()
   const typingTimers = new Map<number, ReturnType<typeof setTimeout>>()
-  // Track each list position separately: a chat can be in "Main" and "Archive"
-  // at different times, and a zero order in one list must not clear the other.
+  // Track each list position separately. TDLib can move a chat between lists
+  // with either updateChatPosition or updateChatAddedToList /
+  // updateChatRemovedFromList, so membership and ordering are stored apart.
   const mainPositions = new Map<number, { order: string; isPinned: boolean }>()
   const archivePositions = new Map<number, { order: string; isPinned: boolean }>()
+  const mainMembers = new Set<number>()
+  const archiveMembers = new Set<number>()
+  // Last known chat photo file object, so avatars can be requested lazily.
+  const chatAvatarFiles = new Map<number, any>()
+  // Full notification settings per chat, needed for valid setChatNotificationSettings.
+  const chatNotifSettings = new Map<number, any>()
+  const giftSenderUsers = new Set<number>()
+  const giftSenderChats = new Set<number>()
 
   const sortedChats = computed(() => {
     const q = searchQuery.value.trim().toLowerCase()
     return Object.values(chats.value)
       .filter((c) => {
         if (c.isDirectoryOnly) return false
-        if (activeTab.value === 'archive') return c.isArchived
-        if (c.isArchived) return false
+        if (activeTab.value === 'archive') return c.inArchiveList
+        // Only chats that actually belong to the Main list are shown here.
+        // TDLib also sends updateNewChat for chats that live only in folders
+        // or are hidden from all lists; they must never leak into "Все чаты".
+        if (!c.inMainList || c.isArchived) return false
         if (activeTab.value === 'private' && (!c.isPrivate || c.isBot || botUserIds.value.has(c.privateUserId || 0))) return false
         return true
       })
@@ -251,13 +320,13 @@ export const useTelegramStore = defineStore('telegram', () => {
 
   const allChats = computed(() =>
     Object.values(chats.value)
-      .filter((c) => !c.isDirectoryOnly)
+      .filter((c) => !c.isDirectoryOnly && (c.inMainList || c.inArchiveList))
       .sort((a, b) => (a.order === b.order ? 0 : b.order > a.order ? 1 : -1))
   )
 
   const archivedChats = computed(() =>
     Object.values(chats.value)
-      .filter((c) => c.isArchived && !c.isDirectoryOnly)
+      .filter((c) => c.inArchiveList && !c.isDirectoryOnly)
       .sort((a, b) => (a.order === b.order ? 0 : b.order > a.order ? 1 : -1))
   )
 
@@ -274,13 +343,18 @@ export const useTelegramStore = defineStore('telegram', () => {
 
   const totalUnread = computed(() =>
     Object.values(chats.value)
-      .filter((c) => !c.isArchived && !c.isDirectoryOnly)
+      .filter((c) => c.inMainList && !c.isArchived && !c.isDirectoryOnly)
       .reduce((sum, c) => sum + c.unreadCount, 0)
   )
 
   const activeChat = computed(() =>
     activeChatId.value ? chats.value[activeChatId.value] ?? null : null
   )
+
+  const activeHistoryLoading = computed(() => {
+    if (!activeChatId.value) return false
+    return !!historyLoadingKeys.value[historyKey(activeChatId.value, activeTopicId.value)]
+  })
 
   const activeMessages = computed(() => {
     if (!activeChatId.value) return []
@@ -316,16 +390,60 @@ export const useTelegramStore = defineStore('telegram', () => {
     return String((e as any)?.message ?? 'Неизвестная ошибка')
   }
 
+  // TDLib emits ~1000 updates in the first second after authorization. Handling
+  // every update synchronously in its own task makes Vue re-render and re-sort
+  // the chat list hundreds of times, which is what made chat loading feel
+  // endless. Parse immediately, then drain in small time-sliced batches.
+  const pendingUpdates: any[] = []
+  let flushTimer: ReturnType<typeof setTimeout> | undefined
+  let flushingUpdates = false
+
+  function scheduleUpdateFlush(delay = 16) {
+    if (flushingUpdates || flushTimer !== undefined) return
+    flushTimer = setTimeout(() => {
+      flushTimer = undefined
+      flushUpdates()
+    }, delay)
+  }
+
+  function flushUpdates() {
+    flushingUpdates = true
+    const started = performance.now()
+    while (pendingUpdates.length > 0) {
+      const update = pendingUpdates.shift()
+      try {
+        handleUpdate(update)
+      } catch (e) {
+        console.error('[tdlib:update]', e, update)
+      }
+      // Yield to the renderer between bursts so the window keeps painting and
+      // the first chats appear immediately instead of after the whole burst.
+      if (performance.now() - started >= 8) break
+    }
+    flushingUpdates = false
+    if (pendingUpdates.length > 0) scheduleUpdateFlush(0)
+  }
+
+  function enqueueRawUpdate(raw: string) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) pendingUpdates.push(item)
+      } else {
+        pendingUpdates.push(parsed)
+      }
+    } catch (e) {
+      console.error('[tdlib:update]', e, raw)
+      return
+    }
+    scheduleUpdateFlush()
+  }
+
   function bindEvents() {
     if (eventsBound) return
     eventsBound = true
     Events.On('tdlib:update', (ev: { data: string }) => {
-      try {
-        const update = JSON.parse(ev.data)
-        handleUpdate(update)
-      } catch (e) {
-        console.error('[tdlib:update]', e, ev.data)
-      }
+      enqueueRawUpdate(ev.data)
     })
   }
 
@@ -343,6 +461,9 @@ export const useTelegramStore = defineStore('telegram', () => {
         }
         await TeleggoService.Start()
         initialized = true
+        // Go buffers TDLib updates until this call: it replays everything
+        // emitted while the webview was starting and switches to live mode.
+        await TeleggoService.SendRaw(JSON.stringify({ '@type': 'teleggoSubscribe' }))
         await tdlib.getAuthorizationState()
       } catch (e) {
         authState.value = 'uninitialized'
@@ -364,8 +485,8 @@ export const useTelegramStore = defineStore('telegram', () => {
   function loadInitialChats() {
     meRequested = true
     tdlib.getMe()
-    tdlib.loadChats({ chat_list: { '@type': 'chatListMain' }, limit: 50 })
-    tdlib.loadChats({ chat_list: { '@type': 'chatListArchive' }, limit: 20 })
+    tdlib.loadChats({ chat_list: { '@type': 'chatListMain' }, limit: 100 })
+    tdlib.loadChats({ chat_list: { '@type': 'chatListArchive' }, limit: 50 })
   }
 
   function isMessageInActiveView(m: { chatId: number; topicId?: number }): boolean {
@@ -381,7 +502,8 @@ export const useTelegramStore = defineStore('telegram', () => {
         authError.value = ''
         clearAuthTransition()
         if (st === 'authorizationStateWaitTdlibParameters') {
-          TeleggoService.SendTdlibParameters()
+          // Go answers this automatically so the database opens in parallel
+          // with webview startup; nothing to do here.
         } else if (st === 'authorizationStateWaitPhoneNumber') {
           authState.value = 'wait_phone'
         } else if (st === 'authorizationStateWaitOtherDeviceConfirmation') {
@@ -417,15 +539,62 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
 
       case 'error': {
-        console.error('[TDLib error]', u)
+        const historyExtra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        if (historyExtra.startsWith('history:')) {
+          // A failed history request must release the loading lock, otherwise
+          // the chat stays blank forever on the next scroll to the top.
+          const key = historyExtra.slice(8)
+          setHistoryLoading(key, false)
+          historyRequestLimit.delete(key)
+          // Do NOT mark as loaded: a failed request must be retryable, e.g.
+          // when the user scrolls again after a transient network error.
+          const index = pendingHistory.indexOf(key)
+          if (index >= 0) pendingHistory.splice(index, 1)
+          console.debug('[TDLib history error]', key, u.message)
+          break
+        }
         if (channelCheckChat !== null) {
           // Auxiliary rights check (e.g. "Member list is inaccessible") must
           // never surface as a toast or block the composer.
+          console.debug('[TDLib ignored error]', u.message)
           channelCheckChat = null
           break
         }
         const raw = String(u.message || '').trim()
         const key = raw.split(/[:\s]/)[0].toUpperCase()
+        // 404 is how TDLib reports "nothing more to load" for loadChats and
+        // similar paginated requests — it must stay silent.
+        if (u.code === 404) {
+          console.debug('[TDLib ignored error]', raw)
+          break
+        }
+        // Stale requests and already-deleted messages are normal while the UI
+        // is catching up with TDLib. They must not pop up as error toasts.
+        const benign = new Set([
+          'MESSAGE_NOT_FOUND',
+          'MESSAGE_ID_INVALID',
+          'MESSAGE_NOT_MODIFIED',
+          'MESSAGE_CANT_BE_DELETED',
+          'MESSAGE_DELETE_FORBIDDEN',
+          'MESSAGE_CANT_BE_EDITED',
+          'MESSAGE_EDIT_TIME_EXPIRED',
+          'MESSAGE_TOO_OLD',
+          'MESSAGE_NOT_PINNED',
+          'CHAT_NOT_FOUND',
+          'CHAT_NOT_MODIFIED',
+          'CHAT_EMPTY',
+          'USER_NOT_FOUND',
+          'USER_NOT_PARTICIPANT',
+          'REQUEST_ABORTED',
+          'QUERY_ID_INVALID',
+          'FILE_REFERENCE_EXPIRED',
+          'REACTION_INVALID',
+        ])
+        if (benign.has(key)) {
+          console.debug('[TDLib ignored error]', raw)
+          break
+        }
+        console.error('[TDLib error]', u)
         const known: Record<string, string> = {
           PHONE_NUMBER_INVALID:
             'Telegram не принял номер. Проверь код страны и цифры — нужно 11 цифр вида +7 999 123-45-67.',
@@ -464,7 +633,14 @@ export const useTelegramStore = defineStore('telegram', () => {
         const chat = chats.value[u.chat_id]
         if (chat && u.notification_settings) {
           chat.isMuted = (u.notification_settings.mute_for || 0) > 0
+          chatNotifSettings.set(u.chat_id, u.notification_settings)
         }
+        break
+      }
+
+      case 'updateChatIsMarkedAsUnread': {
+        const chat = chats.value[u.chat_id]
+        if (chat) chat.isMarkedAsUnread = !!u.is_marked_as_unread
         break
       }
 
@@ -515,7 +691,26 @@ export const useTelegramStore = defineStore('telegram', () => {
         break
       }
 
+      case 'updateMessageContent': {
+        const list = messages.value[u.chat_id]
+        const msg = list?.find((m) => m.id === u.message_id)
+        if (msg) {
+          if (isUpgradedGiftMessage(u.new_content)) {
+            // A regular gift was upgraded/converted/refunded — NFT features are
+            // hidden, so drop the message instead of leaving an empty bubble.
+            messages.value[u.chat_id] = list!.filter((m) => m.id !== u.message_id)
+            if (pinnedMessages.value[u.chat_id]?.id === u.message_id) {
+              pinnedMessages.value[u.chat_id] = null
+            }
+          } else {
+            applyMessageContent(msg, u.new_content)
+          }
+        }
+        break
+      }
+
       case 'updateMessageText': {
+        // Kept for TDLib builds that still emit this legacy update.
         const msg = messages.value[u.chat_id]?.find((m) => m.id === u.message_id)
         if (msg) {
           msg.text = u.new_text?.text || ''
@@ -540,35 +735,59 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
 
       case 'updateChatPosition': {
-        const chat = chats.value[u.chat_id]
-        if (!chat || !u.position) return
-        const listType = u.position.list?.['@type']
-        const order = u.position.order || '0'
-        if (listType === 'chatListMain') {
-          mainPositions.set(u.chat_id, { order, isPinned: !!u.position.is_pinned })
-        } else if (listType === 'chatListArchive') {
-          archivePositions.set(u.chat_id, { order, isPinned: !!u.position.is_pinned })
+        if (!u.chat_id || !u.position) break
+        // Positions carry ordering only. Membership is owned exclusively by
+        // updateChatAddedToList / updateChatRemovedFromList.
+        if (applyChatPositions(u.chat_id, [u.position])) refreshChatListState(u.chat_id)
+        break
+      }
+
+      case 'updateChatAddedToList': {
+        if (!u.chat_id) break
+        const kind = chatListKind(u.chat_list)
+        if (kind === 'main') {
+          mainMembers.add(u.chat_id)
+          archiveMembers.delete(u.chat_id)
+          archivePositions.delete(u.chat_id)
+        } else if (kind === 'archive') {
+          archiveMembers.add(u.chat_id)
+          // A chat can't be in Main and Archive at the same time. Dropping the
+          // main membership here removes the brief duplicate that used to make
+          // archived chats reappear in "All chats".
+          mainMembers.delete(u.chat_id)
+          mainPositions.delete(u.chat_id)
         } else {
-          return
+          break
         }
-        const main = mainPositions.get(u.chat_id)
-        const arch = archivePositions.get(u.chat_id)
-        const mainActive = !!main && main.order !== '0'
-        const archActive = !!arch && arch.order !== '0'
-        if (archActive) {
-          chat.isArchived = true
-          chat.order = arch!.order
-          chat.isPinned = arch!.isPinned
-        } else if (mainActive) {
-          chat.isArchived = false
-          chat.order = main!.order
-          chat.isPinned = main!.isPinned
-        } else if (main && arch) {
-          // Both lists report zero: the chat is hidden from the lists but its
-          // archive membership must not flip, otherwise it leaks into "Все чаты".
-          chat.order = '0'
-          chat.isPinned = false
+        refreshChatListState(u.chat_id)
+        break
+      }
+
+      case 'updateChatRemovedFromList': {
+        if (!u.chat_id) break
+        const kind = chatListKind(u.chat_list)
+        if (kind === 'main') {
+          mainMembers.delete(u.chat_id)
+          mainPositions.delete(u.chat_id)
+        } else if (kind === 'archive') {
+          archiveMembers.delete(u.chat_id)
+          archivePositions.delete(u.chat_id)
+        } else {
+          break
         }
+        refreshChatListState(u.chat_id)
+        break
+      }
+
+      case 'updateChatTitle': {
+        const chat = chats.value[u.chat_id]
+        if (chat && typeof u.title === 'string') chat.title = u.title || 'Без названия'
+        break
+      }
+
+      case 'updateChatReadInbox': {
+        const chat = chats.value[u.chat_id]
+        if (chat) chat.unreadCount = u.unread_count || 0
         break
       }
 
@@ -576,7 +795,9 @@ export const useTelegramStore = defineStore('telegram', () => {
         const chat = chats.value[u.chat_id]
         if (chat && u.photo?.small) {
           chat.photoFileId = u.photo.small.id
-          ensureAvatar(u.chat_id, u.photo.small)
+          chat.avatarUrl = undefined
+          chatAvatarFiles.set(u.chat_id, u.photo.small)
+          ensureChatAvatar(u.chat_id)
         }
         break
       }
@@ -592,7 +813,8 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
 
       case 'updateDeleteMessages': {
-        if (u.from_cache) break
+        // Cached deletes matter too: ignoring them leaves deleted messages
+        // ("мусор") in the history until the app is restarted.
         const list = messages.value[u.chat_id]
         if (list && Array.isArray(u.message_ids)) {
           const del = new Set<number>(u.message_ids)
@@ -622,6 +844,7 @@ export const useTelegramStore = defineStore('telegram', () => {
         const isCreateTarget =
           !!userId && chatType === 'chatTypePrivate' && u.type?.user_id === userId
         applyChat(u, !chats.value[u.id] && !isCreateTarget)
+        if (giftSenderChats.has(u.id) || forwardChatIds.has(u.id)) ensureChatAvatar(u.id)
         if (isCreateTarget) {
           profileChatTarget = null
           if (profileChatTimer) {
@@ -643,6 +866,8 @@ export const useTelegramStore = defineStore('telegram', () => {
             username: u.usernames?.active_usernames?.[0] || u.username,
             phone: u.phone_number ? `+${u.phone_number}` : undefined,
           }
+          const myPhoto = u.profile_photo?.small ?? u.photo?.small
+          if (myPhoto) ensureUserAvatar(u.id, myPhoto)
           meRequested = false
         }
         break
@@ -654,13 +879,9 @@ export const useTelegramStore = defineStore('telegram', () => {
           const preview = lastMessageInfo(u.last_message?.content)
           chat.lastMessage = preview.text
           chat.lastMessagePhotoUrl = preview.photoUrl
-          const mainPos = u.positions?.find((p: any) => p.list?.['@type'] === 'chatListMain')
-          const archPos = u.positions?.find((p: any) => p.list?.['@type'] === 'chatListArchive')
-          const pos = mainPos || archPos || u.positions?.[0]
-          if (pos?.order) {
-            chat.order = pos.order
-          }
         }
+        // positions here are ordering only; list membership is unchanged.
+        if (applyChatPositions(u.chat_id, u.positions)) refreshChatListState(u.chat_id)
         break
       }
 
@@ -685,11 +906,12 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
 
       case 'availableGifts': {
-        const list = Array.isArray(u.gifts) ? u.gifts : []
+        // Collectible / auction / upgradable (NFT-like) gifts are intentionally
+        // hidden: only plain regular gifts can be picked and sent.
+        const list = (Array.isArray(u.gifts) ? u.gifts : []).filter((a: any) => isRegularGift(a?.gift))
         availableGifts.value = list
-          .filter((a: any) => !a?.gift?.auction_info?.id)
           .map(mapCatalogGift)
-          .filter((g: CatalogGift) => g.id > 0)
+          .filter((g: CatalogGift) => !!g.id && g.id !== '0')
         availableGiftsLoading.value = false
         for (const gift of list) {
           const file = giftThumb(gift?.gift)
@@ -699,17 +921,32 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
 
       case 'receivedGifts': {
-        if (pendingGiftOwner === null) break
-        const list = Array.isArray(u.gifts) ? u.gifts : []
+        const pending = pendingGiftOwners.shift()
+        if (!pending) break
+        const owner = pending.userId
+        // Response for a profile the user already closed/switched away from.
+        if (profileUserId.value !== owner) break
+        // Only regular gifts are shown. Upgraded (unique / NFT), refunded and
+        // hosted gifts are skipped, and upgradable limited gifts are filtered
+        // out by isRegularGift just like in the picker.
+        const list = (Array.isArray(u.gifts) ? u.gifts : []).filter((g: any) => {
+          const sent = g?.gift
+          if (sent?.['@type'] === 'sentGiftRegular') return isRegularGift(sent.gift)
+          // Tolerate schemas that put a Gift object directly into receivedGift.gift.
+          return sent?.['@type'] === 'gift' && isRegularGift(sent)
+        })
         profileGifts.value = list.map(mapProfileGift).filter((g: ProfileGift) => !!g.id)
         profileGiftsLoading.value = false
+        if (giftsLoadingTimer) {
+          clearTimeout(giftsLoadingTimer)
+          giftsLoadingTimer = undefined
+        }
         for (const gift of list) {
-          const sent = gift?.gift || {}
-          const regular = sent['@type'] === 'sentGiftRegular' ? sent.gift : undefined
+          requestGiftSender(gift)
+          const regular = gift.gift?.['@type'] === 'sentGiftRegular' ? gift.gift.gift : gift.gift
           const file = giftThumb(regular)
           if (file) ensureGiftImage(file)
         }
-        pendingGiftOwner = null
         break
       }
 
@@ -741,6 +978,8 @@ export const useTelegramStore = defineStore('telegram', () => {
       case 'updateNewMessage': {
         const m = u.message
         if (!m) return
+        // Hide upgraded/unique (NFT) gift messages entirely.
+        if (isUpgradedGiftMessage(m.content)) return
         let item: MessageItem
         try {
           item = mapMessage(m)
@@ -774,22 +1013,29 @@ export const useTelegramStore = defineStore('telegram', () => {
 
       case 'messages': {
         const arr = u.messages as any[] | undefined
+        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
         if (!arr || arr.length === 0) {
-          const pending = pendingHistory.shift()
-          if (pending) {
-            historyLoaded.add(pending)
-            loadingHistory.delete(pending)
-            historyRequestLimit.delete(pending)
+          const key = extra.startsWith('history:')
+            ? extra.slice(8)
+            : pendingHistory.shift()
+          if (key) {
+            historyLoaded.add(key)
+            setHistoryLoading(key, false)
+            historyRequestLimit.delete(key)
+            const index = pendingHistory.indexOf(key)
+            if (index >= 0) pendingHistory.splice(index, 1)
           }
           return
         }
         const chatId = arr[0].chat_id
         const rawTopicId = arr[0].topic_id ? toTopicId(arr[0].topic_id) ?? null : null
-        const key = historyKey(chatId, rawTopicId)
+        const key = extra.startsWith('history:')
+          ? extra.slice(8)
+          : historyKey(chatId, rawTopicId)
         const requested = historyRequestLimit.get(key)
         historyRequestLimit.delete(key)
         historyLoaded.add(key)
-        loadingHistory.delete(key)
+        setHistoryLoading(key, false)
         const pendingIndex = pendingHistory.indexOf(key)
         if (pendingIndex >= 0) pendingHistory.splice(pendingIndex, 1)
         if (requested !== undefined && arr.length < requested) {
@@ -797,6 +1043,7 @@ export const useTelegramStore = defineStore('telegram', () => {
         }
 
         const mapped = arr
+          .filter((m) => !isUpgradedGiftMessage(m?.content))
           .map((m) => {
             try {
               return mapMessage(m)
@@ -829,13 +1076,65 @@ export const useTelegramStore = defineStore('telegram', () => {
     }
   }
 
+  function applyMessageContent(msg: MessageItem, content: any) {
+    const type = content?.['@type']
+    let text = extractText(content)
+    let html: string | undefined
+    if (type === 'messagePhoto' || type === 'messageVideo') {
+      text = content.caption?.text || ''
+      html = formatTextHtml(text, content.caption?.entities)
+    } else if (type === 'messageText') {
+      text = content.text?.text || ''
+      html = formatTextHtml(text, content.text?.entities)
+    } else if (type === 'messageRichMessage') {
+      const rich = content.message || {}
+      text = richMessagePlainText(rich)
+      html = renderRichBlocks(rich.blocks)
+      const key = `${msg.chatId}:${msg.id}`
+      if (rich.is_full === false && !fullRichRequested.has(key)) {
+        fullRichRequested.add(key)
+        fullRichTarget = { chatId: msg.chatId, messageId: msg.id }
+        void tdlib.getFullRichMessage({ chat_id: msg.chatId, message_id: msg.id })
+      }
+    } else if (type === 'messageGift') {
+      text = content.text?.text || ''
+      html = formatTextHtml(text, content.text?.entities)
+      const gift = messageGiftCard(content)
+      if (gift) {
+        const sticker = gift.sticker
+        const file = sticker?.thumbnail?.file
+        if (file) ensureGiftImage(file)
+        msg.giftInfo = {
+          emoji: sticker?.emoji || '🎁',
+          thumbFileId: file?.id,
+          background: giftBackground(gift),
+        }
+      } else {
+        // Upgraded / collectible gifts are intentionally hidden.
+        msg.giftInfo = undefined
+      }
+    } else if (type === 'messageVideoNote') {
+      text = ''
+      msg.giftInfo = undefined
+    } else {
+      msg.giftInfo = undefined
+    }
+    msg.text = text
+    msg.html = html
+  }
+
   function mapMessage(m: any): MessageItem {
     let photoFileId: number | undefined
     let photoUrl: string | undefined
+    let photoWidth: number | undefined
+    let photoHeight: number | undefined
+    let photoFullFile: any
+    let photoFullUrl: string | undefined
     let html: string | undefined
     let isVideo = false
     let isVideoNote = false
     let videoFile: any
+    let videoUrl: string | undefined
     let videoNoteDuration: number | undefined
     let giftInfo: GiftMessageInfo | undefined
     let text = extractText(m.content)
@@ -843,11 +1142,17 @@ export const useTelegramStore = defineStore('telegram', () => {
       text = m.content.caption?.text || ''
       html = formatTextHtml(text, m.content.caption?.entities)
       const photo = m.content.photo
-      const file = pickPhotoSize(photo, PHOTO_MAX_SIDE)
+      const size = pickPhotoSizeEntry(photo, PHOTO_MAX_SIDE)
+      const file = size?.photo
       if (file?.id) {
         photoFileId = file.id
+        photoWidth = size.width || undefined
+        photoHeight = size.height || undefined
         photoUrl = getCachedMedia(file.id) || minithumbnailUrl(photo)
         ensureMessagePhoto(m.chat_id, m.id, file)
+        // Keep the original only as a reference; it is downloaded on preview.
+        photoFullFile = pickPhotoSize(photo, Number.POSITIVE_INFINITY)
+        if (photoFullFile?.id) photoFullUrl = getCachedMedia(photoFullFile.id)
       }
     } else if (m.content?.['@type'] === 'messageVideo') {
       isVideo = true
@@ -856,6 +1161,8 @@ export const useTelegramStore = defineStore('telegram', () => {
       const video = m.content.video
       const file = video?.thumbnail?.file
       if (file?.id) {
+        photoWidth = video.thumbnail?.width || video.width || undefined
+        photoHeight = video.thumbnail?.height || video.height || undefined
         photoUrl = getCachedMedia(file.id) || minithumbnailUrl(video)
         ensureMessagePhoto(m.chat_id, m.id, file)
       } else {
@@ -867,25 +1174,42 @@ export const useTelegramStore = defineStore('telegram', () => {
       text = ''
       const note = m.content.video_note
       videoNoteDuration = note?.duration || undefined
-      videoFile = note?.video?.file
+      // In TDLib 1.8.72 videoNote.video is the file itself; older schemas
+      // wrapped it as { file }. Support both shapes.
+      videoFile = note?.video?.file ?? note?.video
+      if (videoFile?.id) {
+        // Already downloaded (or still in the URL cache): show the video
+        // right away instead of the static thumbnail.
+        const cachedVideo = getCachedMedia(videoFile.id)
+        if (cachedVideo) {
+          videoUrl = cachedVideo
+        } else if (videoFile.local?.is_downloading_completed && videoFile.local.path) {
+          videoUrl = `/tdmedia/?path=${encodeURIComponent(videoFile.local.path)}`
+          cacheMedia(videoFile.id, videoUrl)
+        }
+      }
       const file = note?.thumbnail?.file
       if (file?.id) {
+        photoWidth = note.thumbnail?.width || undefined
+        photoHeight = note.thumbnail?.height || undefined
         photoUrl = getCachedMedia(file.id) || minithumbnailUrl(note)
         ensureMessagePhoto(m.chat_id, m.id, file)
       } else {
         photoUrl = minithumbnailUrl(note)
       }
     } else if (m.content?.['@type'] === 'messageGift') {
-      const gift = m.content.gift || {}
-      const sticker = gift.sticker
-      const file = sticker?.thumbnail?.file
-      if (file) ensureGiftImage(file)
       text = m.content.text?.text || ''
       html = formatTextHtml(text, m.content.text?.entities)
-      giftInfo = {
-        emoji: sticker?.emoji || '🎁',
-        thumbFileId: file?.id,
-        background: giftBackground(gift),
+      const gift = messageGiftCard(m.content)
+      if (gift) {
+        const sticker = gift.sticker
+        const file = sticker?.thumbnail?.file
+        if (file) ensureGiftImage(file)
+        giftInfo = {
+          emoji: sticker?.emoji || '🎁',
+          thumbFileId: file?.id,
+          background: giftBackground(gift),
+        }
       }
     } else if (m.content?.['@type'] === 'messageText') {
       text = m.content.text?.text || ''
@@ -914,9 +1238,14 @@ export const useTelegramStore = defineStore('telegram', () => {
       date: m.date,
       photoFileId,
       photoUrl,
+      photoWidth,
+      photoHeight,
+      photoFullFile,
+      photoFullUrl,
       isVideo,
       isVideoNote,
       videoFile,
+      videoUrl,
       videoNoteDuration,
       giftInfo,
       commentCount: m.interaction_info?.reply_info?.reply_count || undefined,
@@ -986,51 +1315,122 @@ export const useTelegramStore = defineStore('telegram', () => {
     }
   }
 
+  function chatListKind(list: any): 'main' | 'archive' | null {
+    const type = list?.['@type']
+    if (type === 'chatListMain') return 'main'
+    if (type === 'chatListArchive') return 'archive'
+    return null
+  }
+
+  // Positions describe ordering inside a list only. TDLib can send a non-zero
+  // position for a list the chat does not actually belong to (e.g. stale Main
+  // position of an archived chat), so membership is never derived from here.
+  function applyChatPositions(chatId: number, positions: any[] | undefined): boolean {
+    if (!Array.isArray(positions)) return false
+    if (positions.length === 0) {
+      const had = mainPositions.has(chatId) || archivePositions.has(chatId)
+      mainPositions.delete(chatId)
+      archivePositions.delete(chatId)
+      return had
+    }
+    let touched = false
+    for (const position of positions) {
+      const kind = chatListKind(position?.list)
+      if (!kind) continue
+      touched = true
+      const order = String(position.order ?? '0')
+      const target = kind === 'main' ? mainPositions : archivePositions
+      if (order === '0') {
+        target.delete(chatId)
+      } else {
+        target.set(chatId, { order, isPinned: !!position.is_pinned })
+      }
+    }
+    return touched
+  }
+
+  function refreshChatListState(chatId: number) {
+    const chat = chats.value[chatId]
+    if (!chat) return
+    const inArchive = archiveMembers.has(chatId)
+    const inMain = mainMembers.has(chatId) && !inArchive
+    chat.inArchiveList = inArchive
+    chat.inMainList = inMain
+    chat.isArchived = inArchive
+    const position = inArchive
+      ? archivePositions.get(chatId)
+      : inMain
+        ? mainPositions.get(chatId)
+        : undefined
+    if (position) {
+      chat.order = position.order
+      chat.isPinned = position.isPinned
+    } else {
+      chat.isPinned = false
+    }
+  }
+
   function applyChat(c: any, directoryOnly = false) {
-    const mainPos = c.positions?.find((p: any) => p.list?.['@type'] === 'chatListMain')
-    const archPos = c.positions?.find((p: any) => p.list?.['@type'] === 'chatListArchive')
-    const previous = chats.value[c.id]
-    if (c.positions?.length) {
-      if (mainPos) mainPositions.set(c.id, { order: mainPos.order || '0', isPinned: !!mainPos.is_pinned })
-      else mainPositions.delete(c.id)
-      if (archPos) archivePositions.set(c.id, { order: archPos.order || '0', isPinned: !!archPos.is_pinned })
-      else archivePositions.delete(c.id)
+    const id = c.id
+    const previous = chats.value[id]
+    // Membership comes only from chat_lists (authoritative) and from
+    // updateChatAddedToList / updateChatRemovedFromList. updateNewChat in
+    // TDLib 1.8.72 always carries empty chat_lists/positions, so an empty
+    // snapshot must not wipe membership that was already reported.
+    if (Array.isArray(c.chat_lists) && c.chat_lists.length > 0) {
+      mainMembers.delete(id)
+      archiveMembers.delete(id)
+      for (const list of c.chat_lists) {
+        const kind = chatListKind(list)
+        if (kind === 'main') mainMembers.add(id)
+        else if (kind === 'archive') archiveMembers.add(id)
+      }
     }
-    const mainActive = !!mainPos && mainPos.order !== '0'
-    const archActive = !!archPos && archPos.order !== '0'
-    // Keep the previous archive flag when TDLib sends a partial update without
-    // positions; opening an archived chat must not move it into "All chats".
-    let isArchived = previous?.isArchived ?? false
-    if (c.positions?.length) {
-      if (archActive) isArchived = true
-      else if (mainActive) isArchived = false
-    }
-    const pos = isArchived ? archPos || mainPos : mainPos || archPos
+    applyChatPositions(id, c.positions)
+    const inArchive = archiveMembers.has(id)
+    const inMain = mainMembers.has(id) && !inArchive
+    const pos = inArchive ? archivePositions.get(id) : inMain ? mainPositions.get(id) : undefined
     const small = c.photo?.small
     const isPrivate = c.type?.['@type'] === 'chatTypePrivate'
     const isChannel = c.type?.['@type'] === 'chatTypeSupergroup' && !!c.type.is_channel
     const privateUserId = isPrivate ? c.type?.user_id : undefined
-    chats.value[c.id] = {
-      ...(chats.value[c.id] ?? {}),
-      id: c.id,
+    chats.value[id] = {
+      ...(previous ?? {}),
+      id,
       title: c.title || 'Без названия',
       unreadCount: c.unread_count || 0,
-      order: pos?.order || chats.value[c.id]?.order || '0',
-      isPinned: !!pos?.is_pinned,
+      order: pos?.order || previous?.order || '0',
+      isPinned: pos ? pos.isPinned : false,
       isPrivate,
       isBot: privateUserId ? botUserIds.value.has(privateUserId) : false,
       privateUserId,
-      isArchived,
+      isArchived: inArchive,
+      inMainList: inMain,
+      inArchiveList: inArchive,
+      isMarkedAsUnread: !!c.is_marked_as_unread,
+      canBeDeletedForAllUsers: !!c.can_be_deleted_for_all_users,
       isForum: !!c.view_as_topics,
       isChannel,
       canSendMessages: c.permissions?.can_send_basic_messages !== false,
       isMuted: (c.notification_settings?.mute_for || 0) > 0,
       lastReadOutboxMessageId: c.last_read_outbox_message_id || 0,
       photoFileId: small?.id,
-      isDirectoryOnly: directoryOnly || !!chats.value[c.id]?.isDirectoryOnly,
+      isDirectoryOnly: directoryOnly || !!chats.value[id]?.isDirectoryOnly,
       ...lastMessageInfo(c.last_message?.content),
     }
-    if (small) ensureAvatar(c.id, small)
+    if (small) {
+      // Remember the photo file, but decode it lazily when the row scrolls
+      // into view. Decoding ~150 avatars during startup blocked the chat list.
+      chatAvatarFiles.set(id, small)
+    }
+    if (c.notification_settings) chatNotifSettings.set(id, c.notification_settings)
+  }
+
+  function ensureChatAvatar(chatId: number) {
+    const chat = chats.value[chatId]
+    if (!chat || chat.avatarUrl) return
+    const file = chatAvatarFiles.get(chatId)
+    if (file) ensureAvatar(chatId, file)
   }
 
   function userDisplayName(usr: any): string {
@@ -1045,36 +1445,51 @@ export const useTelegramStore = defineStore('telegram', () => {
   function applyUser(usr: any) {
     if (!usr?.id) return
     const name = userDisplayName(usr)
-    users.value[usr.id] = name
-    if (usr.type?.['@type'] === 'userTypeBot') {
+    if (users.value[usr.id] !== name) users.value[usr.id] = name
+    if (usr.type?.['@type'] === 'userTypeBot' && !botUserIds.value.has(usr.id)) {
       botUserIds.value.add(usr.id)
       // Chats may have arrived before the user type was known.
       for (const chat of Object.values(chats.value)) {
         if (chat.privateUserId === usr.id) chat.isBot = true
       }
     }
-    userStatuses.value[usr.id] = formatUserStatus(usr.status)
+    const status = formatUserStatus(usr.status)
+    if (userStatuses.value[usr.id] !== status) userStatuses.value[usr.id] = status
 
     const small = usr.profile_photo?.small ?? usr.photo?.small
     const existing = profiles.value[usr.id]
-    const avatarWanted =
-      !!existing || profileUserId.value === usr.id || forwardUserIds.has(usr.id)
-    profiles.value[usr.id] = {
-      ...existing,
-      id: usr.id,
-      name,
-      firstName: usr.first_name || '',
-      lastName: usr.last_name || '',
-      username: usr.usernames?.active_usernames?.[0] || usr.username || undefined,
-      phone: usr.phone_number ? `+${usr.phone_number}` : existing?.phone,
-      isBot: usr.type?.['@type'] === 'userTypeBot',
-      isPremium: !!usr.is_premium,
-      isSupport: !!usr.is_support,
-      isContact: !!usr.is_contact,
-      isMutualContact: !!usr.is_mutual_contact,
-      photoFileId: small?.id ?? existing?.photoFileId,
+    // Startup sends ~160 users at once. Writing a full profile object for every
+    // one of them caused a storm of reactive updates; only keep profiles that
+    // are actually displayed or already cached.
+    const profileWanted =
+      !!existing || profileUserId.value === usr.id || giftSenderUsers.has(usr.id)
+    if (profileWanted) {
+      profiles.value[usr.id] = {
+        ...existing,
+        id: usr.id,
+        name,
+        firstName: usr.first_name || '',
+        lastName: usr.last_name || '',
+        username: usr.usernames?.active_usernames?.[0] || usr.username || undefined,
+        phone: usr.phone_number ? `+${usr.phone_number}` : existing?.phone,
+        isBot: usr.type?.['@type'] === 'userTypeBot',
+        isPremium: !!usr.is_premium,
+        isSupport: !!usr.is_support,
+        isContact: !!usr.is_contact,
+        isMutualContact: !!usr.is_mutual_contact,
+        photoFileId: small?.id ?? existing?.photoFileId,
+      }
     }
-    if (small && avatarWanted) ensureUserAvatar(usr.id, small)
+    // Avatars are also shown without a profile: forwards, gift senders and the
+    // account owner in the sidebar.
+    const avatarWanted =
+      profileWanted ||
+      forwardUserIds.has(usr.id) ||
+      giftSenderUsers.has(usr.id) ||
+      me.value?.id === usr.id
+    if (avatarWanted && small && !userAvatars.value[usr.id] && !existing?.avatarUrl) {
+      ensureUserAvatar(usr.id, small)
+    }
 
     if (profileUserId.value === usr.id) finishProfileLoading()
   }
@@ -1128,9 +1543,10 @@ export const useTelegramStore = defineStore('telegram', () => {
       ...existing,
       id: userId,
       name: existing?.name || chat?.title || users.value[userId] || 'Пользователь',
-      avatarUrl: existing?.avatarUrl || chat?.avatarUrl,
+      avatarUrl: existing?.avatarUrl || userAvatars.value[userId] || chat?.avatarUrl,
       isBot: existing?.isBot || chat?.isBot,
     }
+    if (chat) ensureChatAvatar(chat.id)
     profileLoading.value = true
     if (profileLoadingTimer) clearTimeout(profileLoadingTimer)
     profileLoadingTimer = setTimeout(() => {
@@ -1162,16 +1578,43 @@ export const useTelegramStore = defineStore('telegram', () => {
     return gift?.sticker?.thumbnail?.file
   }
 
+  function requestGiftSender(g: any) {
+    const sender = g?.sender_id
+    if (sender?.['@type'] === 'messageSenderUser') {
+      const userId = sender.user_id
+      if (!userId || users.value[userId] || giftSenderUsers.has(userId)) return
+      giftSenderUsers.add(userId)
+      void tdlib.getUser({ user_id: userId }).catch(() => giftSenderUsers.delete(userId))
+    } else if (sender?.['@type'] === 'messageSenderChat') {
+      const chatId = sender.chat_id
+      if (!chatId || chats.value[chatId] || giftSenderChats.has(chatId)) return
+      giftSenderChats.add(chatId)
+      void tdlib.getChat({ chat_id: chatId }).catch(() => giftSenderChats.delete(chatId))
+    }
+  }
+
   function mapProfileGift(g: any): ProfileGift {
     const sent = g?.gift || {}
-    const regular = sent['@type'] === 'sentGiftRegular' ? sent.gift : undefined
+    const regular = sent['@type'] === 'sentGiftRegular' ? sent.gift : sent
+    const sender = g?.sender_id
+    const senderUserId = sender?.['@type'] === 'messageSenderUser' ? sender.user_id : undefined
+    const senderChatId = sender?.['@type'] === 'messageSenderChat' ? sender.chat_id : undefined
+    // TDLib returns received_gift_id === "" for gifts on other users' profiles
+    // (it is only filled for the receiver). Build a stable synthetic key so
+    // those gifts are not dropped.
+    const giftId = String(regular?.id || sent?.id || '')
+    const id =
+      String(g?.received_gift_id || '') ||
+      `g:${giftId}:${senderUserId ?? senderChatId ?? 0}:${g?.date || 0}`
     return {
-      id: String(g?.received_gift_id || ''),
+      id,
       emoji: regular?.sticker?.emoji || '🎁',
       thumbFileId: giftThumb(regular)?.id,
       isPremium: !!regular?.is_premium,
       date: g?.date || undefined,
-      number: g?.unique_gift_number || 0,
+      senderUserId,
+      senderChatId,
+      text: g?.text?.text || undefined,
       background: giftBackground(regular),
     }
   }
@@ -1179,7 +1622,8 @@ export const useTelegramStore = defineStore('telegram', () => {
   function mapCatalogGift(a: any): CatalogGift {
     const gift = a?.gift || {}
     return {
-      id: Number(gift.id || 0),
+      // Keep int64 ids as strings: Number() rounds them and sendGift fails.
+      id: String(gift.id ?? ''),
       title: a?.title || 'Подарок',
       emoji: gift.sticker?.emoji || '🎁',
       starCount: Number(gift.star_count || 0),
@@ -1194,45 +1638,64 @@ export const useTelegramStore = defineStore('telegram', () => {
 
   function loadProfileGifts(userId = profileUserId.value) {
     if (!userId) return
-    pendingGiftOwner = userId
+    const now = Date.now()
+    // Drop requests that never got a response (e.g. rejected by TDLib) so the
+    // FIFO queue stays aligned with actual responses.
+    while (pendingGiftOwners.length > 0 && now - pendingGiftOwners[0].at > 10000) {
+      pendingGiftOwners.shift()
+    }
+    pendingGiftOwners.push({ userId, at: now })
     profileGifts.value = []
     profileGiftsLoading.value = true
     if (giftsLoadingTimer) clearTimeout(giftsLoadingTimer)
     giftsLoadingTimer = setTimeout(() => {
-      if (pendingGiftOwner === userId) profileGiftsLoading.value = false
+      if (profileUserId.value === userId) profileGiftsLoading.value = false
       giftsLoadingTimer = undefined
     }, 8000)
-    void tdlib.getReceivedGifts({
-      business_connection_id: '',
-      owner_id: { '@type': 'messageSenderUser', user_id: userId },
-      collection_id: 0,
-      exclude_unsaved: false,
-      exclude_saved: false,
-      exclude_unlimited: false,
-      exclude_upgradable: false,
-      exclude_non_upgradable: false,
-      exclude_upgraded: false,
-      exclude_without_colors: false,
-      exclude_hosted: false,
-      sort_by_price: false,
-      offset: '',
-      limit: 12,
-    })
+    void tdlib
+      .getReceivedGifts({
+        business_connection_id: '',
+        owner_id: { '@type': 'messageSenderUser', user_id: userId },
+        collection_id: 0,
+        exclude_unsaved: false,
+        exclude_saved: false,
+        exclude_unlimited: false,
+        exclude_upgradable: true,
+        exclude_non_upgradable: true,
+        exclude_upgraded: true,
+        exclude_without_colors: false,
+        exclude_hosted: true,
+        sort_by_price: false,
+        offset: '',
+        limit: 100,
+      })
+      .catch(() => {
+        if (profileUserId.value === userId) profileGiftsLoading.value = false
+      })
   }
 
   function loadAvailableGifts(force = false) {
     if (availableGiftsLoading.value) return
     if (availableGifts.value.length > 0 && !force) return
     availableGiftsLoading.value = true
-    void tdlib.getAvailableGifts()
+    void tdlib
+      .getAvailableGifts()
+      .catch(() => {
+        availableGiftsLoading.value = false
+      })
     setTimeout(() => {
       availableGiftsLoading.value = false
     }, 8000)
   }
 
-  async function sendProfileGift(giftId: number, text = '') {
+  async function sendProfileGift(giftId: string, text = '') {
     const userId = profileUserId.value
     if (!userId || pendingGiftSend.value || !giftId) return false
+    const gift = availableGifts.value.find((g) => g.id === giftId)
+    if (!gift) {
+      notifyError('Этот подарок недоступен — можно отправлять только обычные подарки.')
+      return false
+    }
     pendingGiftSend.value = true
     try {
       await tdlib.sendGift({
@@ -1257,7 +1720,6 @@ export const useTelegramStore = defineStore('telegram', () => {
   function closeUserProfile() {
     profileUserId.value = null
     profileLoading.value = false
-    pendingGiftOwner = null
     profileGifts.value = []
     profileGiftsLoading.value = false
     if (profileLoadingTimer) {
@@ -1293,15 +1755,25 @@ export const useTelegramStore = defineStore('telegram', () => {
     loadVideoNote(msg.chatId, msg.id, msg.videoFile)
   }
 
+  // Fullscreen preview starts with the already-loaded thumbnail and upgrades
+  // to the original file as soon as it is available locally.
+  function openPhotoPreview(msg: MessageItem) {
+    if (msg.photoFullFile?.id) ensureFullPhoto(msg.chatId, msg.id, msg.photoFullFile)
+  }
+
   function requestHistory(chatId: number, topicId: number | null, fromMessageId: number, limit: number) {
     const key = historyKey(chatId, topicId)
     if (fromMessageId === 0 && historyLoaded.has(key)) return
     if (loadingHistory.has(key)) return
     if (fromMessageId > 0 && historyExhausted.has(key)) return
     if (fromMessageId === 0) historyExhausted.delete(key)
-    loadingHistory.add(key)
+    setHistoryLoading(key, true)
     historyRequestLimit.set(key, limit)
     pendingHistory.push(key)
+    // TDLib echoes @extra back in both the response and error objects, so
+    // responses can be matched to their request even if several pages are
+    // in flight (opening a chat + scrolling up).
+    const extra = `history:${key}`
     if (topicId) {
       tdlib.getMessageThreadHistory({
         chat_id: chatId,
@@ -1309,7 +1781,8 @@ export const useTelegramStore = defineStore('telegram', () => {
         from_message_id: fromMessageId,
         offset: 0,
         limit,
-      })
+        '@extra': extra,
+      } as any)
     } else {
       tdlib.getChatHistory({
         chat_id: chatId,
@@ -1317,17 +1790,25 @@ export const useTelegramStore = defineStore('telegram', () => {
         offset: 0,
         limit,
         only_local: false,
-      })
+        '@extra': extra,
+      } as any)
     }
     // A response normally arrives quickly; if TDLib rejects the request, make
     // sure the view can be retried instead of staying locked forever.
-    setTimeout(() => {
-      if (loadingHistory.delete(key)) {
-        historyRequestLimit.delete(key)
-        const index = pendingHistory.indexOf(key)
-        if (index >= 0) pendingHistory.splice(index, 1)
-      }
-    }, 15000)
+    const previousTimer = historyTimeouts.get(key)
+    if (previousTimer) clearTimeout(previousTimer)
+    historyTimeouts.set(
+      key,
+      setTimeout(() => {
+        historyTimeouts.delete(key)
+        if (loadingHistory.has(key)) {
+          setHistoryLoading(key, false)
+          historyRequestLimit.delete(key)
+          const index = pendingHistory.indexOf(key)
+          if (index >= 0) pendingHistory.splice(index, 1)
+        }
+      }, 15000),
+    )
   }
 
   function showPhoneAuth() {
@@ -1402,6 +1883,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     if (chat) {
       chat.unreadCount = 0
     }
+    ensureChatAvatar(chatId)
     void tdlib.openChat({ chat_id: chatId })
     if (chat?.isChannel) refreshChannelRights(chatId)
     requestHistory(chatId, null, 0, HISTORY_PAGE)
@@ -1568,14 +2050,39 @@ export const useTelegramStore = defineStore('telegram', () => {
     if (!chat) return
     const nextMuted = !chat.isMuted
     chat.isMuted = nextMuted
+    const stored = chatNotifSettings.get(chatId)
+    const defaults = {
+      '@type': 'chatNotificationSettings',
+      use_default_mute_for: false,
+      mute_for: nextMuted ? 2147483647 : 0,
+      use_default_sound: true,
+      sound_id: '0',
+      use_default_show_preview: true,
+      show_preview: true,
+      use_default_mute_stories: true,
+      mute_stories: false,
+      use_default_story_sound: true,
+      story_sound_id: '0',
+      use_default_show_story_poster: true,
+      show_story_poster: true,
+      use_default_disable_pinned_message_notifications: true,
+      disable_pinned_message_notifications: false,
+      use_default_disable_mention_notifications: true,
+      disable_mention_notifications: false,
+    }
+    // TDLib expects the complete settings object, so merge the last known
+    // server-side values and only override the mute fields.
+    const settings = {
+      ...defaults,
+      ...(stored || {}),
+      '@type': 'chatNotificationSettings',
+      use_default_mute_for: false,
+      mute_for: nextMuted ? 2147483647 : 0,
+    }
     try {
       await tdlib.setChatNotificationSettings({
         chat_id: chatId,
-        notification_settings: {
-          '@type': 'chatNotificationSettings',
-          use_default_mute_for: false,
-          mute_for: nextMuted ? 2147483647 : 0,
-        },
+        notification_settings: settings,
       })
     } catch (e) {
       chat.isMuted = !nextMuted
@@ -1583,9 +2090,145 @@ export const useTelegramStore = defineStore('telegram', () => {
     }
   }
 
+  async function toggleChatPin(chatId: number) {
+    const chat = chats.value[chatId]
+    if (!chat) return
+    const nextPinned = !chat.isPinned
+    const archive = chat.inArchiveList
+    const positions = archive ? archivePositions : mainPositions
+    const previousPos = positions.get(chatId)
+    chat.isPinned = nextPinned
+    positions.set(chatId, { order: previousPos?.order || chat.order || '0', isPinned: nextPinned })
+    try {
+      await tdlib.toggleChatIsPinned({
+        chat_list: { '@type': archive ? 'chatListArchive' : 'chatListMain' },
+        chat_id: chatId,
+        is_pinned: nextPinned,
+      })
+    } catch (e) {
+      chat.isPinned = !nextPinned
+      if (previousPos) positions.set(chatId, previousPos)
+      else positions.delete(chatId)
+      notifyError(errorMessage(e))
+    }
+  }
+
+  async function toggleChatUnread(chatId: number) {
+    const chat = chats.value[chatId]
+    if (!chat) return
+    const next = !chat.isMarkedAsUnread
+    chat.isMarkedAsUnread = next
+    try {
+      await tdlib.toggleChatIsMarkedAsUnread({
+        chat_id: chatId,
+        is_marked_as_unread: next,
+      })
+    } catch (e) {
+      chat.isMarkedAsUnread = !next
+      notifyError(errorMessage(e))
+    }
+  }
+
+  function removeChatLocally(chatId: number) {
+    mainMembers.delete(chatId)
+    archiveMembers.delete(chatId)
+    mainPositions.delete(chatId)
+    archivePositions.delete(chatId)
+    chatAvatarFiles.delete(chatId)
+    chatNotifSettings.delete(chatId)
+    delete chats.value[chatId]
+    delete messages.value[chatId]
+    delete pinnedMessages.value[chatId]
+    if (activeChatId.value === chatId) activeChatId.value = null
+    if (activeForumChatId.value === chatId) activeForumChatId.value = null
+  }
+
+  async function deleteChat(chatId: number) {
+    const chat = chats.value[chatId]
+    if (!chat) return
+    // Remove locally right away so the row disappears without waiting for
+    // TDLib's list updates; the request below makes it permanent.
+    removeChatLocally(chatId)
+    try {
+      if (chat.canBeDeletedForAllUsers) {
+        await tdlib.deleteChat({ chat_id: chatId })
+      } else {
+        await tdlib.deleteChatHistory({
+          chat_id: chatId,
+          remove_from_chat_list: true,
+          revoke: false,
+        })
+      }
+    } catch (e) {
+      notifyError(errorMessage(e))
+    }
+  }
+
+  function applyArchiveState(chatId: number, archived: boolean) {
+    const chat = chats.value[chatId]
+    if (!chat) return
+    if (archived) {
+      mainMembers.delete(chatId)
+      mainPositions.delete(chatId)
+      archiveMembers.add(chatId)
+      if (!archivePositions.has(chatId)) {
+        archivePositions.set(chatId, { order: chat.order || '0', isPinned: false })
+      }
+    } else {
+      archiveMembers.delete(chatId)
+      archivePositions.delete(chatId)
+      mainMembers.add(chatId)
+      if (!mainPositions.has(chatId)) {
+        mainPositions.set(chatId, { order: chat.order || '0', isPinned: false })
+      }
+    }
+    refreshChatListState(chatId)
+  }
+
+  async function toggleArchive(chatId: number) {
+    const chat = chats.value[chatId]
+    if (!chat) return
+    const previous = {
+      inArchive: archiveMembers.has(chatId),
+      inMain: mainMembers.has(chatId),
+      archivePos: archivePositions.get(chatId),
+      mainPos: mainPositions.get(chatId),
+      order: chat.order,
+    }
+    const targetArchive = !chat.inArchiveList
+    applyArchiveState(chatId, targetArchive)
+    try {
+      await tdlib.addChatToList({
+        chat_id: chatId,
+        chat_list: { '@type': targetArchive ? 'chatListArchive' : 'chatListMain' },
+      })
+    } catch (e) {
+      mainMembers.delete(chatId)
+      archiveMembers.delete(chatId)
+      if (previous.inMain) mainMembers.add(chatId)
+      if (previous.inArchive) archiveMembers.add(chatId)
+      if (previous.mainPos) mainPositions.set(chatId, previous.mainPos)
+      else mainPositions.delete(chatId)
+      if (previous.archivePos) archivePositions.set(chatId, previous.archivePos)
+      else archivePositions.delete(chatId)
+      refreshChatListState(chatId)
+      chat.order = previous.order
+      notifyError(errorMessage(e))
+    }
+  }
+
   async function deleteMessage(chatId: number, messageId: number) {
     try {
       await tdlib.deleteMessages({ chat_id: chatId, message_ids: [messageId], revoke: true })
+      // Remove immediately instead of waiting for updateDeleteMessages; this
+      // avoids deleted messages lingering in the list if the update is late.
+      const list = messages.value[chatId]
+      if (list) {
+        messages.value[chatId] = list.filter((m) => m.id !== messageId)
+      }
+      if (pinnedMessages.value[chatId]?.id === messageId) {
+        pinnedMessages.value[chatId] = null
+      }
     } catch (e) {
       notifyError(errorMessage(e))
     }
@@ -1610,19 +2253,32 @@ export const useTelegramStore = defineStore('telegram', () => {
       pinnedMessages.value = {}
       topics.value = {}
       profiles.value = {}
+      userAvatars.value = {}
       profileUserId.value = null
       profileGifts.value = []
       availableGifts.value = []
       giftImages.value = {}
       starBalance.value = 0
-      pendingGiftOwner = null
       historyLoaded.clear()
-      loadingHistory.clear()
+      clearHistoryLoading()
       historyExhausted.clear()
       historyRequestLimit.clear()
       pendingHistory.length = 0
       mainPositions.clear()
       archivePositions.clear()
+      mainMembers.clear()
+      archiveMembers.clear()
+      chatAvatarFiles.clear()
+      chatNotifSettings.clear()
+      pendingGiftOwners.length = 0
+      pendingUpdates.length = 0
+      if (flushTimer !== undefined) {
+        clearTimeout(flushTimer)
+        flushTimer = undefined
+      }
+      giftSenderUsers.clear()
+      giftSenderChats.clear()
+      activeTab.value = 'all'
       typingChats.value = {}
       for (const timer of typingTimers.values()) clearTimeout(timer)
       typingTimers.clear()
@@ -1647,6 +2303,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     chats,
     users,
     profiles,
+    userAvatars,
     sortedChats,
     allChats,
     archivedChats,
@@ -1660,6 +2317,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     pinnedMessages,
     activeChat,
     activeMessages,
+    activeHistoryLoading,
     userStatuses,
     typingChats,
     me,
@@ -1692,6 +2350,11 @@ export const useTelegramStore = defineStore('telegram', () => {
     toggleReaction,
     togglePin,
     toggleMute,
+    toggleArchive,
+    toggleChatPin,
+    toggleChatUnread,
+    deleteChat,
+    ensureChatAvatar,
     loadMoreHistory,
     deleteMessage,
     isMessageRead,
@@ -1699,6 +2362,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     closeUserProfile,
     openProfileChat,
     openVideoNote,
+    openPhotoPreview,
     loadProfileGifts,
     loadAvailableGifts,
     sendProfileGift,

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -165,5 +168,55 @@ func TestConfigCandidatesHonorEnvironmentOverride(t *testing.T) {
 			t.Fatalf("duplicate candidate: %s", p)
 		}
 		seen[p] = true
+	}
+}
+
+func TestServeLocalMedia(t *testing.T) {
+	filesDir := t.TempDir()
+	dbDir := t.TempDir()
+	photoDir := filepath.Join(filesDir, "photos")
+	avatarDir := filepath.Join(dbDir, "profile_photos")
+	for _, dir := range []string{photoDir, avatarDir} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	photo := filepath.Join(photoDir, "тест.jpg")
+	avatar := filepath.Join(avatarDir, "аватар.jpg")
+	secret := filepath.Join(dbDir, "db.sqlite")
+	for path, data := range map[string]string{
+		photo:  "fake photo",
+		avatar: "fake avatar",
+		secret: "not media",
+	} {
+		if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &TeleggoService{filesDir: filesDir, databaseDir: dbDir}
+
+	cases := []struct {
+		name string
+		path string
+		code int
+		body string
+	}{
+		{"message photo", photo, http.StatusOK, "fake photo"},
+		{"profile photo in database dir", avatar, http.StatusOK, "fake avatar"},
+		{"database file itself", secret, http.StatusNotFound, ""},
+		{"outside both dirs", filepath.Join(os.TempDir(), "outside.jpg"), http.StatusNotFound, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/tdmedia/?path="+url.QueryEscape(tc.path), nil)
+			rr := httptest.NewRecorder()
+			s.serveLocalMedia(rr, req)
+			if rr.Code != tc.code {
+				t.Fatalf("status = %d, want %d; body = %q", rr.Code, tc.code, rr.Body.String())
+			}
+			if tc.body != "" && rr.Body.String() != tc.body {
+				t.Fatalf("body = %q, want %q", rr.Body.String(), tc.body)
+			}
+		})
 	}
 }

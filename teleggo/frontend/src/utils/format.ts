@@ -1,3 +1,7 @@
+const timeFormatter = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' })
+const shortDateFormatter = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' })
+const longDateFormatter = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' })
+
 export function getInitials(title: string): string {
   const parts = title.trim().split(/\s+/)
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
@@ -6,16 +10,16 @@ export function getInitials(title: string): string {
 
 export function formatTime(unix: number): string {
   if (!unix) return ''
-  return new Date(unix * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  return timeFormatter.format(new Date(unix * 1000))
 }
 
 export function formatFeedDate(unix: number): string {
   if (!unix) return ''
   const d = new Date(unix * 1000)
-  const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  const time = timeFormatter.format(d)
   const today = new Date()
   if (d.toDateString() === today.toDateString()) return `Сегодня, ${time}`
-  return `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}, ${time}`
+  return `${shortDateFormatter.format(d)}, ${time}`
 }
 
 export function formatCount(value: number): string {
@@ -32,5 +36,5 @@ export function formatDateLabel(unix: number): string {
   const yesterday = new Date(today)
   yesterday.setDate(today.getDate() - 1)
   if (d.toDateString() === yesterday.toDateString()) return 'Вчера'
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
+  return longDateFormatter.format(d)
 }

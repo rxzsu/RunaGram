@@ -1,22 +1,29 @@
 import type { Ref } from 'vue'
-import { TeleggoService } from '../../../bindings/teleggo'
 import { tdlib } from '../../tdlib/api'
-const MEDIA_CACHE_LIMIT = 250
 
-// Owns the LRU cache of decoded data URLs and the file -> message/chat refs.
+// Local files downloaded by TDLib are served straight from disk by the Go
+// asset handler (/tdmedia/?path=...). Handing the webview a URL is instant and
+// costs nothing, whereas base64 data URLs required a Wails IPC round-trip plus
+// a full image decode + encode in Go for every single avatar.
+const MEDIA_CACHE_LIMIT = 600
+
+// Owns the LRU cache of media URLs and the file -> message/chat refs.
 // Keeping it out of the main store cuts down the update-handler noise.
 export function createMediaController(
   chats: Ref<Record<number, any>>,
   messages: Ref<Record<number, any[]>>,
   profiles: Ref<Record<number, any>>,
-  giftImages: Ref<Record<number, string>>
+  giftImages: Ref<Record<number, string>>,
+  userAvatars: Ref<Record<number, string>>
 ) {
   const fileToChatIds = new Map<number, Set<number>>()
   const fileToUserIds = new Map<number, Set<number>>()
   const fileToMessages = new Map<number, Map<string, { chatId: number; msgId: number }>>()
   const fileToVideoMessages = new Map<number, Map<string, { chatId: number; msgId: number }>>()
+  const fileToFullPhotos = new Map<number, Map<string, { chatId: number; msgId: number }>>()
   const videoPollTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const pendingGiftFiles = new Set<number>()
+  const pendingFullPhotos = new Set<number>()
   const mediaCache = new Map<number, string>()
 
   function cacheMedia(fileId: number, url: string) {
@@ -42,6 +49,28 @@ export function createMediaController(
     return `/tdmedia/?path=${encodeURIComponent(path)}`
   }
 
+  function isCompleted(file: any): boolean {
+    return !!file?.local?.is_downloading_completed && !!file.local.path
+  }
+
+  function setUserAvatar(userId: number, url: string) {
+    if (userAvatars.value[userId] !== url) userAvatars.value[userId] = url
+    const profile = profiles.value[userId]
+    if (profile && profile.avatarUrl !== url) profile.avatarUrl = url
+  }
+
+  function setChatAvatar(chatId: number, url: string) {
+    const chat = chats.value[chatId]
+    if (!chat) return
+    if (chat.avatarUrl !== url) chat.avatarUrl = url
+    // Private chats use the same picture as the user's profile.
+    const userId = chat.privateUserId
+    if (userId) {
+      const profile = profiles.value[userId]
+      if (profile && !profile.avatarUrl) profile.avatarUrl = url
+    }
+  }
+
   function ensureMessagePhoto(chatId: number, msgId: number, file: any) {
     if (!file?.id) return
     const cached = getCachedMedia(file.id)
@@ -58,7 +87,7 @@ export function createMediaController(
     const refKey = `${chatId}:${msgId}`
     const alreadyTracked = refs.has(refKey)
     refs.set(refKey, { chatId, msgId })
-    if (file.local?.is_downloading_completed && file.local.path) {
+    if (isCompleted(file)) {
       const url = localMediaUrl(file.local.path)
       cacheMedia(file.id, url)
       const msg = messages.value[chatId]?.find((m) => m.id === msgId)
@@ -68,11 +97,46 @@ export function createMediaController(
     }
   }
 
+  // The full-size file is only requested when the user opens the preview.
+  // Normal messages keep using the smaller TDLib thumbnail size.
+  function ensureFullPhoto(chatId: number, msgId: number, file: any) {
+    if (!file?.id) return
+    const setUrl = (url: string) => {
+      const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+      if (msg) msg.photoFullUrl = url
+    }
+    const cached = getCachedMedia(file.id)
+    if (cached) {
+      setUrl(cached)
+      return
+    }
+    if (isCompleted(file)) {
+      const url = localMediaUrl(file.local.path)
+      cacheMedia(file.id, url)
+      setUrl(url)
+      return
+    }
+    if (pendingFullPhotos.has(file.id)) {
+      let refs = fileToFullPhotos.get(file.id)
+      if (!refs) {
+        refs = new Map()
+        fileToFullPhotos.set(file.id, refs)
+      }
+      refs.set(`${chatId}:${msgId}`, { chatId, msgId })
+      return
+    }
+    pendingFullPhotos.add(file.id)
+    const refs = new Map<string, { chatId: number; msgId: number }>()
+    refs.set(`${chatId}:${msgId}`, { chatId, msgId })
+    fileToFullPhotos.set(file.id, refs)
+    tdlib.downloadFile({ file_id: file.id, priority: 24, offset: 0, limit: 0, synchronous: false })
+  }
+
   function ensureAvatar(chatId: number, file: any) {
     if (!file?.id) return
     const cached = getCachedMedia(file.id)
     if (cached) {
-      if (chats.value[chatId]) chats.value[chatId].avatarUrl = cached
+      setChatAvatar(chatId, cached)
       return
     }
     let ids = fileToChatIds.get(file.id)
@@ -82,12 +146,10 @@ export function createMediaController(
     }
     const alreadyTracked = ids.size > 0
     ids.add(chatId)
-    if (file.local?.is_downloading_completed && file.local.path) {
-      TeleggoService.ReadLocalFileDataURL(file.local.path).then((url) => {
-        if (!url) return
-        cacheMedia(file.id, url)
-        if (chats.value[chatId]) chats.value[chatId].avatarUrl = url
-      })
+    if (isCompleted(file)) {
+      const url = localMediaUrl(file.local.path)
+      cacheMedia(file.id, url)
+      setChatAvatar(chatId, url)
     } else if (!alreadyTracked) {
       tdlib.downloadFile({ file_id: file.id, priority: 32, offset: 0, limit: 0, synchronous: false })
     }
@@ -99,21 +161,16 @@ export function createMediaController(
     const current = messages.value[chatId]?.find((m) => m.id === msgId)
     if (current?.videoUrl) return
 
-    let refs = fileToVideoMessages.get(file.id)
-    if (!refs) {
-      refs = new Map()
-      fileToVideoMessages.set(file.id, refs)
-    }
-    refs.set(key, { chatId, msgId })
-
     const setState = (patch: Record<string, any>) => {
       const msg = messages.value[chatId]?.find((m) => m.id === msgId)
       if (msg) Object.assign(msg, patch)
     }
 
     const readCompleted = (path: string) => {
+      const url = localMediaUrl(path)
+      cacheMedia(file.id, url)
       setState({
-        videoUrl: `/tdmedia/?path=${encodeURIComponent(path)}`,
+        videoUrl: url,
         videoLoading: false,
         videoError: false,
         videoProgress: 100,
@@ -125,13 +182,28 @@ export function createMediaController(
       }
     }
 
-    if (file.local?.is_downloading_completed && file.local.path) {
+    const cached = getCachedMedia(file.id)
+    if (cached) {
+      setState({ videoUrl: cached, videoLoading: false, videoError: false, videoProgress: 100 })
+      return
+    }
+
+    let refs = fileToVideoMessages.get(file.id)
+    if (!refs) {
+      refs = new Map()
+      fileToVideoMessages.set(file.id, refs)
+    }
+    refs.set(key, { chatId, msgId })
+
+    if (isCompleted(file)) {
       readCompleted(file.local.path)
       return
     }
 
     setState({ videoLoading: true, videoError: false, videoProgress: 0 })
-    tdlib.downloadFile({ file_id: file.id, priority: 1, offset: 0, limit: 0, synchronous: false })
+    // Round videos are what the user is actively waiting for, so download
+    // them with the highest priority instead of queueing behind thumbnails.
+    tdlib.downloadFile({ file_id: file.id, priority: 32, offset: 0, limit: 0, synchronous: false })
 
     // updateFile events are the primary path, but a file that was already
     // downloaded before this message was mapped may not produce one. Poll the
@@ -158,7 +230,7 @@ export function createMediaController(
     if (!file?.id) return
     const cached = getCachedMedia(file.id)
     if (cached) {
-      if (profiles.value[userId]) profiles.value[userId].avatarUrl = cached
+      setUserAvatar(userId, cached)
       return
     }
     let ids = fileToUserIds.get(file.id)
@@ -168,12 +240,10 @@ export function createMediaController(
     }
     const alreadyTracked = ids.size > 0
     ids.add(userId)
-    if (file.local?.is_downloading_completed && file.local.path) {
-      TeleggoService.ReadLocalFileDataURL(file.local.path).then((url) => {
-        if (!url) return
-        cacheMedia(file.id, url)
-        if (profiles.value[userId]) profiles.value[userId].avatarUrl = url
-      })
+    if (isCompleted(file)) {
+      const url = localMediaUrl(file.local.path)
+      cacheMedia(file.id, url)
+      setUserAvatar(userId, url)
     } else if (!alreadyTracked) {
       tdlib.downloadFile({ file_id: file.id, priority: 32, offset: 0, limit: 0, synchronous: false })
     }
@@ -187,23 +257,20 @@ export function createMediaController(
       return
     }
     if (pendingGiftFiles.has(file.id)) return
-    pendingGiftFiles.add(file.id)
-    if (file.local?.is_downloading_completed && file.local.path) {
-      TeleggoService.ReadLocalFileDataURL(file.local.path).then((url) => {
-        if (!url) return
-        cacheMedia(file.id, url)
-        giftImages.value[file.id] = url
-        pendingGiftFiles.delete(file.id)
-      })
-    } else {
-      tdlib.downloadFile({ file_id: file.id, priority: 8, offset: 0, limit: 0, synchronous: false })
+    if (isCompleted(file)) {
+      const url = localMediaUrl(file.local.path)
+      cacheMedia(file.id, url)
+      giftImages.value[file.id] = url
+      return
     }
+    pendingGiftFiles.add(file.id)
+    tdlib.downloadFile({ file_id: file.id, priority: 8, offset: 0, limit: 0, synchronous: false })
   }
 
   function handleFileUpdate(file: any) {
     if (!file?.id) return
+    const completed = isCompleted(file)
     const videoRefs = fileToVideoMessages.get(file.id)
-    const completed = !!file.local?.is_downloading_completed && !!file.local.path
     if (videoRefs && videoRefs.size > 0) {
       const total = file.size || 0
       const done = file.local?.downloaded_size || 0
@@ -218,6 +285,7 @@ export function createMediaController(
         })
       } else {
         const videoUrl = localMediaUrl(file.local.path)
+        cacheMedia(file.id, videoUrl)
         videoRefs.forEach(({ chatId, msgId }) => {
           const msg = messages.value[chatId]?.find((m) => m.id === msgId)
           if (msg) {
@@ -229,39 +297,42 @@ export function createMediaController(
         })
       }
     }
-    if (!completed) return
-    if (pendingGiftFiles.has(file.id)) {
-      TeleggoService.ReadLocalFileDataURL(file.local.path).then((url) => {
-        if (!url) return
-        cacheMedia(file.id, url)
-        giftImages.value[file.id] = url
-        pendingGiftFiles.delete(file.id)
+    const fullPhotoRefs = fileToFullPhotos.get(file.id)
+    if (completed && fullPhotoRefs && fullPhotoRefs.size > 0) {
+      const url = localMediaUrl(file.local.path)
+      cacheMedia(file.id, url)
+      fullPhotoRefs.forEach(({ chatId, msgId }) => {
+        const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+        if (msg) msg.photoFullUrl = url
       })
+      fullPhotoRefs.clear()
+      fileToFullPhotos.delete(file.id)
+      pendingFullPhotos.delete(file.id)
+    }
+    if (!completed) return
+    const url = localMediaUrl(file.local.path)
+    if (pendingGiftFiles.has(file.id)) {
+      cacheMedia(file.id, url)
+      giftImages.value[file.id] = url
+      pendingGiftFiles.delete(file.id)
     }
     const ids = fileToChatIds.get(file.id)
     const userIds = fileToUserIds.get(file.id)
     const msgRefs = fileToMessages.get(file.id)
-    if ((ids && ids.size > 0) || (userIds && userIds.size > 0) || (msgRefs && msgRefs.size > 0)) {
-      if (msgRefs && msgRefs.size > 0) {
-        const url = localMediaUrl(file.local.path)
-        cacheMedia(file.id, url)
-        msgRefs.forEach(({ chatId, msgId }) => {
-          const msg = messages.value[chatId]?.find((m) => m.id === msgId)
-          if (msg) msg.photoUrl = url
-        })
-      }
-      if ((ids && ids.size > 0) || (userIds && userIds.size > 0)) {
-        TeleggoService.ReadLocalFileDataURL(file.local.path).then((url) => {
-          if (!url) return
-          cacheMedia(file.id, url)
-          ids?.forEach((chatId) => {
-            if (chats.value[chatId]) chats.value[chatId].avatarUrl = url
-          })
-          userIds?.forEach((userId) => {
-            if (profiles.value[userId]) profiles.value[userId].avatarUrl = url
-          })
-        })
-      }
+    if (msgRefs && msgRefs.size > 0) {
+      cacheMedia(file.id, url)
+      msgRefs.forEach(({ chatId, msgId }) => {
+        const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+        if (msg) msg.photoUrl = url
+      })
+    }
+    if (ids && ids.size > 0) {
+      cacheMedia(file.id, url)
+      ids.forEach((chatId) => setChatAvatar(chatId, url))
+    }
+    if (userIds && userIds.size > 0) {
+      cacheMedia(file.id, url)
+      userIds.forEach((userId) => setUserAvatar(userId, url))
     }
   }
 
@@ -270,11 +341,24 @@ export function createMediaController(
     fileToUserIds.clear()
     fileToMessages.clear()
     fileToVideoMessages.clear()
+    fileToFullPhotos.clear()
     for (const timer of videoPollTimers.values()) clearTimeout(timer)
     videoPollTimers.clear()
     pendingGiftFiles.clear()
+    pendingFullPhotos.clear()
     mediaCache.clear()
   }
 
-  return { cacheMedia, getCachedMedia, ensureMessagePhoto, ensureAvatar, ensureUserAvatar, loadVideoNote, ensureGiftImage, handleFileUpdate, clear }
+  return {
+    cacheMedia,
+    getCachedMedia,
+    ensureMessagePhoto,
+    ensureFullPhoto,
+    ensureAvatar,
+    ensureUserAvatar,
+    loadVideoNote,
+    ensureGiftImage,
+    handleFileUpdate,
+    clear,
+  }
 }

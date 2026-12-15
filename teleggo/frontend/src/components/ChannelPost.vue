@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { formatCount, formatFeedDate } from '../utils/format'
 import { escapeHtml } from '../utils/richtext'
@@ -11,7 +11,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  preview: [url: string]
+  preview: [url: string, msg: MessageItem]
   reply: []
   remove: []
   react: [emoji: string]
@@ -24,7 +24,14 @@ const emit = defineEmits<{
 
 const tg = useTelegramStore()
 const bodyHtml = computed(() => props.msg.html ?? escapeHtml(props.msg.text))
+const photoStyle = computed(() =>
+  props.msg.photoWidth && props.msg.photoHeight
+    ? { aspectRatio: `${props.msg.photoWidth} / ${props.msg.photoHeight}` }
+    : undefined
+)
 const noteVideoRef = ref<HTMLVideoElement | null>(null)
+const noteRoot = ref<HTMLElement | null>(null)
+let noteObserver: IntersectionObserver | null = null
 
 function toggleNoteVideo() {
   const el = noteVideoRef.value
@@ -32,10 +39,34 @@ function toggleNoteVideo() {
   if (el.paused) void el.play().catch(() => {})
   else el.pause()
 }
+
+onMounted(() => {
+  if (!props.msg.isVideoNote) return
+  if (props.msg.videoUrl) return
+  if (typeof IntersectionObserver === 'undefined') {
+    emit('video-note', props.msg)
+    return
+  }
+  noteObserver = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return
+      noteObserver?.disconnect()
+      noteObserver = null
+      if (!props.msg.videoUrl && !props.msg.videoLoading) emit('video-note', props.msg)
+    },
+    { rootMargin: '160px' }
+  )
+  if (noteRoot.value) noteObserver.observe(noteRoot.value)
+})
+
+onBeforeUnmount(() => {
+  noteObserver?.disconnect()
+  noteObserver = null
+})
 </script>
 
 <template>
-  <div class="group relative w-full max-w-[560px] self-start">
+  <div ref="noteRoot" class="msg-bubble group relative w-full min-w-0 max-w-[560px] self-start">
     <div class="overflow-hidden rounded-2xl bg-[#1c1c1e]">
       <div v-if="props.msg.forward" class="px-3 pt-2">
         <ForwardHeader :forward="props.msg.forward" tone="feed" />
@@ -76,6 +107,7 @@ function toggleNoteVideo() {
                 ref="noteVideoRef"
                 :src="props.msg.videoUrl"
                 class="h-full w-full cursor-pointer rounded-full object-cover"
+                preload="auto"
                 loop
                 muted
                 autoplay
@@ -109,8 +141,9 @@ function toggleNoteVideo() {
         <template v-else>
           <img
             :src="props.msg.photoUrl"
-            @click="emit('preview', props.msg.photoUrl!)"
-            class="block max-h-[420px] w-full cursor-pointer object-cover transition hover:opacity-95"
+            @click="emit('preview', props.msg.photoUrl!, props.msg)"
+            :style="photoStyle"
+            class="block h-auto max-h-[520px] w-auto max-w-full cursor-pointer rounded-xl object-contain transition hover:opacity-95"
           />
           <div v-if="props.msg.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
             <div class="flex h-11 w-11 items-center justify-center rounded-full bg-black/55">
@@ -122,8 +155,8 @@ function toggleNoteVideo() {
         </template>
       </div>
 
-      <div v-if="props.msg.text" class="px-3 pt-2">
-        <span class="rich-text whitespace-pre-wrap break-words text-[14px] leading-snug text-white/95" v-html="bodyHtml" />
+      <div v-if="props.msg.text" class="min-w-0 px-3 pt-2">
+        <span class="message-text rich-text block min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug text-white/95" v-html="bodyHtml" />
       </div>
 
       <div class="flex items-center gap-3 px-3 py-1.5 text-[11px] text-white/40">
