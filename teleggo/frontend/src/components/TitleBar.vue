@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { TeleggoService } from '../../bindings/teleggo'
 </script>
 

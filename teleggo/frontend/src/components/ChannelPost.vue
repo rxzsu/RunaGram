@@ -139,17 +139,30 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template v-else>
-          <img
-            :src="props.msg.photoUrl"
-            @click="emit('preview', props.msg.photoUrl!, props.msg)"
-            :style="photoStyle"
-            class="block h-auto max-h-[520px] w-auto max-w-full cursor-pointer rounded-xl object-contain transition hover:opacity-95"
-          />
-          <div v-if="props.msg.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div class="flex h-11 w-11 items-center justify-center rounded-full bg-black/55">
-              <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M8 5l11 7-11 7z" />
-              </svg>
+          <div class="relative inline-block overflow-hidden rounded-xl">
+            <img
+              :src="props.msg.photoUrl"
+              @click="emit('preview', props.msg.photoUrl!, props.msg)"
+              :style="photoStyle"
+              :class="[
+                'block h-auto max-h-[520px] w-auto max-w-full cursor-pointer rounded-xl object-contain transition hover:opacity-95',
+                props.msg.photoUrl?.startsWith('data:') ? 'min-h-[120px] min-w-[160px] scale-105 blur-sm' : '',
+              ]"
+            />
+            <div v-if="props.msg.photoUrl?.startsWith('data:')" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div class="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
+                <svg class="h-4 w-4 animate-spin text-white/90" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" stroke-opacity="0.25" />
+                  <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+                </svg>
+              </div>
+            </div>
+            <div v-else-if="props.msg.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div class="flex h-11 w-11 items-center justify-center rounded-full bg-black/55">
+                <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M8 5l11 7-11 7z" />
+                </svg>
+              </div>
             </div>
           </div>
         </template>

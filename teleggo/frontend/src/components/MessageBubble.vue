@@ -26,6 +26,18 @@ const emit = defineEmits<{
   'video-note': [msg: MessageItem]
 }>()
 
+const replyTarget = computed(() =>
+  props.msg.replyToMessageId
+    ? tg.activeMessages.find((m) => m.id === props.msg.replyToMessageId) ?? tg.replyPreviews[`${props.msg.chatId}:${props.msg.id}`]
+    : undefined
+)
+
+function scrollToReply() {
+  if (!props.msg.replyToMessageId) return
+  const el = document.querySelector<HTMLElement>(`[data-message-id="${props.msg.replyToMessageId}"]`)
+  el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
 const bodyHtml = computed(() => props.msg.html ?? escapeHtml(props.msg.text))
 // Reserve the real photo ratio while the file downloads, so a late thumbnail
 // never squashes or crops the message.
@@ -141,7 +153,7 @@ onBeforeUnmount(() => {
   <div
     ref="noteRoot"
     :class="[
-      'msg-bubble',
+      'msg-bubble tg-msg-in',
       props.feed ? 'feed' : '',
       props.feed
         ? 'group relative w-full min-w-0 border-b border-white/[0.06] pb-3 text-[14px] leading-snug'
@@ -202,6 +214,74 @@ onBeforeUnmount(() => {
         <span class="block text-[12px] font-semibold text-white/90">Подарок</span>
         <span class="block text-[10px] text-white/45">Telegram Stars</span>
       </span>
+    </div>
+
+    <button
+      v-if="props.msg.replyToMessageId"
+      type="button"
+      @click="scrollToReply"
+      :class="[
+        'mb-1.5 flex w-full items-center gap-2 rounded-xl border-l-[2.5px] px-2.5 py-1.5 text-left transition focus:outline-none',
+        props.msg.isOutgoing
+          ? 'border-white/80 bg-black/15 hover:bg-black/25'
+          : 'border-[#64d2ff] bg-white/[0.06] hover:bg-white/[0.1]',
+      ]"
+    >
+      <img
+        v-if="replyTarget?.photoUrl"
+        :src="replyTarget.photoUrl"
+        alt=""
+        class="h-7 w-7 shrink-0 rounded-md object-cover"
+      />
+      <span class="min-w-0 flex-1">
+        <span :class="['block truncate text-[11px] font-semibold', props.msg.isOutgoing ? 'text-white' : 'text-[#64d2ff]']">
+          {{ replyTarget?.senderName || 'Ответ на сообщение' }}
+        </span>
+        <span class="block truncate text-[11.5px] text-white/75">
+          {{ replyTarget?.text || (replyTarget?.photoUrl ? 'Фото' : replyTarget?.isVideo ? 'Видео' : 'Сообщение') }}
+        </span>
+      </span>
+    </button>
+
+    <div v-if="props.msg.isSticker" class="py-1">
+      <video
+        v-if="props.msg.stickerUrl && props.msg.stickerIsVideo"
+        :src="props.msg.stickerUrl"
+        autoplay
+        loop
+        muted
+        playsinline
+        class="h-36 w-36 object-contain"
+      />
+      <img
+        v-else-if="props.msg.stickerUrl"
+        :src="props.msg.stickerUrl"
+        alt=""
+        class="h-36 w-36 object-contain"
+      />
+      <span v-else class="text-5xl">{{ props.msg.text || '🌟' }}</span>
+    </div>
+
+    <div v-else-if="props.msg.isVoiceNote" class="flex items-center gap-2 py-1">
+      <audio
+        v-if="props.msg.voiceUrl"
+        :src="props.msg.voiceUrl"
+        controls
+        preload="metadata"
+        class="h-9 w-56 max-w-full"
+      />
+      <span v-else class="text-xs text-white/60">Загрузка голосового…</span>
+    </div>
+
+    <div v-else-if="props.msg.isAnimation && props.msg.videoUrl" class="relative min-w-0 max-w-full overflow-hidden rounded-xl">
+      <video
+        :src="props.msg.videoUrl"
+        autoplay
+        loop
+        muted
+        playsinline
+        class="block max-h-[320px] w-auto max-w-full rounded-xl object-contain"
+      />
     </div>
 
     <div v-if="props.msg.photoUrl || props.msg.isVideoNote" class="relative min-w-0 max-w-full">
@@ -314,9 +394,18 @@ onBeforeUnmount(() => {
           :class="[
             'block h-auto w-auto max-w-full cursor-pointer rounded-2xl object-contain transition hover:opacity-95',
             props.feed ? 'max-h-[560px] rounded-xl' : 'max-h-[460px]',
+            props.msg.photoUrl?.startsWith('data:') ? 'blur-sm' : '',
           ]"
         />
-        <div v-if="props.msg.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <div v-if="props.msg.photoUrl?.startsWith('data:')" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div class="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
+            <svg class="h-4 w-4 animate-spin text-white/90" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" stroke-opacity="0.25" />
+              <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+            </svg>
+          </div>
+        </div>
+        <div v-else-if="props.msg.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
             <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
               <path d="M8 5l11 7-11 7z" />

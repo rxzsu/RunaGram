@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup vapor lang="ts">
 import { computed } from 'vue'
 import { useTelegramStore, type ForwardInfo } from '../stores/telegram'
 import { getInitials } from '../utils/format'
