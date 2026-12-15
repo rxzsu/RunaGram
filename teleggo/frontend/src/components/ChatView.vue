@@ -89,14 +89,27 @@ watch(
   },
 )
 
-const jumpToPinned = () => {
+const jumpToPinned = async () => {
   const chatId = tg.activeChatId
   if (!chatId) return
   const pinned = tg.pinnedMessages[chatId]
   if (!pinned) return
-  const el = messagesRef.value?.querySelector<HTMLElement>(`[data-message-id="${pinned.id}"]`)
+
+  let el = messagesRef.value?.querySelector<HTMLElement>(`[data-message-id="${pinned.id}"]`) ?? null
+  for (let page = 0; !el && page < 15 && tg.activeChatId === chatId; page++) {
+    const beforeCount = tg.activeMessages.length
+    tg.loadMoreHistory(chatId)
+    for (let tick = 0; tick < 30; tick++) {
+      await new Promise((r) => setTimeout(r, 100))
+      if (!tg.activeHistoryLoading) break
+    }
+    await nextTick()
+    el = messagesRef.value?.querySelector<HTMLElement>(`[data-message-id="${pinned.id}"]`) ?? null
+    if (!el && tg.activeMessages.length === beforeCount) break
+  }
+
   if (!el) {
-    tg.notifyError('Закреплённое сообщение не загружено в историю')
+    tg.notifyError('Закреплённое сообщение не удалось загрузить')
     return
   }
   el.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -470,15 +483,21 @@ const activeStatusText = computed(() => {
 
       <div
         v-if="tg.activeChatId && tg.pinnedMessages[tg.activeChatId]"
-        class="absolute right-3 top-3 z-20 flex max-w-[240px] items-center gap-2 rounded-xl border border-white/12 bg-[#1c1c20]/55 px-2.5 py-1.5 shadow-xl backdrop-blur-md"
+        class="absolute right-4 top-3 z-20 flex min-w-[200px] max-w-[300px] items-center gap-2.5 rounded-2xl border border-white/15 bg-[#1c1c20]/55 px-3.5 py-2 shadow-2xl backdrop-blur-md"
       >
-        <svg class="h-4 w-4 shrink-0 text-white/60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <svg class="h-4 w-4 shrink-0 text-[#0a84ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M12 17v5" stroke-linecap="round" />
           <path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z" stroke-linejoin="round" />
         </svg>
+        <img
+          v-if="tg.pinnedMessages[tg.activeChatId]?.photoUrl"
+          :src="tg.pinnedMessages[tg.activeChatId]?.photoUrl"
+          alt=""
+          class="h-8 w-8 shrink-0 rounded-lg object-cover ring-1 ring-white/15"
+        />
         <button type="button" class="min-w-0 flex-1 text-left" @click="jumpToPinned">
-          <div class="text-[10px] uppercase tracking-wide text-white/45">Закреплённое</div>
-          <div class="truncate text-[12px] text-white/85">
+          <div class="text-[10px] font-medium uppercase tracking-wider text-[#0a84ff]/90">Закреплено</div>
+          <div class="truncate text-[13px] text-white/90">
             {{ tg.pinnedMessages[tg.activeChatId]?.text || (tg.pinnedMessages[tg.activeChatId]?.isVideoNote ? 'Видеосообщение' : tg.pinnedMessages[tg.activeChatId]?.isVideo ? 'Видео' : tg.pinnedMessages[tg.activeChatId]?.photoUrl ? 'Фото' : 'Сообщение') }}
           </div>
         </button>

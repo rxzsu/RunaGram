@@ -1,5 +1,6 @@
 import type { Ref } from 'vue'
 import { tdlib } from '../../tdlib/api'
+import { TeleggoService } from '../../../bindings/teleggo'
 
 // Local files downloaded by TDLib are served straight from disk by the Go
 // asset handler (/tdmedia/?path=...). Handing the webview a URL is instant and
@@ -45,8 +46,18 @@ export function createMediaController(
     return url
   }
 
+  let mediaBaseUrl = ''
+  if (typeof (TeleggoService as any)?.MediaBaseURL === 'function') {
+    void (TeleggoService as any)
+      .MediaBaseURL()
+      .then((url: string) => {
+        if (url) mediaBaseUrl = url
+      })
+      .catch(() => {})
+  }
+
   function localMediaUrl(path: string): string {
-    return `/tdmedia/?path=${encodeURIComponent(path)}`
+    return `${mediaBaseUrl}/tdmedia/?path=${encodeURIComponent(path)}`
   }
 
   function isCompleted(file: any): boolean {

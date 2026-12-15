@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -74,10 +75,35 @@ type TeleggoService struct {
 	updateMu         sync.Mutex
 	updateSubscribed bool
 	updateBuffer     []string
+	mediaBaseURL     string
 }
 
 func NewTeleggoService() *TeleggoService {
-	return &TeleggoService{}
+	s := &TeleggoService{}
+	s.startMediaServer()
+	return s
+}
+
+func (s *TeleggoService) startMediaServer() {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		log.Printf("media server listen error: %v", err)
+		return
+	}
+	s.mediaBaseURL = "http://" + ln.Addr().String()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/tdmedia/", s.serveLocalMedia)
+	go func() {
+		if err := http.Serve(ln, mux); err != nil {
+			log.Printf("media server stopped: %v", err)
+		}
+	}()
+}
+
+// MediaBaseURL returns the local HTTP base URL for streaming TDLib media files
+// (works in both wails3 dev and production builds).
+func (s *TeleggoService) MediaBaseURL() string {
+	return s.mediaBaseURL
 }
 
 func (s *TeleggoService) SetApp(app *application.App, win *application.WebviewWindow) {
@@ -513,6 +539,7 @@ func (s *TeleggoService) serveLocalMedia(w http.ResponseWriter, r *http.Request)
 	}
 	// Downloaded media files never change once written, so let the webview
 	// reuse them instead of re-reading from disk on every re-render.
+	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	http.ServeFile(w, r, target)
 }

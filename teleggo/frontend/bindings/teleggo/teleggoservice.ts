@@ -47,6 +47,14 @@ export function LoadProxySettings(): $CancellablePromise<$models.ProxySettings> 
 }
 
 /**
+ * MediaBaseURL returns the local HTTP base URL for streaming TDLib media files
+ * (works in both wails3 dev and production builds).
+ */
+export function MediaBaseURL(): $CancellablePromise<string> {
+    return $Call.ByID(2308757404);
+}
+
+/**
  * Window controls (for frameless iOS-style UI without traffic lights)
  */
 export function MinimizeWindow(): $CancellablePromise<void> {

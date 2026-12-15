@@ -526,10 +526,12 @@ export const useTelegramStore = defineStore('telegram', () => {
             authTransitionTimer = setTimeout(() => {
               authState.value = 'ready'
               loadInitialChats()
+              void preloadTopChats()
             }, 900)
           } else {
             authState.value = 'ready'
             loadInitialChats()
+            void preloadTopChats()
           }
         } else if (st === 'authorizationStateClosing' || st === 'authorizationStateClosed') {
           clearAuthTransition()
@@ -1011,6 +1013,18 @@ export const useTelegramStore = defineStore('telegram', () => {
         break
       }
 
+      case 'message': {
+        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        if (extra.startsWith('pinned:') && u.chat_id) {
+          try {
+            pinnedMessages.value[u.chat_id] = mapMessage(u)
+          } catch {
+            pinnedMessages.value[u.chat_id] = null
+          }
+        }
+        break
+      }
+
       case 'messages': {
         const arr = u.messages as any[] | undefined
         const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
@@ -1020,6 +1034,7 @@ export const useTelegramStore = defineStore('telegram', () => {
             : pendingHistory.shift()
           if (key) {
             historyLoaded.add(key)
+            historyExhausted.add(key)
             setHistoryLoading(key, false)
             historyRequestLimit.delete(key)
             const index = pendingHistory.indexOf(key)
@@ -1032,15 +1047,12 @@ export const useTelegramStore = defineStore('telegram', () => {
         const key = extra.startsWith('history:')
           ? extra.slice(8)
           : historyKey(chatId, rawTopicId)
-        const requested = historyRequestLimit.get(key)
         historyRequestLimit.delete(key)
+        const isInitialLoad = !historyLoaded.has(key)
         historyLoaded.add(key)
         setHistoryLoading(key, false)
         const pendingIndex = pendingHistory.indexOf(key)
         if (pendingIndex >= 0) pendingHistory.splice(pendingIndex, 1)
-        if (requested !== undefined && arr.length < requested) {
-          historyExhausted.add(key)
-        }
 
         const mapped = arr
           .filter((m) => !isUpgradedGiftMessage(m?.content))
@@ -1061,7 +1073,8 @@ export const useTelegramStore = defineStore('telegram', () => {
           .filter((m) => !seen.has(m.id))
           .reverse()
         messages.value[chatId] = [...incoming, ...existing]
-        pinnedMessages.value[chatId] = messages.value[chatId].find((m) => m.isPinned) ?? null
+        const foundPinned = messages.value[chatId].find((m) => m.isPinned)
+        if (foundPinned) pinnedMessages.value[chatId] = foundPinned
 
         const visible = mapped.filter((m) => isMessageInActiveView(m))
         if (visible.length > 0) {
@@ -1811,6 +1824,24 @@ export const useTelegramStore = defineStore('telegram', () => {
     )
   }
 
+  let preloadStarted = false
+  async function preloadTopChats() {
+    if (preloadStarted) return
+    preloadStarted = true
+    await new Promise((r) => setTimeout(r, 2000))
+    const ids = [...mainChatIds.value].slice(0, 30)
+    for (const chatId of ids) {
+      if (authState.value !== 'ready') break
+      const chat = chats.value[chatId]
+      if (!chat || chat.isForum || chat.isDirectoryOnly) continue
+      const key = historyKey(chatId, null)
+      if (!historyLoaded.has(key) && !loadingHistory.has(key)) {
+        requestHistory(chatId, null, 0, HISTORY_PAGE)
+        await new Promise((r) => setTimeout(r, 150))
+      }
+    }
+  }
+
   function showPhoneAuth() {
     clearAuthTransition()
     authError.value = ''
@@ -1887,6 +1918,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     void tdlib.openChat({ chat_id: chatId })
     if (chat?.isChannel) refreshChannelRights(chatId)
     requestHistory(chatId, null, 0, HISTORY_PAGE)
+    tdlib.getChatPinnedMessage({ chat_id: chatId, '@extra': `pinned:${chatId}` } as any)
   }
 
   async function selectTopic(chatId: number, topicId: number) {
