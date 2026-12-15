@@ -1,23 +1,61 @@
 package tdlib
 
-/*
-// The "current" directory is populated by scripts/fetch-tdlib.sh (or Taskfile
-// task fetch:tdlib) and points at the prebuilt TDLib version selected for the
-// project. Keeping the path version-independent avoids editing this file on
-// every TDLib bump.
-#cgo CFLAGS: -I${SRCDIR}/../../third_party/tdlib/current/include
-#cgo LDFLAGS: -L${SRCDIR}/../../third_party/tdlib/current/lib -ltdjson
-#include <stdlib.h>
-#include "td/telegram/td_json_client.h"
-*/
-import "C"
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
+
+	"github.com/ebitengine/purego"
+	"golang.org/x/sys/windows"
 )
+
+var (
+	dllDir   string
+	loadOnce sync.Once
+	loadErr  error
+
+	tdCreateClientID func() int32
+	tdSend           func(clientID int32, request string)
+	tdExecute        func(request string) *byte
+	tdReceive        func(timeout float64) *byte
+)
+
+// SetDLLDir sets the directory containing libtdjson.dll and its runtime DLLs.
+func SetDLLDir(dir string) {
+	dllDir = dir
+}
+
+func ensureLoaded() {
+	loadOnce.Do(func() {
+		path := "libtdjson.dll"
+		if dllDir != "" {
+			_ = windows.SetDllDirectory(dllDir)
+			path = filepath.Join(dllDir, "libtdjson.dll")
+		}
+		h, err := windows.LoadLibrary(path)
+		if err != nil {
+			loadErr = err
+			return
+		}
+		lib := uintptr(h)
+		purego.RegisterLibFunc(&tdCreateClientID, lib, "td_create_client_id")
+		purego.RegisterLibFunc(&tdSend, lib, "td_send")
+		purego.RegisterLibFunc(&tdExecute, lib, "td_execute")
+		purego.RegisterLibFunc(&tdReceive, lib, "td_receive")
+	})
+	if loadErr != nil {
+		panic("tdlib: failed to load libtdjson.dll: " + loadErr.Error())
+	}
+}
+
+func goStringFromPtr(p *byte) string {
+	if p == nil {
+		return ""
+	}
+	return windows.BytePtrToString(p)
+}
 
 // Client wraps a TDLib JSON client instance.
 type Client struct {
@@ -28,56 +66,55 @@ type Client struct {
 
 // NewClient creates a new TDLib client ID.
 func NewClient() *Client {
+	ensureLoaded()
 	return &Client{
-		id:   int(C.td_create_client_id()),
+		id:   int(tdCreateClientID()),
 		stop: make(chan struct{}),
 	}
 }
 
 // Send sends a JSON request asynchronously to TDLib.
 func (c *Client) Send(payload any) error {
+	ensureLoaded()
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	cStr := C.CString(string(data))
-	defer C.free(unsafe.Pointer(cStr))
-	C.td_send(C.int(c.id), cStr)
+	tdSend(int32(c.id), string(data))
 	return nil
 }
 
 // SendRaw sends a raw JSON string to TDLib.
 func (c *Client) SendRaw(rawJSON string) {
-	cStr := C.CString(rawJSON)
-	defer C.free(unsafe.Pointer(cStr))
-	C.td_send(C.int(c.id), cStr)
+	ensureLoaded()
+	tdSend(int32(c.id), rawJSON)
 }
 
 // Execute runs a synchronous TDLib request (e.g. setLogVerbosityLevel).
 func Execute(payload any) (string, error) {
+	ensureLoaded()
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
 	}
-	cStr := C.CString(string(data))
-	defer C.free(unsafe.Pointer(cStr))
-	res := C.td_execute(cStr)
+	res := tdExecute(string(data))
 	if res == nil {
 		return "", nil
 	}
-	return C.GoString(res), nil
+	return goStringFromPtr(res), nil
 }
 
 // ReceiveLoop polls td_receive and forwards raw JSON updates to handler.
 func (c *Client) ReceiveLoop(handler func(rawJSON string)) {
+	ensureLoaded()
 	for {
 		select {
 		case <-c.stop:
 			return
 		default:
-			res := C.td_receive(C.double(1.0))
+			res := tdReceive(1.0)
 			if res != nil {
-				handler(C.GoString(res))
+				handler(goStringFromPtr(res))
 			}
 		}
 	}
@@ -88,6 +125,7 @@ func (c *Client) ReceiveLoop(handler func(rawJSON string)) {
 // each one as a separate Wails event floods the IPC bridge. Batching keeps the
 // original order and cuts the number of events by an order of magnitude.
 func (c *Client) ReceiveLoopBatched(flush func(batchJSON string), window time.Duration) {
+	ensureLoaded()
 	var parts []string
 	var deadline time.Time
 	emit := func() {
@@ -105,12 +143,12 @@ func (c *Client) ReceiveLoopBatched(flush func(batchJSON string), window time.Du
 			return
 		default:
 		}
-		res := C.td_receive(C.double(0.005))
+		res := tdReceive(0.005)
 		if res != nil {
 			if len(parts) == 0 {
 				deadline = time.Now().Add(window)
 			}
-			parts = append(parts, C.GoString(res))
+			parts = append(parts, goStringFromPtr(res))
 			if len(parts) >= 96 {
 				emit()
 			}
