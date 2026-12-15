@@ -72,7 +72,35 @@ const fillViewport = () => {
 function onPreview(url: string, msg: MessageItem) {
   previewMsg.value = msg
   previewImageUrl.value = msg.photoFullUrl || url
-  tg.openPhotoPreview(msg)
+  if (msg.isVideo) tg.openVideoNote(msg)
+  else tg.openPhotoPreview(msg)
+}
+
+const albumItems = computed(() => {
+  const cur = previewMsg.value
+  if (!cur) return []
+  if (!cur.mediaAlbumId || cur.mediaAlbumId === '0') return [cur]
+  return tg.activeMessages.filter((m) => m.mediaAlbumId === cur.mediaAlbumId)
+})
+
+const albumIndex = computed(() => {
+  const cur = previewMsg.value
+  if (!cur) return -1
+  return albumItems.value.findIndex((m) => m.id === cur.id)
+})
+
+const hasPrevPreview = computed(() => albumIndex.value > 0)
+const hasNextPreview = computed(() => albumIndex.value >= 0 && albumIndex.value < albumItems.value.length - 1)
+const previewCounter = computed(() =>
+  albumItems.value.length > 1 && albumIndex.value >= 0
+    ? `${albumIndex.value + 1} / ${albumItems.value.length}`
+    : ''
+)
+
+function stepPreview(delta: number) {
+  const next = albumItems.value[albumIndex.value + delta]
+  if (!next) return
+  onPreview(next.photoUrl || '', next)
 }
 
 function closePreview() {
@@ -310,6 +338,10 @@ const handlePaste = async (e: ClipboardEvent) => {
 }
 
 const handleKeydown = (e: KeyboardEvent) => {
+  if (previewImageUrl.value) {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); stepPreview(-1); return }
+    if (e.key === 'ArrowRight') { e.preventDefault(); stepPreview(1); return }
+  }
   if (e.key === 'Escape') {
     if (previewImageUrl.value) closePreview()
     else if (tg.profileUserId) tg.closeUserProfile()
@@ -483,7 +515,7 @@ const activeStatusText = computed(() => {
 
       <div
         v-if="tg.activeChatId && tg.pinnedMessages[tg.activeChatId]"
-        class="absolute right-3 top-3 z-20 flex min-w-0 max-w-[min(240px,30%)] items-center gap-2 rounded-2xl border border-white/15 bg-[#1c1c20]/55 px-3 py-2 shadow-2xl backdrop-blur-md"
+        class="absolute right-3 top-3 z-20 flex min-w-0 max-w-[min(240px,30%)] items-center gap-2.5 rounded-2xl border border-white/15 bg-[#16161a]/75 px-3 py-2 shadow-2xl backdrop-blur-xl"
       >
         <svg class="h-4 w-4 shrink-0 text-[#0a84ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M12 17v5" stroke-linecap="round" />
@@ -503,7 +535,7 @@ const activeStatusText = computed(() => {
         </button>
         <button
           type="button"
-          class="shrink-0 text-white/50 transition hover:text-white"
+          class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs text-white/45 transition hover:bg-white/10 hover:text-white"
           title="Открепить"
           @click="tg.togglePin(tg.activeChatId!, tg.pinnedMessages[tg.activeChatId]!.id, false)"
         >
@@ -615,36 +647,49 @@ const activeStatusText = computed(() => {
         </div>
 
         <div v-if="pendingAttachments.length" class="pointer-events-auto mb-2 flex flex-wrap gap-2">
-          <div
-            v-for="attachment in pendingAttachments"
-            :key="attachment.id"
-            class="flex items-center gap-2 rounded-xl border border-white/15 bg-[#1c1c20]/75 py-1.5 pl-1.5 pr-2 shadow-lg backdrop-blur-md"
-          >
-            <img
+          <template v-for="attachment in pendingAttachments" :key="attachment.id">
+            <div
               v-if="attachment.previewUrl"
-              :src="attachment.previewUrl"
-              :alt="attachment.name"
-              class="h-10 w-10 shrink-0 rounded-lg object-cover"
-            />
+              class="group relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-[#1c1c20]/75 shadow-lg backdrop-blur-md"
+            >
+              <img
+                :src="attachment.previewUrl"
+                :alt="attachment.name"
+                @click="previewImageUrl = attachment.previewUrl; previewMsg = null"
+                class="h-full w-full cursor-pointer object-cover transition group-hover:opacity-90"
+              />
+              <button
+                type="button"
+                @click.stop="removeAttachment(attachment.id)"
+                class="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/65 text-[10px] text-white/85 backdrop-blur-sm transition hover:bg-black/85 hover:text-white"
+                title="Убрать из черновика"
+              >
+                ✕
+              </button>
+            </div>
             <div
               v-else
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 text-[9px] uppercase text-white/60"
+              class="flex items-center gap-2 rounded-xl border border-white/15 bg-[#1c1c20]/75 py-1.5 pl-1.5 pr-2 shadow-lg backdrop-blur-md"
             >
-              файл
+              <div
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 text-[9px] uppercase text-white/60"
+              >
+                файл
+              </div>
+              <span class="max-w-[110px] truncate text-[11px] text-white/70">{{ attachment.name }}</span>
+              <button
+                type="button"
+                @click="removeAttachment(attachment.id)"
+                class="text-white/50 transition hover:text-white"
+                title="Убрать из черновика"
+              >
+                ✕
+              </button>
             </div>
-            <span class="max-w-[110px] truncate text-[11px] text-white/70">{{ attachment.name }}</span>
-            <button
-              type="button"
-              @click="removeAttachment(attachment.id)"
-              class="text-white/50 transition hover:text-white"
-              title="Убрать из черновика"
-            >
-              ✕
-            </button>
-          </div>
+          </template>
         </div>
 
-        <div class="pointer-events-auto flex items-center gap-2 rounded-full border border-white/15 bg-[#1c1c20]/50 px-3 py-1.5 shadow-xl backdrop-blur-xl focus-within:border-[#0a84ff]/60">
+        <div class="pointer-events-auto flex items-end gap-2 rounded-3xl border border-white/15 bg-[#1c1c20]/35 px-3 py-1.5 shadow-xl backdrop-blur-sm focus-within:border-[#0a84ff]/60">
           <input ref="fileInputRef" type="file" multiple class="hidden" @change="handleFileSelect" />
           <button
             type="button"
@@ -656,12 +701,13 @@ const activeStatusText = computed(() => {
               <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
-          <input
+          <textarea
             ref="messageInputRef"
             v-model="messageInput"
-            type="text"
+            rows="1"
             placeholder="Сообщение..."
-            class="flex-1 bg-transparent py-1.5 text-[14px] text-white outline-none placeholder:text-white/35"
+            @keydown.enter.exact.prevent="handleSend"
+            class="max-h-32 flex-1 resize-none bg-transparent py-1.5 text-[14px] leading-5 text-white outline-none placeholder:text-white/35"
           />
           <button
             type="submit"
@@ -733,7 +779,14 @@ const activeStatusText = computed(() => {
 
     <ImagePreview
       :url="previewImageUrl"
-      :loading="!!previewMsg?.photoFullFile && !previewMsg.photoFullUrl"
+      :video-url="previewMsg?.videoUrl"
+      :is-video="!!previewMsg?.isVideo"
+      :loading="!!previewMsg?.photoFullFile && !previewMsg.photoFullUrl && !previewMsg.isVideo"
+      :has-prev="hasPrevPreview"
+      :has-next="hasNextPreview"
+      :counter="previewCounter"
+      @prev="stepPreview(-1)"
+      @next="stepPreview(1)"
       @close="closePreview"
     />
     <UserProfile />

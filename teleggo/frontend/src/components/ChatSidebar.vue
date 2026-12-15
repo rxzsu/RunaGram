@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTelegramStore } from '../stores/telegram'
 import { getInitials } from '../utils/format'
 import ChatListItem from './ChatListItem.vue'
+import SettingsModal from './SettingsModal.vue'
 
 const tg = useTelegramStore()
 const showSettings = ref(false)
@@ -305,5 +306,6 @@ onBeforeUnmount(cancelScheduledMore)
       </div>
     </div>
 
+    <SettingsModal :open="showSettings" @close="showSettings = false" />
   </aside>
 </template>
