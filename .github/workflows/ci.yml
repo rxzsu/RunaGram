@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -92,3 +93,70 @@ jobs:
           # first on Windows).
           cp third_party/tdlib/current/bin/*.dll .
           go test ./...
+
+  release:
+    name: Release Windows x64
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [frontend, go-test]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: teleggo
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: teleggo/go.mod
+          cache-dependency-path: teleggo/go.sum
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup MSYS2 (UCRT64 toolchain)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Install Wails3 CLI
+        shell: pwsh
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Download prebuilt TDLib
+        shell: pwsh
+        run: |
+          curl.exe -fL --retry 3 --retry-delay 2 `
+            -o tdlib.zip `
+            https://github.com/rxzsu/TelegGo/releases/download/tdlib-v1.8.72-ba53e6a/tdlib-v1.8.72-windows-x64.zip
+
+      - name: Install TDLib
+        shell: msys2 {0}
+        run: TELEGGO_TDLIB_ZIP="$PWD/tdlib.zip" bash scripts/fetch-tdlib.sh 1.8.72
+
+      - name: Build Windows release
+        shell: msys2 {0}
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          PATH="$HOME/go/bin:$PATH" wails3 build
+
+      - name: Package and upload release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $zip = "TelegGo-$tag-windows-x64.zip"
+          Compress-Archive -Path bin/teleggo.exe, third_party/tdlib/current/bin/*.dll -DestinationPath $zip -Force
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --generate-notes --title "TelegGo $tag"
+          }
+          gh release upload $tag $zip --clobber
