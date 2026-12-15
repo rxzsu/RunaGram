@@ -483,7 +483,7 @@ const activeStatusText = computed(() => {
 
       <div
         v-if="tg.activeChatId && tg.pinnedMessages[tg.activeChatId]"
-        class="absolute right-4 top-3 z-20 flex min-w-[200px] max-w-[300px] items-center gap-2.5 rounded-2xl border border-white/15 bg-[#1c1c20]/55 px-3.5 py-2 shadow-2xl backdrop-blur-md"
+        class="absolute right-3 top-3 z-20 flex min-w-0 max-w-[min(240px,30%)] items-center gap-2 rounded-2xl border border-white/15 bg-[#1c1c20]/55 px-3 py-2 shadow-2xl backdrop-blur-md"
       >
         <svg class="h-4 w-4 shrink-0 text-[#0a84ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M12 17v5" stroke-linecap="round" />

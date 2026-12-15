@@ -1829,7 +1829,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     if (preloadStarted) return
     preloadStarted = true
     await new Promise((r) => setTimeout(r, 2000))
-    const ids = [...mainChatIds.value].slice(0, 30)
+    const ids = [...mainPositions.keys()].slice(0, 30)
     for (const chatId of ids) {
       if (authState.value !== 'ready') break
       const chat = chats.value[chatId]
