@@ -239,7 +239,6 @@ async function copyValue(value: string | undefined) {
                     {{ getInitials(tg.profile.name) }}
                   </div>
                 </div>
-                <span class="santa-hat" aria-hidden="true" />
                 <Transition name="status-dot">
                   <span
                     v-if="online"

@@ -134,7 +134,6 @@ const menuItemClass =
       >
         {{ getInitials(chat.title) }}
       </span>
-      <span class="santa-hat" aria-hidden="true" />
       <Transition name="status-dot">
         <span
           v-if="isOnline()"

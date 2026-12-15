@@ -3,11 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTelegramStore } from '../stores/telegram'
 import { getInitials } from '../utils/format'
 import ChatListItem from './ChatListItem.vue'
-import AppearancePanel from './AppearancePanel.vue'
 
 const tg = useTelegramStore()
 const showSettings = ref(false)
-const showAppearance = ref(false)
 const archiveExpanded = ref(false)
 
 const listEmpty = computed(
@@ -143,16 +141,6 @@ onBeforeUnmount(cancelScheduledMore)
             {{ tg.me.username ? `@${tg.me.username}` : tg.me.phone }}
           </div>
         </div>
-      </button>
-      <button
-        type="button"
-        @click="showSettings = false; showAppearance = true"
-        class="flex w-full items-center justify-center gap-2 rounded-xl border border-[#0a84ff]/35 bg-[#0a84ff]/10 py-2 text-xs font-medium text-[#64d2ff] transition hover:bg-[#0a84ff]/20"
-      >
-        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-          <path d="M12 3l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L4.8 8.3l5-.7L12 3z" stroke-linejoin="round" />
-        </svg>
-        Оформление и эффекты
       </button>
       <button
         @click="showSettings = false; tg.logout()"
@@ -317,6 +305,5 @@ onBeforeUnmount(cancelScheduledMore)
       </div>
     </div>
 
-    <AppearancePanel :open="showAppearance" @close="showAppearance = false" />
   </aside>
 </template>

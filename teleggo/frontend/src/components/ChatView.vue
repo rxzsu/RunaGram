@@ -414,9 +414,9 @@ const activeStatusText = computed(() => {
       <div class="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-center px-4 pb-4 pt-3">
         <div
           :class="[
-            'pointer-events-auto flex items-center gap-3 rounded-2xl border border-white/15 bg-[#1c1c20]/90 px-4 py-2 shadow-2xl',
+            'pointer-events-auto flex items-center gap-3 rounded-2xl border border-white/15 bg-[#1c1c20]/55 px-4 py-2 shadow-2xl backdrop-blur-md',
             tg.activeChat?.isPrivate
-              ? 'cursor-pointer transition hover:border-white/30 hover:bg-[#232329]/95'
+              ? 'cursor-pointer transition hover:border-white/30 hover:bg-[#232329]/70'
               : '',
           ]"
           :title="tg.activeChat?.isPrivate ? 'Открыть профиль' : undefined"
@@ -432,7 +432,6 @@ const activeStatusText = computed(() => {
             <div v-else class="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-xs font-semibold">
               {{ getInitials(tg.activeChat?.title || '') }}
             </div>
-            <span class="santa-hat" aria-hidden="true" />
             <Transition name="status-dot">
               <span
                 v-if="activeOnline"
@@ -471,7 +470,7 @@ const activeStatusText = computed(() => {
 
       <div
         v-if="tg.activeChatId && tg.pinnedMessages[tg.activeChatId]"
-        class="absolute inset-x-3 top-16 z-10 flex items-center gap-2 rounded-xl border border-white/12 bg-[#1c1c20] px-3 py-2 shadow-xl"
+        class="absolute right-3 top-3 z-20 flex max-w-[240px] items-center gap-2 rounded-xl border border-white/12 bg-[#1c1c20]/55 px-2.5 py-1.5 shadow-xl backdrop-blur-md"
       >
         <svg class="h-4 w-4 shrink-0 text-white/60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M12 17v5" stroke-linecap="round" />
@@ -496,8 +495,7 @@ const activeStatusText = computed(() => {
       <div
         ref="messagesRef"
         @scroll="onMessagesScroll"
-        class="flex flex-1 flex-col gap-1.5 overflow-y-auto px-5 pb-20"
-        :class="tg.activeChatId && tg.pinnedMessages[tg.activeChatId] ? 'pt-32' : 'pt-20'"
+        class="flex flex-1 flex-col gap-1.5 overflow-y-auto px-5 pb-20 pt-20"
       >
         <div class="mt-auto" />
         <div
@@ -627,7 +625,7 @@ const activeStatusText = computed(() => {
           </div>
         </div>
 
-        <div class="pointer-events-auto flex items-center gap-2 rounded-full border border-white/15 bg-[#1c1c20]/40 px-3 py-1.5 shadow-xl backdrop-blur-md focus-within:border-[#0a84ff]/60">
+        <div class="pointer-events-auto flex items-center gap-2 rounded-full border border-white/15 bg-[#1c1c20]/50 px-3 py-1.5 shadow-xl backdrop-blur-xl focus-within:border-[#0a84ff]/60">
           <input ref="fileInputRef" type="file" multiple class="hidden" @change="handleFileSelect" />
           <button
             type="button"
