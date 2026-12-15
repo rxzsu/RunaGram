@@ -133,6 +133,7 @@ export interface GiftMessageInfo {
 }
 
 export interface MessageItem {
+  mediaAlbumId?: string
   id: number
   chatId: number
   topicId?: number
@@ -151,6 +152,7 @@ export interface MessageItem {
   photoFullFile?: any
   photoFullUrl?: string
   isVideo?: boolean
+  isAnimation?: boolean
   isVideoNote?: boolean
   videoFile?: any
   videoUrl?: string
@@ -158,6 +160,12 @@ export interface MessageItem {
   videoProgress?: number
   videoError?: boolean
   videoNoteDuration?: number
+  isVoiceNote?: boolean
+  voiceUrl?: string
+  voiceDuration?: number
+  isSticker?: boolean
+  stickerUrl?: string
+  stickerIsVideo?: boolean
   commentCount?: number
   viewCount?: number
   replyToMessageId?: number
@@ -198,6 +206,7 @@ export const useTelegramStore = defineStore('telegram', () => {
   const botUserIds = ref<Set<number>>(new Set())
   const messages = ref<Record<number, MessageItem[]>>({})
   const pinnedMessages = ref<Record<number, MessageItem | null>>({})
+  const replyPreviews = ref<Record<string, MessageItem>>({})
   const me = ref<{ id: number; name: string; username?: string; phone?: string } | null>(null)
   const profiles = ref<Record<number, UserProfile>>({})
   // Avatars of users that are shown outside a full profile (forwards, gift
@@ -1021,6 +1030,13 @@ export const useTelegramStore = defineStore('telegram', () => {
           } catch {
             pinnedMessages.value[u.chat_id] = null
           }
+        } else if (extra.startsWith('reply:')) {
+          const key = extra.slice(6)
+          try {
+            replyPreviews.value[key] = mapMessage(u)
+          } catch {
+            // ignore unmappable reply
+          }
         }
         break
       }
@@ -1145,10 +1161,17 @@ export const useTelegramStore = defineStore('telegram', () => {
     let photoFullUrl: string | undefined
     let html: string | undefined
     let isVideo = false
+    let isAnimation = false
     let isVideoNote = false
     let videoFile: any
     let videoUrl: string | undefined
     let videoNoteDuration: number | undefined
+    let isVoiceNote = false
+    let voiceUrl: string | undefined
+    let voiceDuration: number | undefined
+    let isSticker = false
+    let stickerUrl: string | undefined
+    let stickerIsVideo = false
     let giftInfo: GiftMessageInfo | undefined
     let text = extractText(m.content)
     if (m.content?.['@type'] === 'messagePhoto') {
@@ -1224,6 +1247,45 @@ export const useTelegramStore = defineStore('telegram', () => {
           background: giftBackground(gift),
         }
       }
+    } else if (m.content?.['@type'] === 'messageVoiceNote') {
+      isVoiceNote = true
+      const vn = m.content.voice_note
+      voiceDuration = vn?.duration
+      const vf = vn?.voice
+      if (vf?.local?.is_downloading_completed && vf.local.path) {
+        voiceUrl = media.localMediaUrl(vf.local.path)
+      } else if (vf?.id) {
+        media.ensureFileField(m.chat_id, m.id, vf, 'voiceUrl')
+      }
+      text = m.content.caption?.text || ''
+      html = text ? formatTextHtml(text, m.content.caption?.entities) : ''
+    } else if (m.content?.['@type'] === 'messageSticker') {
+      isSticker = true
+      const st = m.content.sticker
+      const fmt = st?.format?.['@type']
+      stickerIsVideo = fmt === 'stickerFormatWebm'
+      const sf = fmt === 'stickerFormatTgs' ? (st?.thumbnail?.file || st?.sticker) : st?.sticker
+      if (sf?.local?.is_downloading_completed && sf.local.path) {
+        stickerUrl = media.localMediaUrl(sf.local.path)
+      } else if (sf?.id) {
+        media.ensureFileField(m.chat_id, m.id, sf, 'stickerUrl')
+      }
+      text = st?.emoji || ''
+    } else if (m.content?.['@type'] === 'messageAnimation') {
+      isAnimation = true
+      isVideo = true
+      const anim = m.content.animation
+      videoFile = anim?.animation
+      if (videoFile?.local?.is_downloading_completed && videoFile.local.path) {
+        videoUrl = media.localMediaUrl(videoFile.local.path)
+      } else if (videoFile?.id) {
+        media.loadVideoNote(m.chat_id, m.id, videoFile)
+      }
+      if (anim?.minithumbnail?.data) {
+        photoUrl = minithumbnailUrl(anim.minithumbnail.data)
+      }
+      text = m.content.caption?.text || ''
+      html = text ? formatTextHtml(text, m.content.caption?.entities) : ''
     } else if (m.content?.['@type'] === 'messageText') {
       text = m.content.text?.text || ''
       html = formatTextHtml(text, m.content.text?.entities)
@@ -1236,6 +1298,17 @@ export const useTelegramStore = defineStore('telegram', () => {
         fullRichRequested.add(key)
         fullRichTarget = { chatId: m.chat_id, messageId: m.id }
         void tdlib.getFullRichMessage({ chat_id: m.chat_id, message_id: m.id })
+      }
+    }
+    if (m.reply_to?.['@type'] === 'messageReplyToMessage' && m.reply_to.message_id) {
+      const rKey = `${m.chat_id}:${m.id}`
+      const inList = messages.value[m.chat_id]?.some((x) => x.id === m.reply_to.message_id)
+      if (!inList && !replyPreviews.value[rKey]) {
+        void tdlib.getRepliedMessage({
+          chat_id: m.chat_id,
+          message_id: m.id,
+          '@extra': `reply:${rKey}`,
+        } as any)
       }
     }
     return {
@@ -1256,15 +1329,23 @@ export const useTelegramStore = defineStore('telegram', () => {
       photoFullFile,
       photoFullUrl,
       isVideo,
+      isAnimation,
       isVideoNote,
       videoFile,
       videoUrl,
       videoNoteDuration,
+      isVoiceNote,
+      voiceUrl,
+      voiceDuration,
+      isSticker,
+      stickerUrl,
+      stickerIsVideo,
       giftInfo,
       commentCount: m.interaction_info?.reply_info?.reply_count || undefined,
       viewCount: m.interaction_info?.view_count || undefined,
       replyToMessageId: m.reply_to?.message_id,
       isPinned: !!m.is_pinned,
+      mediaAlbumId: m.media_album_id && String(m.media_album_id) !== '0' ? String(m.media_album_id) : undefined,
       reactions: parseReactions(m.interaction_info?.reactions?.reactions),
     }
   }
@@ -2347,6 +2428,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     activeTopicId,
     topics,
     pinnedMessages,
+    replyPreviews,
     activeChat,
     activeMessages,
     activeHistoryLoading,

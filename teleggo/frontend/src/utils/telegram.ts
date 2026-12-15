@@ -85,6 +85,14 @@ export function extractText(content: any): string {
     return content.text?.text || ''
   }
   if (isUpgradedGiftMessage(content)) return ''
+  if (content['@type'] === 'messageDocument') {
+    const fileName = content.document?.file_name || ''
+    const caption = content.caption?.text || ''
+    if (fileName && caption) return `${fileName}, ${caption}`
+    if (fileName) return fileName
+    if (caption) return caption
+    return 'Документ'
+  }
   if (content['@type'] === 'messageGift') return '🎁 Подарок'
   return `[${content['@type']?.replace('message', '') || 'Media'}]`
 }

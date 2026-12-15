@@ -22,6 +22,7 @@ export function createMediaController(
   const fileToMessages = new Map<number, Map<string, { chatId: number; msgId: number }>>()
   const fileToVideoMessages = new Map<number, Map<string, { chatId: number; msgId: number }>>()
   const fileToFullPhotos = new Map<number, Map<string, { chatId: number; msgId: number }>>()
+  const fileToField = new Map<number, Map<string, { chatId: number; msgId: number; field: 'voiceUrl' | 'stickerUrl' }>>()
   const videoPollTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const pendingGiftFiles = new Set<number>()
   const pendingFullPhotos = new Set<number>()
@@ -104,7 +105,7 @@ export function createMediaController(
       const msg = messages.value[chatId]?.find((m) => m.id === msgId)
       if (msg) msg.photoUrl = url
     } else if (!alreadyTracked) {
-      tdlib.downloadFile({ file_id: file.id, priority: 16, offset: 0, limit: 0, synchronous: false })
+      tdlib.downloadFile({ file_id: file.id, priority: 32, offset: 0, limit: 0, synchronous: false })
     }
   }
 
@@ -345,6 +346,40 @@ export function createMediaController(
       cacheMedia(file.id, url)
       userIds.forEach((userId) => setUserAvatar(userId, url))
     }
+    const fieldRefs = fileToField.get(file.id)
+    if (fieldRefs && fieldRefs.size > 0) {
+      cacheMedia(file.id, url)
+      fieldRefs.forEach(({ chatId, msgId, field }) => {
+        const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+        if (msg) msg[field] = url
+      })
+    }
+  }
+
+  function ensureFileField(chatId: number, msgId: number, file: any, field: 'voiceUrl' | 'stickerUrl') {
+    if (!file?.id) return
+    const cached = getCachedMedia(file.id)
+    if (cached) {
+      const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+      if (msg) msg[field] = cached
+      return
+    }
+    let refs = fileToField.get(file.id)
+    if (!refs) {
+      refs = new Map()
+      fileToField.set(file.id, refs)
+    }
+    const refKey = `${chatId}:${msgId}`
+    const alreadyTracked = refs.has(refKey)
+    refs.set(refKey, { chatId, msgId, field })
+    if (isCompleted(file)) {
+      const url = localMediaUrl(file.local.path)
+      cacheMedia(file.id, url)
+      const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+      if (msg) msg[field] = url
+    } else if (!alreadyTracked) {
+      tdlib.downloadFile({ file_id: file.id, priority: 24, offset: 0, limit: 0, synchronous: false })
+    }
   }
 
   function clear() {
@@ -353,6 +388,7 @@ export function createMediaController(
     fileToMessages.clear()
     fileToVideoMessages.clear()
     fileToFullPhotos.clear()
+    fileToField.clear()
     for (const timer of videoPollTimers.values()) clearTimeout(timer)
     videoPollTimers.clear()
     pendingGiftFiles.clear()
@@ -369,6 +405,8 @@ export function createMediaController(
     ensureUserAvatar,
     loadVideoNote,
     ensureGiftImage,
+    ensureFileField,
+    localMediaUrl,
     handleFileUpdate,
     clear,
   }
