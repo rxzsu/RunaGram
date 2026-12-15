@@ -94,6 +94,7 @@ export interface ProfileGift {
   id: string
   emoji: string
   thumbFileId?: number
+  animFileId?: number
   isPremium?: boolean
   date?: number
   senderUserId?: number
@@ -109,6 +110,7 @@ export interface CatalogGift {
   emoji: string
   starCount: number
   thumbFileId?: number
+  animFileId?: number
   isPremium?: boolean
   isNew?: boolean
   isForBirthday?: boolean
@@ -129,6 +131,7 @@ export interface ForwardInfo {
 export interface GiftMessageInfo {
   emoji: string
   thumbFileId?: number
+  animFileId?: number
   background?: GiftBackground
 }
 
@@ -163,6 +166,7 @@ export interface MessageItem {
   isVoiceNote?: boolean
   voiceUrl?: string
   voiceDuration?: number
+  voiceWaveform?: number[]
   isSticker?: boolean
   stickerUrl?: string
   stickerIsVideo?: boolean
@@ -1169,6 +1173,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     let isVoiceNote = false
     let voiceUrl: string | undefined
     let voiceDuration: number | undefined
+    let voiceWaveform: number[] | undefined
     let isSticker = false
     let stickerUrl: string | undefined
     let stickerIsVideo = false
@@ -1251,6 +1256,31 @@ export const useTelegramStore = defineStore('telegram', () => {
       isVoiceNote = true
       const vn = m.content.voice_note
       voiceDuration = vn?.duration
+      if (typeof vn?.waveform === 'string' && vn.waveform.length > 0) {
+        try {
+          const bin = atob(vn.waveform)
+          const totalBits = bin.length * 8
+          const count = Math.floor(totalBits / 5)
+          const samples: number[] = []
+          for (let i = 0; i < count; i++) {
+            const bit = i * 5
+            const byteIdx = bit >> 3
+            const offset = bit & 7
+            const lo = bin.charCodeAt(byteIdx)
+            const hi = byteIdx + 1 < bin.length ? bin.charCodeAt(byteIdx + 1) : 0
+            const val = ((lo | (hi << 8)) >> offset) & 0x1f
+            samples.push(Math.round(14 + (val / 31) * 86))
+          }
+          if (samples.length > 0) {
+            voiceWaveform = Array.from({ length: 28 }, (_, i) => {
+              const idx = Math.min(samples.length - 1, Math.floor((i * samples.length) / 28))
+              return samples[idx]
+            })
+          }
+        } catch {
+          // ignore invalid waveform
+        }
+      }
       const vf = vn?.voice
       if (vf?.local?.is_downloading_completed && vf.local.path) {
         voiceUrl = media.localMediaUrl(vf.local.path)
@@ -1337,6 +1367,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       isVoiceNote,
       voiceUrl,
       voiceDuration,
+      voiceWaveform,
       isSticker,
       stickerUrl,
       stickerIsVideo,
@@ -1704,6 +1735,11 @@ export const useTelegramStore = defineStore('telegram', () => {
       id,
       emoji: regular?.sticker?.emoji || '🎁',
       thumbFileId: giftThumb(regular)?.id,
+      animFileId: (() => {
+        const f = regular?.sticker?.sticker
+        if (f) ensureGiftImage(f)
+        return f?.id
+      })(),
       isPremium: !!regular?.is_premium,
       date: g?.date || undefined,
       senderUserId,

@@ -32,6 +32,60 @@ const replyTarget = computed(() =>
     : undefined
 )
 
+const voiceAudioRef = ref<HTMLAudioElement | null>(null)
+const voicePlaying = ref(false)
+const voiceProgress = ref(0)
+const voiceCurrentTime = ref(0)
+
+const voiceBars = computed(() => {
+  if (props.msg.voiceWaveform?.length) return props.msg.voiceWaveform
+  const seed = Math.abs(props.msg.id || 1)
+  return Array.from({ length: 28 }, (_, i) => {
+    const v = ((seed * (i + 3) * 2654435761) >>> 0) % 100
+    return 24 + (v % 76)
+  })
+})
+
+function toggleVoice() {
+  const el = voiceAudioRef.value
+  if (!el) return
+  if (el.paused) {
+    void el.play()
+    voicePlaying.value = true
+  } else {
+    el.pause()
+    voicePlaying.value = false
+  }
+}
+
+function onVoiceTimeUpdate() {
+  const el = voiceAudioRef.value
+  if (!el) return
+  voiceCurrentTime.value = el.currentTime
+  const dur = el.duration || props.msg.voiceDuration || 1
+  voiceProgress.value = Math.min(1, el.currentTime / dur)
+}
+
+function seekVoice(e: MouseEvent) {
+  const el = voiceAudioRef.value
+  const target = e.currentTarget as HTMLElement | null
+  if (!el || !target) return
+  const rect = target.getBoundingClientRect()
+  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+  const dur = el.duration || props.msg.voiceDuration || 0
+  if (dur > 0) {
+    el.currentTime = ratio * dur
+    voiceProgress.value = ratio
+  }
+}
+
+function formatVoiceTime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return `${m}:${r.toString().padStart(2, '0')}`
+}
+
 function scrollToReply() {
   if (!props.msg.replyToMessageId) return
   const el = document.querySelector<HTMLElement>(`[data-message-id="${props.msg.replyToMessageId}"]`)
@@ -262,14 +316,55 @@ onBeforeUnmount(() => {
       <span v-else class="text-5xl">{{ props.msg.text || '🌟' }}</span>
     </div>
 
-    <div v-else-if="props.msg.isVoiceNote" class="flex items-center gap-2 py-1">
-      <audio
-        v-if="props.msg.voiceUrl"
-        :src="props.msg.voiceUrl"
-        controls
-        preload="metadata"
-        class="h-9 w-56 max-w-full"
-      />
+    <div v-else-if="props.msg.isVoiceNote" class="flex min-w-[210px] items-center gap-2.5 py-0.5">
+      <template v-if="props.msg.voiceUrl">
+        <audio
+          ref="voiceAudioRef"
+          :src="props.msg.voiceUrl"
+          preload="metadata"
+          @timeupdate="onVoiceTimeUpdate"
+          @ended="voicePlaying = false; voiceProgress = 0; voiceCurrentTime = 0"
+          class="hidden"
+        />
+        <button
+          type="button"
+          @click="toggleVoice"
+          :class="[
+            'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-95',
+            props.msg.isOutgoing ? 'bg-white/25 text-white hover:bg-white/35' : 'bg-[#0a84ff] text-white hover:bg-[#0a84ff]/90',
+          ]"
+        >
+          <svg v-if="voicePlaying" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6" y="5" width="4" height="14" rx="1" />
+            <rect x="14" y="5" width="4" height="14" rx="1" />
+          </svg>
+          <svg v-else class="ml-0.5 h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5l11 7-11 7z" />
+          </svg>
+        </button>
+        <div class="min-w-0 flex-1">
+          <div
+            @click="seekVoice"
+            class="flex h-6 cursor-pointer items-center gap-[2px]"
+            title="Перемотать"
+          >
+            <span
+              v-for="(h, idx) in voiceBars"
+              :key="idx"
+              :style="{ height: `${h}%` }"
+              :class="[
+                'w-[2.5px] rounded-full transition-colors',
+                idx / voiceBars.length <= voiceProgress
+                  ? (props.msg.isOutgoing ? 'bg-white' : 'bg-[#0a84ff]')
+                  : (props.msg.isOutgoing ? 'bg-white/35' : 'bg-white/25'),
+              ]"
+            />
+          </div>
+          <div class="mt-0.5 text-[10px] text-white/60">
+            {{ formatVoiceTime(voicePlaying ? voiceCurrentTime : (props.msg.voiceDuration || 0)) }}
+          </div>
+        </div>
+      </template>
       <span v-else class="text-xs text-white/60">Загрузка голосового…</span>
     </div>
 
