@@ -28,6 +28,10 @@ const messageInputRef = ref<HTMLInputElement | null>(null)
 const showScrollDown = ref(false)
 const stickToBottom = ref(true)
 const isDragging = ref(false)
+// Anchors the viewport while older messages are prepended. Without this the
+// browser keeps the numeric scrollTop, so the visible messages jump upward.
+let scrollAnchor: { height: number; top: number } | null = null
+let scrollAnchorTimer: ReturnType<typeof setTimeout> | undefined
 const flashMessageId = ref<number | null>(null)
 let flashTimer: ReturnType<typeof setTimeout> | undefined
 const pinnedArchiveOpen = ref(false)
@@ -36,6 +40,12 @@ const forwardingMessage = ref<MessageItem | null>(null)
 const forwardTarget = ref<number | null>(null)
 const pendingAttachments = ref<PendingAttachment[]>([])
 let attachmentSeq = 0
+
+function clearScrollAnchor() {
+  if (scrollAnchorTimer) clearTimeout(scrollAnchorTimer)
+  scrollAnchorTimer = undefined
+  scrollAnchor = null
+}
 
 const scrollToBottom = (smooth = true) => {
   nextTick(() => {
@@ -54,9 +64,32 @@ const onMessagesScroll = () => {
   showScrollDown.value = distFromBottom > 180
   stickToBottom.value = distFromBottom < 80
   if (el.scrollTop < 200 && tg.activeChatId) {
+    if (!scrollAnchor && !tg.activeHistoryLoading) {
+      scrollAnchor = { height: el.scrollHeight, top: el.scrollTop }
+      scrollAnchorTimer = setTimeout(clearScrollAnchor, 5000)
+    }
     tg.loadMoreHistory(tg.activeChatId)
   }
 }
+
+watch(
+  () => tg.activeMessages.length,
+  async () => {
+    if (!scrollAnchor) return
+    const anchor = scrollAnchor
+    await nextTick()
+    const el = messagesRef.value
+    if (!el) return
+    const addedHeight = el.scrollHeight - anchor.height
+    if (addedHeight <= 0) return
+    el.scrollTop = anchor.top + addedHeight
+    clearScrollAnchor()
+    onMessagesScroll()
+  },
+  { flush: 'post' }
+)
+
+watch(() => tg.activeChatId, clearScrollAnchor)
 
 // Short chats may not fill the viewport, so no scroll event ever fires.
 // Keep pulling older pages until the list is scrollable or history ends.

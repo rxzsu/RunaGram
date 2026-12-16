@@ -180,6 +180,7 @@ export interface MessageItem {
   voiceDuration?: number
   voiceWaveform?: number[]
   isSticker?: boolean
+  isAnimatedEmoji?: boolean
   stickerFile?: any
   stickerUrl?: string
   stickerIsVideo?: boolean
@@ -1465,6 +1466,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       const sticker = animated?.sticker
       const emoji = content.emoji || sticker?.emoji || ''
       const emojiId = customEmojiIdOf(sticker)
+      msg.isAnimatedEmoji = true
       text = emoji
       html = emojiId ? emojiSpan(emojiId, emoji, true) : undefined
       if (sticker) registerCustomEmojiSticker(sticker)
@@ -1499,6 +1501,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     let voiceDuration: number | undefined
     let voiceWaveform: number[] | undefined
     let isSticker = false
+    let isAnimatedEmoji = false
     let stickerFile: any
     let stickerUrl: string | undefined
     let stickerIsVideo = false
@@ -1698,6 +1701,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       const sticker = animated?.sticker
       const emoji = m.content.emoji || sticker?.emoji || ''
       const emojiId = customEmojiIdOf(sticker)
+      isAnimatedEmoji = true
       text = emoji
       html = emojiId ? emojiSpan(emojiId, emoji, true) : undefined
       if (sticker) registerCustomEmojiSticker(sticker)
@@ -1745,6 +1749,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       voiceDuration,
       voiceWaveform,
       isSticker,
+      isAnimatedEmoji,
       stickerFile,
       stickerUrl,
       stickerIsVideo,

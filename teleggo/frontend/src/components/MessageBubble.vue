@@ -202,6 +202,17 @@ const bodyHtml = computed(() =>
   resolveEmojiHtml(props.msg.html ?? escapeHtml(props.msg.text), tg.customEmojiAssets)
 )
 
+// Stickers, big animated emoji, GIFs, photos and video notes float freely:
+// no bubble background, no border, no message padding.
+const isBareVisual = computed(
+  () =>
+    !!props.msg.isSticker ||
+    !!props.msg.isAnimatedEmoji ||
+    !!props.msg.isAnimation ||
+    !!props.msg.photoUrl ||
+    !!props.msg.isVideoNote
+)
+
 // TGS animations are canvas based and can't live inside v-html, so they are
 // mounted right after each HTML patch (and again when an emoji file finishes).
 async function hydrateEmojis() {
@@ -345,9 +356,7 @@ onBeforeUnmount(() => {
     :class="[
       'msg-bubble tg-msg-in',
       props.feed ? 'feed' : '',
-      props.msg.isSticker || props.msg.isAnimation || props.msg.photoUrl || props.msg.isVideoNote
-        ? 'msg-bare'
-        : '',
+      isBareVisual ? 'msg-bare' : '',
       props.feed
         ? 'group relative w-full min-w-0 border-b border-white/[0.06] pb-3 text-[14px] leading-snug'
         : props.msg.isSticker
@@ -355,7 +364,7 @@ onBeforeUnmount(() => {
           : 'group relative w-fit min-w-0 max-w-[68%] rounded-2xl text-[14px] leading-snug',
       props.feed
         ? 'bg-transparent p-0'
-        : props.msg.isSticker || props.msg.isAnimation || props.msg.photoUrl || props.msg.isVideoNote
+        : isBareVisual
           ? 'rounded-2xl bg-transparent p-0'
           : props.msg.isOutgoing
             ? 'ml-auto rounded-br-[6px] bg-gradient-to-br from-[#2b9bff] to-[#0a6ff0] px-3.5 py-2 text-white shadow-[0_2px_14px_rgba(10,132,255,0.22)]'
@@ -813,7 +822,7 @@ onBeforeUnmount(() => {
     >
       <span class="message-text rich-text min-w-0 whitespace-pre-wrap break-words" v-html="bodyHtml" />
       <span
-        v-if="!props.feed"
+        v-if="!props.feed && !props.msg.isAnimatedEmoji && !props.msg.isSticker"
         :class="[
           'flex shrink-0 translate-y-[1px] items-center gap-1 text-[10px] leading-none',
           props.msg.isOutgoing ? 'text-white/75' : 'text-white/40',
