@@ -255,11 +255,11 @@ onBeforeUnmount(() => {
             <button
               v-if="isSpoilerHidden"
               type="button"
-              class="media-spoiler absolute inset-0 z-20 flex items-center justify-center"
+              class="media-spoiler absolute inset-0 z-20"
               title="Нажмите, чтобы показать"
               @click.stop="spoilerRevealed = true"
             >
-              <span class="media-spoiler-label">Спойлер · нажмите</span>
+              <i v-for="n in 6" :key="n" />
             </button>
           </div>
         </template>
