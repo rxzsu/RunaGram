@@ -107,8 +107,8 @@ onBeforeUnmount(() => {
     ref="triggerRef"
     type="button"
     :class="[
-      'absolute top-1.5 z-30 flex h-6 w-6 items-center justify-center rounded-full border border-white/10 bg-[#141418]/95 text-white/55 shadow-md backdrop-blur-md transition duration-150 ease-out hover:border-white/25 hover:bg-[#2b2b31] hover:text-white focus-visible:opacity-100',
-      props.outgoing ? '-left-4' : '-right-4',
+      'absolute top-1.5 z-50 flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-[#141418]/95 text-white/55 shadow-md backdrop-blur-md transition duration-150 ease-out hover:border-white/25 hover:bg-[#2b2b31] hover:text-white focus-visible:opacity-100',
+      props.outgoing ? '-left-8' : '-right-8',
       open
         ? 'pointer-events-auto scale-100 opacity-100'
         : 'pointer-events-none scale-90 opacity-0 group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100',

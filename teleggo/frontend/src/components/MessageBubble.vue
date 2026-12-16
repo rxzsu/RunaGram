@@ -354,7 +354,7 @@ onBeforeUnmount(() => {
   <div
     ref="noteRoot"
     :class="[
-      'msg-bubble tg-msg-in',
+      'msg-bubble tg-msg-in overflow-visible',
       props.feed ? 'feed' : '',
       isBareVisual ? 'msg-bare' : '',
       props.feed
