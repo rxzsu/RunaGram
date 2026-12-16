@@ -165,6 +165,7 @@ export interface MessageItem {
   photoHeight?: number
   photoFullFile?: any
   photoFullUrl?: string
+  hasSpoiler?: boolean
   isVideo?: boolean
   isAnimation?: boolean
   isVideoNote?: boolean
@@ -1429,6 +1430,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     let text = extractText(content)
     let html: string | undefined
     if (type === 'messagePhoto' || type === 'messageVideo') {
+      msg.hasSpoiler = !!content.has_spoiler
       text = content.caption?.text || ''
       html = formatTextHtml(text, content.caption?.entities)
     } else if (type === 'messageText') {
@@ -1489,6 +1491,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     let photoHeight: number | undefined
     let photoFullFile: any
     let photoFullUrl: string | undefined
+    let hasSpoiler = false
     let html: string | undefined
     let isVideo = false
     let isAnimation = false
@@ -1515,6 +1518,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     if (m.content?.['@type'] === 'messagePhoto') {
       text = m.content.caption?.text || ''
       html = formatTextHtml(text, m.content.caption?.entities)
+      hasSpoiler = !!m.content.has_spoiler
       const photo = m.content.photo
       const size = pickPhotoSizeEntry(photo, PHOTO_MAX_SIDE)
       const file = size?.photo
@@ -1530,6 +1534,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
     } else if (m.content?.['@type'] === 'messageVideo') {
       isVideo = true
+      hasSpoiler = !!m.content.has_spoiler
       text = m.content.caption?.text || ''
       html = formatTextHtml(text, m.content.caption?.entities)
       const video = m.content.video
@@ -1737,6 +1742,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       photoHeight,
       photoFullFile,
       photoFullUrl,
+      hasSpoiler,
       isVideo,
       isAnimation,
       isVideoNote,

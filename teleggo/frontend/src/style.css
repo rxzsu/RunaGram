@@ -162,6 +162,42 @@
   color: inherit;
   background: rgba(255, 255, 255, 0.12);
 }
+
+/* Media spoiler: animated shimmer over a blurred photo/video thumbnail. */
+.media-spoiler {
+  overflow: hidden;
+  border: 0;
+  cursor: pointer;
+  background: linear-gradient(110deg, #1c1c20 8%, #35353d 18%, #1c1c20 33%);
+  background-size: 300% 100%;
+  animation: media-spoiler-shift 2.4s linear infinite;
+}
+.media-spoiler::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 30% 20%, rgba(255,255,255,0.12), transparent 55%);
+  pointer-events: none;
+}
+.media-spoiler-label {
+  position: relative;
+  z-index: 1;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(6px);
+}
+@keyframes media-spoiler-shift {
+  from { background-position: 150% 0; }
+  to { background-position: -150% 0; }
+}
+.no-animations .media-spoiler {
+  animation: none;
+}
 .rich-text .katex-display {
   margin: 0.35rem 0;
   overflow-x: auto;

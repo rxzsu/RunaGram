@@ -217,6 +217,24 @@ const isBareVisual = computed(
     !!props.msg.isVideoNote
 )
 
+// Media spoilers stay covered until tapped, then reveal for this message only.
+const spoilerRevealed = ref(false)
+watch(() => props.msg.id, () => { spoilerRevealed.value = false })
+const isSpoilerHidden = computed(() => !!props.msg.hasSpoiler && !spoilerRevealed.value)
+const photoExtraClass = computed(() => {
+  const base = isBlurredPhoto.value ? 'min-h-[120px] min-w-[160px]' : ''
+  if (isSpoilerHidden.value) return `${base} blur-2xl scale-110`
+  return isBlurredPhoto.value ? `${base} blur-sm` : ''
+})
+
+function onPhotoClick() {
+  if (isSpoilerHidden.value) {
+    spoilerRevealed.value = true
+    return
+  }
+  emit('preview', props.msg.photoUrl!, props.msg)
+}
+
 // TGS animations are canvas based and can't live inside v-html, so they are
 // mounted right after each HTML patch (and again when an emoji file finishes).
 async function hydrateEmojis() {
@@ -772,12 +790,12 @@ onBeforeUnmount(() => {
         <div v-else ref="photoBoxRef" class="relative inline-block overflow-hidden rounded-2xl">
           <img
             :src="props.msg.photoUrl"
-            @click="emit('preview', props.msg.photoUrl!, props.msg)"
+            @click="onPhotoClick"
             :style="photoStyle"
             :class="[
               'block h-auto w-auto max-w-full cursor-pointer rounded-2xl object-contain transition hover:opacity-95',
               props.feed ? 'max-h-[560px] rounded-xl' : 'max-h-[460px]',
-              props.msg.photoUrl?.startsWith('data:') ? 'min-h-[120px] min-w-[160px] scale-105 blur-sm' : '',
+              photoExtraClass,
             ]"
           />
           <div v-if="props.msg.photoUrl?.startsWith('data:')" class="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -795,6 +813,15 @@ onBeforeUnmount(() => {
               </svg>
             </div>
           </div>
+          <button
+            v-if="isSpoilerHidden"
+            type="button"
+            class="media-spoiler absolute inset-0 z-20 flex items-center justify-center"
+            title="Нажмите, чтобы показать"
+            @click.stop="spoilerRevealed = true"
+          >
+            <span class="media-spoiler-label">Спойлер · нажмите</span>
+          </button>
         </div>
         <span
           v-if="!props.msg.text"

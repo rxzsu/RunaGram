@@ -13,6 +13,22 @@ const props = defineProps<{
 }>()
 
 const noteExpanded = ref(false)
+const spoilerRevealed = ref(false)
+watch(() => props.msg.id, () => { spoilerRevealed.value = false })
+const isSpoilerHidden = computed(() => !!props.msg.hasSpoiler && !spoilerRevealed.value)
+const photoExtraClass = computed(() => {
+  const blurred = !!props.msg.photoUrl?.startsWith('data:')
+  const base = blurred ? 'min-h-[120px] min-w-[160px]' : ''
+  if (isSpoilerHidden.value) return `${base} blur-2xl scale-110`
+  return blurred ? `${base} blur-sm` : ''
+})
+function onPhotoClick() {
+  if (isSpoilerHidden.value) {
+    spoilerRevealed.value = true
+    return
+  }
+  emit('preview', props.msg.photoUrl!, props.msg)
+}
 
 watch(() => tg.activeVideoNote, (v) => {
   if (!v || v.msgId !== props.msg.id) {
@@ -214,11 +230,11 @@ onBeforeUnmount(() => {
           <div ref="photoBoxRef" class="relative inline-block overflow-hidden rounded-xl">
             <img
               :src="props.msg.photoUrl"
-              @click="emit('preview', props.msg.photoUrl!, props.msg)"
+              @click="onPhotoClick"
               :style="photoStyle"
               :class="[
                 'block h-auto max-h-[520px] w-auto max-w-full cursor-pointer rounded-xl object-contain transition hover:opacity-95',
-                props.msg.photoUrl?.startsWith('data:') ? 'min-h-[120px] min-w-[160px] scale-105 blur-sm' : '',
+                photoExtraClass,
               ]"
             />
             <div v-if="props.msg.photoUrl?.startsWith('data:')" class="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -236,6 +252,15 @@ onBeforeUnmount(() => {
                 </svg>
               </div>
             </div>
+            <button
+              v-if="isSpoilerHidden"
+              type="button"
+              class="media-spoiler absolute inset-0 z-20 flex items-center justify-center"
+              title="Нажмите, чтобы показать"
+              @click.stop="spoilerRevealed = true"
+            >
+              <span class="media-spoiler-label">Спойлер · нажмите</span>
+            </button>
           </div>
         </template>
       </div>

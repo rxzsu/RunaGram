@@ -684,6 +684,7 @@ describe('photo preview', () => {
             sender_id: { '@type': 'messageSenderUser', user_id: 1 },
             content: {
               '@type': 'messagePhoto',
+              has_spoiler: true,
               photo: {
                 sizes: [
                   { width: 640, height: 480, photo: { '@type': 'file', id: 601 } },
@@ -702,6 +703,7 @@ describe('photo preview', () => {
     expect(msg.photoWidth).toBe(640)
     expect(msg.photoHeight).toBe(480)
     expect(msg.photoFullFile?.id).toBe(602)
+    expect(msg.hasSpoiler).toBe(true)
 
     tg.openPhotoPreview(msg)
     await wait(30)
