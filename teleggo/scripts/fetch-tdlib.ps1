@@ -74,8 +74,32 @@ try {
         Write-Host ""
         Get-Content $info
     }
+
+    # wails3 dev compiles embed_dlls_windows.go, which expects all four DLLs
+    # next to the Go sources. Mirror them from the fetched bundle so a fresh
+    # clone works without copying binaries by hand.
+    $EmbedDir = $Root
+    $EmbedNames = @(
+        "libtdjson.dll",
+        "libstdc++-6.dll",
+        "libgcc_s_seh-1.dll",
+        "libwinpthread-1.dll"
+    )
+    foreach ($name in $EmbedNames) {
+        $src = Join-Path $Current "bin\$name"
+        if (-not (Test-Path $src)) {
+            $src = Join-Path $Current "lib\$name"
+        }
+        if (Test-Path $src) {
+            Copy-Item -LiteralPath $src -Destination (Join-Path $EmbedDir $name) -Force
+            Write-Host "Embedded $name -> $EmbedDir"
+        } else {
+            Write-Warning "Embedded DLL not found in bundle: $name"
+        }
+    }
+
     Write-Host ""
-    Write-Host "Done. Build with: go build ."
+    Write-Host "Done. Build with: go build . or wails3 dev"
 }
 finally {
     Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
