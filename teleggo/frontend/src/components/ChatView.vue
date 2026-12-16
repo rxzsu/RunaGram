@@ -455,7 +455,7 @@ const activeStatusText = computed(() => {
   >
     <div
       v-if="tg.authError"
-      class="absolute left-1/2 top-20 z-30 -translate-x-1/2 rounded-full border border-rose-500/30 bg-rose-500/20 px-4 py-1.5 text-xs text-rose-200 backdrop-blur-md"
+      class="absolute left-1/2 top-20 z-30 -translate-x-1/2 rounded-full border border-rose-500/30 bg-rose-500/25 px-4 py-1.5 text-xs text-rose-200"
     >
       {{ tg.authError }}
     </div>
@@ -473,7 +473,7 @@ const activeStatusText = computed(() => {
       <div class="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-center px-4 pt-3">
         <div
           :class="[
-            'pointer-events-auto inline-flex items-center gap-2.5 rounded-full border border-white/12 bg-[#141418]/75 py-1.5 pl-2 pr-4 shadow-xl backdrop-blur-xl',
+            'pointer-events-auto inline-flex items-center gap-2.5 rounded-full border border-white/12 bg-[#141418]/95 py-1.5 pl-2 pr-4 shadow-xl',
             tg.activeChat?.isPrivate ? 'cursor-pointer transition hover:border-white/25 hover:bg-[#1c1c22]/85' : '',
           ]"
           :title="tg.activeChat?.isPrivate ? 'Открыть профиль' : undefined"
@@ -516,7 +516,7 @@ const activeStatusText = computed(() => {
 
         <div
           v-if="tg.activeChatId && tg.pinnedMessages[tg.activeChatId]"
-          class="pointer-events-auto absolute right-3 top-3 flex min-w-0 max-w-[210px] items-center gap-2 rounded-full border border-white/12 bg-[#141418]/75 py-1.5 pl-2.5 pr-2 shadow-xl backdrop-blur-xl"
+          class="pointer-events-auto absolute right-3 top-3 flex min-w-0 max-w-[210px] items-center gap-2 rounded-full border border-white/12 bg-[#141418]/95 py-1.5 pl-2.5 pr-2 shadow-xl"
         >
           <img
             v-if="tg.pinnedMessages[tg.activeChatId]?.photoUrl"
@@ -543,7 +543,7 @@ const activeStatusText = computed(() => {
       <!-- Active video note bar (only rendered when playing with sound) -->
       <div
         v-if="tg.activeVideoNote"
-        class="pointer-events-auto absolute inset-x-3 top-[66px] z-10 overflow-hidden rounded-2xl border border-white/10 bg-[#141418]/80 shadow-xl backdrop-blur-xl"
+        class="pointer-events-auto absolute inset-x-3 top-[66px] z-10 overflow-hidden rounded-2xl border border-white/10 bg-[#141418]/95 shadow-xl"
       >
         <div class="flex items-center justify-between px-3.5 py-2 text-xs">
           <div class="flex items-center gap-2">
@@ -634,7 +634,7 @@ const activeStatusText = computed(() => {
       <button
         v-if="showScrollDown"
         @click="scrollToBottom(true)"
-        class="absolute bottom-20 right-5 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-[#1c1c20]/70 text-sm text-white/85 shadow-xl backdrop-blur-md transition hover:bg-[#1c1c20]"
+        class="absolute bottom-20 right-5 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-[#1c1c20]/95 text-sm text-white/85 shadow-xl transition hover:bg-[#1c1c20]"
         title="Вниз"
       >
         ↓
@@ -646,7 +646,7 @@ const activeStatusText = computed(() => {
       >
         <button
           @click="tg.toggleMute(tg.activeChat.id)"
-          class="pointer-events-auto rounded-full border border-white/15 bg-[#1c1c20]/45 px-6 py-2.5 text-[13px] font-medium text-white/90 shadow-xl backdrop-blur-md transition hover:bg-[#1c1c20]/65 active:scale-95"
+          class="pointer-events-auto rounded-full border border-white/15 bg-[#1c1c20]/90 px-6 py-2.5 text-[13px] font-medium text-white/90 shadow-xl transition hover:bg-[#1c1c20] active:scale-95"
         >
           {{ tg.activeChat.isMuted ? 'Включить звук' : 'Выключить звук' }}
         </button>
@@ -655,14 +655,14 @@ const activeStatusText = computed(() => {
       <form v-else @submit.prevent="handleSend" class="pointer-events-none absolute bottom-0 left-0 right-0 z-10 px-4 pb-3.5 pt-2">
         <div
           v-if="editingMessage"
-          class="pointer-events-auto mb-2 flex items-center justify-between rounded-2xl border-l-2 border-[#30d158] bg-[#1c1c20]/45 px-3.5 py-2 text-xs backdrop-blur-md"
+          class="pointer-events-auto mb-2 flex items-center justify-between rounded-2xl border-l-2 border-[#30d158] bg-[#1c1c20]/90 px-3.5 py-2 text-xs"
         >
           <span class="font-medium text-[#30d158]">Редактирование сообщения</span>
           <button type="button" @click="cancelEdit" class="text-white/50 hover:text-white">✕</button>
         </div>
         <div
           v-if="tg.replyingTo"
-          class="pointer-events-auto mb-2 flex items-center justify-between rounded-2xl border-l-2 border-[#0a84ff] bg-[#1c1c20]/45 px-3.5 py-2 text-xs backdrop-blur-md"
+          class="pointer-events-auto mb-2 flex items-center justify-between rounded-2xl border-l-2 border-[#0a84ff] bg-[#1c1c20]/90 px-3.5 py-2 text-xs"
         >
           <div class="min-w-0">
             <div class="font-medium text-[#0a84ff]">Ответ на {{ tg.replyingTo.senderName || 'сообщение' }}</div>
@@ -675,7 +675,7 @@ const activeStatusText = computed(() => {
           <template v-for="attachment in pendingAttachments" :key="attachment.id">
             <div
               v-if="attachment.previewUrl"
-              class="group relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-[#1c1c20]/75 shadow-lg backdrop-blur-md"
+              class="group relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-[#1c1c20]/95 shadow-lg"
             >
               <img
                 :src="attachment.previewUrl"
@@ -686,7 +686,7 @@ const activeStatusText = computed(() => {
               <button
                 type="button"
                 @click.stop="removeAttachment(attachment.id)"
-                class="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/65 text-[10px] text-white/85 backdrop-blur-sm transition hover:bg-black/85 hover:text-white"
+                class="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/80 text-[10px] text-white/85 transition hover:bg-black"
                 title="Убрать из черновика"
               >
                 ✕
@@ -694,7 +694,7 @@ const activeStatusText = computed(() => {
             </div>
             <div
               v-else
-              class="flex items-center gap-2 rounded-xl border border-white/15 bg-[#1c1c20]/75 py-1.5 pl-1.5 pr-2 shadow-lg backdrop-blur-md"
+              class="flex items-center gap-2 rounded-xl border border-white/15 bg-[#1c1c20]/95 py-1.5 pl-1.5 pr-2 shadow-lg"
             >
               <div
                 class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 text-[9px] uppercase text-white/60"
@@ -714,7 +714,7 @@ const activeStatusText = computed(() => {
           </template>
         </div>
 
-        <div class="pointer-events-auto flex items-end gap-2 rounded-3xl border border-white/15 bg-[#1c1c20]/35 px-3 py-1.5 shadow-xl backdrop-blur-sm focus-within:border-[#0a84ff]/60">
+        <div class="pointer-events-auto flex items-end gap-2 rounded-3xl border border-white/15 bg-[#1c1c20]/90 px-3 py-1.5 shadow-xl focus-within:border-[#0a84ff]/60">
           <input ref="fileInputRef" type="file" multiple class="hidden" @change="handleFileSelect" />
           <button
             type="button"
@@ -797,7 +797,7 @@ const activeStatusText = computed(() => {
 
     <div
       v-if="isDragging"
-      class="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-3xl border-2 border-dashed border-[#0a84ff]/70 bg-[#0a84ff]/10 text-sm font-medium text-white backdrop-blur-sm"
+      class="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-3xl border-2 border-dashed border-[#0a84ff]/70 bg-[#0a84ff]/15 text-sm font-medium text-white"
     >
       Отпусти файлы — добавлю в черновик
     </div>

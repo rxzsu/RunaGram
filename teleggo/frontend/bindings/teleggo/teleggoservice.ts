@@ -32,6 +32,15 @@ export function CloseWindow(): $CancellablePromise<void> {
 }
 
 /**
+ * DownloadFiles queues downloads for a batch of files in one IPC round-trip.
+ * TDLib still receives one downloadFile request per file, but the webview no
+ * longer pays a separate Wails call for every photo in a freshly opened chat.
+ */
+export function DownloadFiles(fileIDs: number[] | null, priority: number): $CancellablePromise<void> {
+    return $Call.ByID(3490316913, fileIDs, priority);
+}
+
+/**
  * HasCredentials checks if tdlib.config.json has a valid api_id and api_hash.
  */
 export function HasCredentials(): $CancellablePromise<boolean> {

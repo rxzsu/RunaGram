@@ -21,6 +21,11 @@ mock.module('../../bindings/teleggo', () => ({
     SendRaw: async (raw: string) => {
       sentRequests.push(JSON.parse(raw))
     },
+    DownloadFiles: async (ids: number[] | null, priority: number) => {
+      for (const id of ids ?? []) {
+        sentRequests.push({ '@type': 'downloadFile', file_id: id, priority, offset: 0, limit: 0, synchronous: false })
+      }
+    },
     ReadLocalFileDataURL: async () => '',
   },
 }))
@@ -397,6 +402,7 @@ describe('media urls and video notes', () => {
     expect(msg?.videoUrl).toBeUndefined()
 
     tg.openVideoNote(msg!)
+    await wait(20)
     expect(
       sentRequests.some((r) => r['@type'] === 'downloadFile' && r.file_id === 880 && r.priority === 32)
     ).toBe(true)
@@ -615,5 +621,198 @@ describe('photo preview', () => {
     ])
     await wait(50)
     expect(msg.photoFullUrl).toContain('/tdmedia/?path=')
+  })
+})
+
+describe('lazy media loading', () => {
+  test('history photos are not downloaded until they become visible', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(41, 'Photos') },
+      { '@type': 'updateChatAddedToList', chat_id: 41, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await wait(40)
+    await tg.selectChat(41)
+
+    flushBatch([
+      {
+        '@type': 'messages',
+        total_count: 1,
+        messages: [
+          {
+            '@type': 'message',
+            id: 7,
+            chat_id: 41,
+            date: 1700000000,
+            is_outgoing: false,
+            sender_id: { '@type': 'messageSenderUser', user_id: 1 },
+            content: {
+              '@type': 'messagePhoto',
+              photo: {
+                sizes: [{ width: 640, height: 480, photo: { '@type': 'file', id: 701 } }],
+                minithumbnail: { data: 'AAA=' },
+              },
+            },
+          },
+        ],
+      },
+    ])
+    await wait(60)
+    const msg = tg.activeMessages.find((m) => m.id === 7)!
+    expect(msg.photoFileId).toBe(701)
+    expect(sentRequests.some((r) => r['@type'] === 'downloadFile' && r.file_id === 701)).toBe(false)
+
+    tg.loadMessagePhoto(msg)
+    await wait(20)
+    expect(
+      sentRequests.some((r) => r['@type'] === 'downloadFile' && r.file_id === 701 && r.priority === 32)
+    ).toBe(true)
+  })
+
+  test('video thumbnails and GIFs wait for visibility instead of downloading eagerly', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(42, 'Videos') },
+      { '@type': 'updateChatAddedToList', chat_id: 42, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await wait(40)
+    await tg.selectChat(42)
+
+    flushBatch([
+      {
+        '@type': 'messages',
+        total_count: 2,
+        messages: [
+          {
+            '@type': 'message',
+            id: 8,
+            chat_id: 42,
+            date: 1700000000,
+            is_outgoing: false,
+            sender_id: { '@type': 'messageSenderUser', user_id: 1 },
+            content: {
+              '@type': 'messageVideo',
+              video: {
+                width: 640,
+                height: 360,
+                thumbnail: { file: { '@type': 'file', id: 801, local: { is_downloading_completed: false } } },
+                video: { '@type': 'file', id: 802, local: { is_downloading_completed: false } },
+              },
+            },
+          },
+          {
+            '@type': 'message',
+            id: 9,
+            chat_id: 42,
+            date: 1700000001,
+            is_outgoing: false,
+            sender_id: { '@type': 'messageSenderUser', user_id: 1 },
+            content: {
+              '@type': 'messageAnimation',
+              animation: {
+                minithumbnail: { data: 'AAA=' },
+                animation: { '@type': 'file', id: 803, local: { is_downloading_completed: false } },
+              },
+            },
+          },
+        ],
+      },
+    ])
+    await wait(80)
+
+    const video = tg.activeMessages.find((m) => m.id === 8)!
+    const gif = tg.activeMessages.find((m) => m.id === 9)!
+    expect(video.photoFileId).toBe(801)
+    expect(sentRequests.some((r) => r['@type'] === 'downloadFile' && r.file_id === 801)).toBe(false)
+    expect(sentRequests.some((r) => r['@type'] === 'downloadFile' && r.file_id === 803)).toBe(false)
+
+    tg.loadMessagePhoto(video)
+    tg.loadMessageAnimation(gif)
+    await wait(20)
+    expect(
+      sentRequests.some((r) => r['@type'] === 'downloadFile' && r.file_id === 801 && r.priority === 32)
+    ).toBe(true)
+    expect(
+      sentRequests.some((r) => r['@type'] === 'downloadFile' && r.file_id === 803 && r.priority === 32)
+    ).toBe(true)
+  })
+
+  test('video progress updates are throttled to avoid re-rendering on every chunk', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(43, 'Notes') },
+      { '@type': 'updateChatAddedToList', chat_id: 43, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await wait(40)
+    await tg.selectChat(43)
+
+    flushBatch([
+      {
+        '@type': 'messages',
+        total_count: 1,
+        messages: [
+          {
+            '@type': 'message',
+            id: 10,
+            chat_id: 43,
+            date: 1700000000,
+            is_outgoing: false,
+            sender_id: { '@type': 'messageSenderUser', user_id: 1 },
+            content: {
+              '@type': 'messageVideoNote',
+              video_note: {
+                duration: 5,
+                length: 240,
+                video: { '@type': 'file', id: 880, local: { is_downloading_completed: false } },
+              },
+            },
+          },
+        ],
+      },
+    ])
+    await wait(60)
+    const msg = tg.activeMessages.find((m) => m.id === 10)!
+    tg.openVideoNote(msg)
+    await wait(20)
+
+    const progress = (size: number, done: number) =>
+      flushBatch([
+        { '@type': 'updateFile', file: { '@type': 'file', id: 880, size, local: { is_downloading_completed: false, downloaded_size: done } } },
+      ])
+
+    progress(100, 10)
+    await wait(20)
+    expect(msg.videoProgress).toBe(10)
+
+    progress(100, 20)
+    await wait(20)
+    expect(msg.videoProgress).toBe(10)
+
+    flushBatch([
+      {
+        '@type': 'updateFile',
+        file: {
+          '@type': 'file',
+          id: 880,
+          size: 100,
+          local: { is_downloading_completed: true, path: 'C://td//videos//880.mp4', downloaded_size: 100 },
+        },
+      },
+    ])
+    await wait(20)
+    expect(msg.videoProgress).toBe(100)
+    expect(msg.videoUrl).toContain('/tdmedia/?path=')
   })
 })

@@ -199,6 +199,14 @@
   contain-intrinsic-size: auto 60px;
 }
 
+/* Off-screen messages skip layout/paint too: long chats with photos, KaTeX
+   and reactions stop costing frames while the user scrolls the visible part.
+   `auto` makes Chromium remember the real size after the first render. */
+.message-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+
 /* Subtle Apple-like scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

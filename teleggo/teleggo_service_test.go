@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -218,5 +220,49 @@ func TestServeLocalMedia(t *testing.T) {
 				t.Fatalf("body = %q, want %q", rr.Body.String(), tc.body)
 			}
 		})
+	}
+}
+
+func TestSplitUpdateBatches(t *testing.T) {
+	if got := splitUpdateBatches(nil); len(got) != 0 {
+		t.Fatalf("empty input produced %d batches", len(got))
+	}
+
+	// Small buffer stays in one valid JSON array.
+	small := []string{`{"a":1}`, `{"b":2}`}
+	got := splitUpdateBatches(small)
+	if len(got) != 1 || got[0] != `[{"a":1},{"b":2}]` {
+		t.Fatalf("small batches = %v", got)
+	}
+
+	// Item-count cap splits into chunks of at most updateBatchMaxItems.
+	many := make([]string, updateBatchMaxItems*2+5)
+	for i := range many {
+		many[i] = `{"n":1}`
+	}
+	got = splitUpdateBatches(many)
+	if len(got) != 3 {
+		t.Fatalf("got %d batches, want 3", len(got))
+	}
+	total := 0
+	for _, batch := range got {
+		var parsed []map[string]any
+		if err := json.Unmarshal([]byte(batch), &parsed); err != nil {
+			t.Fatalf("batch is not valid JSON: %v", err)
+		}
+		total += len(parsed)
+	}
+	if total != len(many) {
+		t.Fatalf("total items = %d, want %d", total, len(many))
+	}
+
+	// Byte-size cap splits before the limit is exceeded.
+	big := []string{
+		`{"pad":"` + strings.Repeat("x", updateBatchMaxBytes/2) + `"}`,
+		`{"pad":"` + strings.Repeat("y", updateBatchMaxBytes/2) + `"}`,
+	}
+	got = splitUpdateBatches(big)
+	if len(got) != 2 {
+		t.Fatalf("byte cap produced %d batches, want 2", len(got))
 	}
 }

@@ -25,20 +25,40 @@ watch(() => tg.activeVideoNote, (v) => {
 const photoBoxRef = ref<HTMLElement | null>(null)
 let photoObserver: IntersectionObserver | null = null
 
+function hasPendingMedia(): boolean {
+  const msg = props.msg
+  if (msg.photoFile?.id && (!msg.photoUrl || msg.photoUrl.startsWith('data:'))) return true
+  if (msg.isAnimation && msg.videoFile?.id && !msg.videoUrl) return true
+  if (msg.isSticker && msg.stickerFile?.id && !msg.stickerUrl) return true
+  if (msg.isVoiceNote && msg.voiceFile?.id && !msg.voiceUrl) return true
+  return false
+}
+
+// Photos, GIFs, stickers and voice notes start downloading only when the post
+// scrolls into view; everything else in the history stays untouched.
+function requestVisibleMedia() {
+  const msg = props.msg
+  if (msg.photoFile?.id) tg.loadMessagePhoto(msg)
+  if (msg.isAnimation && msg.videoFile?.id && !msg.videoUrl) tg.loadMessageAnimation(msg)
+  if (msg.isSticker || msg.isVoiceNote) tg.loadMessageAttachment(msg)
+}
+
 onMounted(() => {
-  if (!photoBoxRef.value || !props.msg.photoFile?.id) return
-  if (props.msg.photoUrl && !props.msg.photoUrl.startsWith('data:')) return
+  if (!hasPendingMedia()) return
+  if (typeof IntersectionObserver === 'undefined') {
+    requestVisibleMedia()
+    return
+  }
   photoObserver = new IntersectionObserver(
     (entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        tg.loadMessagePhoto(props.msg)
-        photoObserver?.disconnect()
-        photoObserver = null
-      }
+      if (!entries.some((e) => e.isIntersecting)) return
+      requestVisibleMedia()
+      photoObserver?.disconnect()
+      photoObserver = null
     },
     { rootMargin: '200px' }
   )
-  photoObserver.observe(photoBoxRef.value)
+  if (noteRoot.value) photoObserver.observe(noteRoot.value)
 })
 
 onBeforeUnmount(() => {
@@ -169,7 +189,7 @@ onBeforeUnmount(() => {
                 />
                 <span
                   v-else-if="!props.msg.videoUrl"
-                  class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 backdrop-blur-md"
+                  class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55"
                 >
                   <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M8 5l11 7-11 7z" />
@@ -191,7 +211,7 @@ onBeforeUnmount(() => {
               ]"
             />
             <div v-if="props.msg.photoUrl?.startsWith('data:')" class="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div class="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
+              <div class="flex h-8 w-8 items-center justify-center rounded-full bg-black/55">
                 <svg class="h-4 w-4 animate-spin text-white/90" viewBox="0 0 24 24" fill="none">
                   <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" stroke-opacity="0.25" />
                   <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />

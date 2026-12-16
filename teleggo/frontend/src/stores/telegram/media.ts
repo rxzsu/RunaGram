@@ -8,6 +8,15 @@ import { TeleggoService } from '../../../bindings/teleggo'
 // a full image decode + encode in Go for every single avatar.
 const MEDIA_CACHE_LIMIT = 600
 
+// TDLib download priorities (1..32, higher = sooner). Media the user is looking
+// at asks for the top band; background files (avatars, gifts) stay low so they
+// never delay a photo that is currently on screen.
+const PRIORITY_VISIBLE = 32
+const PRIORITY_FULL_PHOTO = 24
+const PRIORITY_ATTACHMENT = 24
+const PRIORITY_AVATAR = 8
+const PRIORITY_GIFT = 4
+
 // Owns the LRU cache of media URLs and the file -> message/chat refs.
 // Keeping it out of the main store cuts down the update-handler noise.
 export function createMediaController(
@@ -27,6 +36,33 @@ export function createMediaController(
   const pendingGiftFiles = new Set<number>()
   const pendingFullPhotos = new Set<number>()
   const mediaCache = new Map<number, string>()
+
+  // Highest priority already sent to TDLib per file. A file is only re-requested
+  // when it needs to move up, so scrolling never floods TDLib with duplicates.
+  const requestedPriority = new Map<number, number>()
+  const downloadQueue = new Map<number, Set<number>>()
+  let downloadFlushTimer: ReturnType<typeof setTimeout> | undefined
+
+  // Progress updates for videos arrive far faster than the UI needs them.
+  const progressState = new Map<string, { at: number; percent: number }>()
+
+  // O(1) message lookup. The index is rebuilt only when the list reference or
+  // its length changes, which is rare compared to file progress updates.
+  const messageLookup = new Map<number, { list: any[]; length: number; index: Map<number, number> }>()
+
+  function findMessage(chatId: number, msgId: number): any | undefined {
+    const list = messages.value[chatId]
+    if (!list) return undefined
+    let entry = messageLookup.get(chatId)
+    if (!entry || entry.list !== list || entry.length !== list.length) {
+      const index = new Map<number, number>()
+      for (let i = 0; i < list.length; i++) index.set(list[i].id, i)
+      entry = { list, length: list.length, index }
+      messageLookup.set(chatId, entry)
+    }
+    const idx = entry.index.get(msgId)
+    return idx === undefined ? undefined : list[idx]
+  }
 
   function cacheMedia(fileId: number, url: string) {
     if (mediaCache.has(fileId)) mediaCache.delete(fileId)
@@ -65,6 +101,45 @@ export function createMediaController(
     return !!file?.local?.is_downloading_completed && !!file.local.path
   }
 
+  function flushDownloads() {
+    downloadFlushTimer = undefined
+    if (downloadQueue.size === 0) return
+    const batches = [...downloadQueue.entries()]
+    downloadQueue.clear()
+    for (const [priority, ids] of batches) {
+      const list = [...ids]
+      if (list.length === 0) continue
+      const service = TeleggoService as any
+      if (typeof service?.DownloadFiles === 'function') {
+        void service.DownloadFiles(list, priority).catch(() => {})
+      } else {
+        for (const fileId of list) {
+          tdlib.downloadFile({ file_id: fileId, priority, offset: 0, limit: 0, synchronous: false })
+        }
+      }
+    }
+  }
+
+  // Requests are queued and flushed once per tick in a single Go call, so a
+  // freshly opened chat sends one IPC message instead of one per photo.
+  function requestDownload(fileId: number, priority: number) {
+    const previous = requestedPriority.get(fileId) ?? 0
+    if (previous >= priority) return
+    requestedPriority.set(fileId, priority)
+    for (const [queuedPriority, set] of downloadQueue) {
+      if (queuedPriority !== priority) set.delete(fileId)
+    }
+    let ids = downloadQueue.get(priority)
+    if (!ids) {
+      ids = new Set()
+      downloadQueue.set(priority, ids)
+    }
+    ids.add(fileId)
+    if (downloadFlushTimer === undefined) {
+      downloadFlushTimer = setTimeout(flushDownloads, 0)
+    }
+  }
+
   function setUserAvatar(userId: number, url: string) {
     if (userAvatars.value[userId] !== url) userAvatars.value[userId] = url
     const profile = profiles.value[userId]
@@ -83,30 +158,37 @@ export function createMediaController(
     }
   }
 
-  function ensureMessagePhoto(chatId: number, msgId: number, file: any) {
-    if (!file?.id) return
+  // Registers a message as a consumer of the photo file so completion updates
+  // reach it. Returns true when the file still has to be downloaded.
+  function trackMessagePhoto(chatId: number, msgId: number, file: any): boolean {
+    if (!file?.id) return false
     const cached = getCachedMedia(file.id)
     if (cached) {
-      const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+      const msg = findMessage(chatId, msgId)
       if (msg) msg.photoUrl = cached
-      return
+      return false
     }
     let refs = fileToMessages.get(file.id)
     if (!refs) {
       refs = new Map()
       fileToMessages.set(file.id, refs)
     }
-    const refKey = `${chatId}:${msgId}`
-    const alreadyTracked = refs.has(refKey)
-    refs.set(refKey, { chatId, msgId })
+    refs.set(`${chatId}:${msgId}`, { chatId, msgId })
     if (isCompleted(file)) {
       const url = localMediaUrl(file.local.path)
       cacheMedia(file.id, url)
-      const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+      const msg = findMessage(chatId, msgId)
       if (msg) msg.photoUrl = url
-    } else if (!alreadyTracked) {
-      tdlib.downloadFile({ file_id: file.id, priority: 32, offset: 0, limit: 0, synchronous: false })
+      return false
     }
+    return true
+  }
+
+  // Called when a message with a photo (or a video/video-note thumbnail)
+  // scrolls into view. Off-screen messages never reach this path.
+  function ensureMessagePhoto(chatId: number, msgId: number, file: any) {
+    if (!file?.id) return
+    if (trackMessagePhoto(chatId, msgId, file)) requestDownload(file.id, PRIORITY_VISIBLE)
   }
 
   // The full-size file is only requested when the user opens the preview.
@@ -114,7 +196,7 @@ export function createMediaController(
   function ensureFullPhoto(chatId: number, msgId: number, file: any) {
     if (!file?.id) return
     const setUrl = (url: string) => {
-      const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+      const msg = findMessage(chatId, msgId)
       if (msg) msg.photoFullUrl = url
     }
     const cached = getCachedMedia(file.id)
@@ -141,7 +223,7 @@ export function createMediaController(
     const refs = new Map<string, { chatId: number; msgId: number }>()
     refs.set(`${chatId}:${msgId}`, { chatId, msgId })
     fileToFullPhotos.set(file.id, refs)
-    tdlib.downloadFile({ file_id: file.id, priority: 24, offset: 0, limit: 0, synchronous: false })
+    requestDownload(file.id, PRIORITY_FULL_PHOTO)
   }
 
   function ensureAvatar(chatId: number, file: any) {
@@ -156,25 +238,24 @@ export function createMediaController(
       ids = new Set()
       fileToChatIds.set(file.id, ids)
     }
-    const alreadyTracked = ids.size > 0
     ids.add(chatId)
     if (isCompleted(file)) {
       const url = localMediaUrl(file.local.path)
       cacheMedia(file.id, url)
       setChatAvatar(chatId, url)
-    } else if (!alreadyTracked) {
-      tdlib.downloadFile({ file_id: file.id, priority: 32, offset: 0, limit: 0, synchronous: false })
+    } else {
+      requestDownload(file.id, PRIORITY_AVATAR)
     }
   }
 
   function loadVideoNote(chatId: number, msgId: number, file: any) {
     if (!file?.id) return
     const key = `${chatId}:${msgId}`
-    const current = messages.value[chatId]?.find((m) => m.id === msgId)
+    const current = findMessage(chatId, msgId)
     if (current?.videoUrl) return
 
     const setState = (patch: Record<string, any>) => {
-      const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+      const msg = findMessage(chatId, msgId)
       if (msg) Object.assign(msg, patch)
     }
 
@@ -213,9 +294,10 @@ export function createMediaController(
     }
 
     setState({ videoLoading: true, videoError: false, videoProgress: 0 })
-    // Round videos are what the user is actively waiting for, so download
-    // them with the highest priority instead of queueing behind thumbnails.
-    tdlib.downloadFile({ file_id: file.id, priority: 32, offset: 0, limit: 0, synchronous: false })
+    // Round videos and GIFs are what the user is actively waiting for, so
+    // download them with the highest priority instead of queueing behind
+    // avatars and other background files.
+    requestDownload(file.id, PRIORITY_VISIBLE)
 
     // updateFile events are the primary path, but a file that was already
     // downloaded before this message was mapped may not produce one. Poll the
@@ -223,7 +305,7 @@ export function createMediaController(
     let attempts = 0
     const poll = () => {
       videoPollTimers.delete(key)
-      const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+      const msg = findMessage(chatId, msgId)
       if (!msg || msg.videoUrl) return
       attempts += 1
       if (attempts > 100) {
@@ -250,14 +332,13 @@ export function createMediaController(
       ids = new Set()
       fileToUserIds.set(file.id, ids)
     }
-    const alreadyTracked = ids.size > 0
     ids.add(userId)
     if (isCompleted(file)) {
       const url = localMediaUrl(file.local.path)
       cacheMedia(file.id, url)
       setUserAvatar(userId, url)
-    } else if (!alreadyTracked) {
-      tdlib.downloadFile({ file_id: file.id, priority: 32, offset: 0, limit: 0, synchronous: false })
+    } else {
+      requestDownload(file.id, PRIORITY_AVATAR)
     }
   }
 
@@ -276,7 +357,7 @@ export function createMediaController(
       return
     }
     pendingGiftFiles.add(file.id)
-    tdlib.downloadFile({ file_id: file.id, priority: 8, offset: 0, limit: 0, synchronous: false })
+    requestDownload(file.id, PRIORITY_GIFT)
   }
 
   function handleFileUpdate(file: any) {
@@ -288,24 +369,30 @@ export function createMediaController(
       const done = file.local?.downloaded_size || 0
       const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
       if (!completed) {
+        const now = performance.now()
         videoRefs.forEach(({ chatId, msgId }) => {
-          const msg = messages.value[chatId]?.find((m) => m.id === msgId)
-          if (msg && !msg.videoUrl) {
-            msg.videoLoading = true
-            msg.videoProgress = percent
-          }
+          const key = `${chatId}:${msgId}`
+          const msg = findMessage(chatId, msgId)
+          if (!msg || msg.videoUrl) return
+          const prev = progressState.get(key)
+          if (prev && prev.percent === percent) return
+          if (prev && now - prev.at < 100) return
+          progressState.set(key, { at: now, percent })
+          if (msg.videoLoading !== true) msg.videoLoading = true
+          if (msg.videoProgress !== percent) msg.videoProgress = percent
         })
       } else {
         const videoUrl = localMediaUrl(file.local.path)
         cacheMedia(file.id, videoUrl)
         videoRefs.forEach(({ chatId, msgId }) => {
-          const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+          const msg = findMessage(chatId, msgId)
           if (msg) {
             msg.videoUrl = videoUrl
             msg.videoLoading = false
             msg.videoError = false
             msg.videoProgress = 100
           }
+          progressState.delete(`${chatId}:${msgId}`)
         })
       }
     }
@@ -314,7 +401,7 @@ export function createMediaController(
       const url = localMediaUrl(file.local.path)
       cacheMedia(file.id, url)
       fullPhotoRefs.forEach(({ chatId, msgId }) => {
-        const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+        const msg = findMessage(chatId, msgId)
         if (msg) msg.photoFullUrl = url
       })
       fullPhotoRefs.clear()
@@ -334,8 +421,8 @@ export function createMediaController(
     if (msgRefs && msgRefs.size > 0) {
       cacheMedia(file.id, url)
       msgRefs.forEach(({ chatId, msgId }) => {
-        const msg = messages.value[chatId]?.find((m) => m.id === msgId)
-        if (msg) msg.photoUrl = url
+        const msg = findMessage(chatId, msgId)
+        if (msg && msg.photoUrl !== url) msg.photoUrl = url
       })
     }
     if (ids && ids.size > 0) {
@@ -350,36 +437,44 @@ export function createMediaController(
     if (fieldRefs && fieldRefs.size > 0) {
       cacheMedia(file.id, url)
       fieldRefs.forEach(({ chatId, msgId, field }) => {
-        const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+        const msg = findMessage(chatId, msgId)
         if (msg) msg[field] = url
       })
     }
   }
 
-  function ensureFileField(chatId: number, msgId: number, file: any, field: 'voiceUrl' | 'stickerUrl' | 'documentUrl') {
-    if (!file?.id) return
+  // Registers a message as a consumer of an attachment file (voice, sticker,
+  // document) without starting the download. Returns true when the file still
+  // has to be downloaded.
+  function trackFileField(chatId: number, msgId: number, file: any, field: 'voiceUrl' | 'stickerUrl' | 'documentUrl'): boolean {
+    if (!file?.id) return false
     const cached = getCachedMedia(file.id)
     if (cached) {
-      const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+      const msg = findMessage(chatId, msgId)
       if (msg) msg[field] = cached
-      return
+      return false
     }
     let refs = fileToField.get(file.id)
     if (!refs) {
       refs = new Map()
       fileToField.set(file.id, refs)
     }
-    const refKey = `${chatId}:${msgId}`
-    const alreadyTracked = refs.has(refKey)
-    refs.set(refKey, { chatId, msgId, field })
+    refs.set(`${chatId}:${msgId}`, { chatId, msgId, field })
     if (isCompleted(file)) {
       const url = localMediaUrl(file.local.path)
       cacheMedia(file.id, url)
-      const msg = messages.value[chatId]?.find((m) => m.id === msgId)
+      const msg = findMessage(chatId, msgId)
       if (msg) msg[field] = url
-    } else if (!alreadyTracked) {
-      tdlib.downloadFile({ file_id: file.id, priority: 24, offset: 0, limit: 0, synchronous: false })
+      return false
     }
+    return true
+  }
+
+  // Called when a voice note or sticker scrolls into view, or when the user
+  // clicks a download button.
+  function ensureFileField(chatId: number, msgId: number, file: any, field: 'voiceUrl' | 'stickerUrl' | 'documentUrl') {
+    if (!file?.id) return
+    if (trackFileField(chatId, msgId, file, field)) requestDownload(file.id, PRIORITY_ATTACHMENT)
   }
 
   function clear() {
@@ -394,17 +489,28 @@ export function createMediaController(
     pendingGiftFiles.clear()
     pendingFullPhotos.clear()
     mediaCache.clear()
+    requestedPriority.clear()
+    downloadQueue.clear()
+    progressState.clear()
+    messageLookup.clear()
+    if (downloadFlushTimer !== undefined) {
+      clearTimeout(downloadFlushTimer)
+      downloadFlushTimer = undefined
+    }
   }
 
   return {
     cacheMedia,
     getCachedMedia,
+    findMessage,
     ensureMessagePhoto,
+    trackMessagePhoto,
     ensureFullPhoto,
     ensureAvatar,
     ensureUserAvatar,
     loadVideoNote,
     ensureGiftImage,
+    trackFileField,
     ensureFileField,
     localMediaUrl,
     handleFileUpdate,

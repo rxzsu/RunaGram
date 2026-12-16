@@ -167,10 +167,12 @@ export interface MessageItem {
   videoError?: boolean
   videoNoteDuration?: number
   isVoiceNote?: boolean
+  voiceFile?: any
   voiceUrl?: string
   voiceDuration?: number
   voiceWaveform?: number[]
   isSticker?: boolean
+  stickerFile?: any
   stickerUrl?: string
   stickerIsVideo?: boolean
   documentFile?: any
@@ -197,7 +199,7 @@ export type AuthState =
 // TDLib thumbnail size used in the chat flow. Big enough to look sharp at the
 // displayed size without downloading the original for every message; the
 // original is only fetched when the fullscreen preview is opened.
-const PHOTO_MAX_SIDE = 1280
+const PHOTO_MAX_SIDE = 800
 const HISTORY_PAGE = 80
 const HISTORY_MORE = 50
 
@@ -244,12 +246,15 @@ export const useTelegramStore = defineStore('telegram', () => {
   const {
     cacheMedia,
     getCachedMedia,
+    findMessage,
     ensureMessagePhoto,
+    trackMessagePhoto,
     ensureFullPhoto,
     ensureAvatar,
     ensureUserAvatar,
     loadVideoNote,
     ensureGiftImage,
+    trackFileField,
   } = media
 
   // History loading state, per chat or per forum topic ("<chatId>:<topicId>").
@@ -707,7 +712,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
 
       case 'updateMessageIsPinned': {
-        const msg = messages.value[u.chat_id]?.find((m) => m.id === u.message_id)
+        const msg = findMessage(u.chat_id, u.message_id)
         if (msg) msg.isPinned = !!u.is_pinned
         if (u.is_pinned && msg) {
           pinnedMessages.value[u.chat_id] = msg
@@ -719,7 +724,7 @@ export const useTelegramStore = defineStore('telegram', () => {
 
       case 'updateMessageContent': {
         const list = messages.value[u.chat_id]
-        const msg = list?.find((m) => m.id === u.message_id)
+        const msg = findMessage(u.chat_id, u.message_id)
         if (msg) {
           if (isUpgradedGiftMessage(u.new_content)) {
             // A regular gift was upgraded/converted/refunded — NFT features are
@@ -737,7 +742,7 @@ export const useTelegramStore = defineStore('telegram', () => {
 
       case 'updateMessageText': {
         // Kept for TDLib builds that still emit this legacy update.
-        const msg = messages.value[u.chat_id]?.find((m) => m.id === u.message_id)
+        const msg = findMessage(u.chat_id, u.message_id)
         if (msg) {
           msg.text = u.new_text?.text || ''
           msg.html = formatTextHtml(msg.text, u.new_text?.entities)
@@ -746,7 +751,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
 
       case 'updateMessageInteractionInfo': {
-        const msg = messages.value[u.chat_id]?.find((m) => m.id === u.message_id)
+        const msg = findMessage(u.chat_id, u.message_id)
         if (msg) {
           msg.reactions = parseReactions(u.interaction_info?.reactions?.reactions)
         }
@@ -1028,7 +1033,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       case 'richMessage': {
         const target = fullRichTarget
         if (!target) break
-        const msg = messages.value[target.chatId]?.find((m) => m.id === target.messageId)
+        const msg = findMessage(target.chatId, target.messageId)
         if (msg) {
           msg.text = richMessagePlainText(u)
           msg.html = renderRichBlocks(u.blocks)
@@ -1197,12 +1202,14 @@ export const useTelegramStore = defineStore('telegram', () => {
     let voiceDuration: number | undefined
     let voiceWaveform: number[] | undefined
     let isSticker = false
+    let stickerFile: any
     let stickerUrl: string | undefined
     let stickerIsVideo = false
     let documentFile: any
     let documentName: string | undefined
     let documentSize: number | undefined
     let documentUrl: string | undefined
+    let voiceFile: any
     let giftInfo: GiftMessageInfo | undefined
     let text = extractText(m.content)
     if (m.content?.['@type'] === 'messagePhoto') {
@@ -1228,10 +1235,13 @@ export const useTelegramStore = defineStore('telegram', () => {
       const video = m.content.video
       const file = video?.thumbnail?.file
       if (file?.id) {
+        photoFileId = file.id
+        photoFile = file
         photoWidth = video.thumbnail?.width || video.width || undefined
         photoHeight = video.thumbnail?.height || video.height || undefined
         photoUrl = getCachedMedia(file.id) || minithumbnailUrl(video)
-        ensureMessagePhoto(m.chat_id, m.id, file)
+        // Download starts only when the message scrolls into view.
+        trackMessagePhoto(m.chat_id, m.id, file)
       } else {
         photoUrl = minithumbnailUrl(video)
       }
@@ -1257,10 +1267,13 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
       const file = note?.thumbnail?.file
       if (file?.id) {
+        photoFileId = file.id
+        photoFile = file
         photoWidth = note.thumbnail?.width || undefined
         photoHeight = note.thumbnail?.height || undefined
         photoUrl = getCachedMedia(file.id) || minithumbnailUrl(note)
-        ensureMessagePhoto(m.chat_id, m.id, file)
+        // Download starts only when the message scrolls into view.
+        trackMessagePhoto(m.chat_id, m.id, file)
       } else {
         photoUrl = minithumbnailUrl(note)
       }
@@ -1308,10 +1321,12 @@ export const useTelegramStore = defineStore('telegram', () => {
         }
       }
       const vf = vn?.voice
+      voiceFile = vf
       if (vf?.local?.is_downloading_completed && vf.local.path) {
         voiceUrl = media.localMediaUrl(vf.local.path)
       } else if (vf?.id) {
-        media.ensureFileField(m.chat_id, m.id, vf, 'voiceUrl')
+        // Tracked here, downloaded only when the voice note scrolls into view.
+        trackFileField(m.chat_id, m.id, vf, 'voiceUrl')
       }
       text = m.content.caption?.text || ''
       html = text ? formatTextHtml(text, m.content.caption?.entities) : ''
@@ -1321,10 +1336,12 @@ export const useTelegramStore = defineStore('telegram', () => {
       const fmt = st?.format?.['@type']
       stickerIsVideo = fmt === 'stickerFormatWebm'
       const sf = fmt === 'stickerFormatTgs' ? (st?.thumbnail?.file || st?.sticker) : st?.sticker
+      stickerFile = sf
       if (sf?.local?.is_downloading_completed && sf.local.path) {
         stickerUrl = media.localMediaUrl(sf.local.path)
       } else if (sf?.id) {
-        media.ensureFileField(m.chat_id, m.id, sf, 'stickerUrl')
+        // Tracked here, downloaded only when the sticker scrolls into view.
+        trackFileField(m.chat_id, m.id, sf, 'stickerUrl')
       }
       text = st?.emoji || ''
     } else if (m.content?.['@type'] === 'messageAnimation') {
@@ -1334,9 +1351,9 @@ export const useTelegramStore = defineStore('telegram', () => {
       videoFile = anim?.animation
       if (videoFile?.local?.is_downloading_completed && videoFile.local.path) {
         videoUrl = media.localMediaUrl(videoFile.local.path)
-      } else if (videoFile?.id) {
-        media.loadVideoNote(m.chat_id, m.id, videoFile)
       }
+      // GIFs are downloaded on visibility (or on click), not for the whole
+      // history at once — animations are large and most of them are off-screen.
       if (anim?.minithumbnail?.data) {
         photoUrl = minithumbnailUrl(anim.minithumbnail.data)
       }
@@ -1402,10 +1419,12 @@ export const useTelegramStore = defineStore('telegram', () => {
       videoUrl,
       videoNoteDuration,
       isVoiceNote,
+      voiceFile,
       voiceUrl,
       voiceDuration,
       voiceWaveform,
       isSticker,
+      stickerFile,
       stickerUrl,
       stickerIsVideo,
       documentFile,
@@ -1965,6 +1984,25 @@ export const useTelegramStore = defineStore('telegram', () => {
     if (msg.photoFile?.id) ensureMessagePhoto(msg.chatId, msg.id, msg.photoFile)
   }
 
+  // GIFs start downloading when they scroll into view instead of for every
+  // animation in the loaded history.
+  function loadMessageAnimation(msg: MessageItem) {
+    if (msg.isAnimation && msg.videoFile?.id && !msg.videoUrl) {
+      loadVideoNote(msg.chatId, msg.id, msg.videoFile)
+    }
+  }
+
+  // Voice notes and stickers are tracked when the history is mapped and only
+  // downloaded once their message is visible.
+  function loadMessageAttachment(msg: MessageItem) {
+    if (msg.isVoiceNote && msg.voiceFile?.id && !msg.voiceUrl) {
+      media.ensureFileField(msg.chatId, msg.id, msg.voiceFile, 'voiceUrl')
+    }
+    if (msg.isSticker && msg.stickerFile?.id && !msg.stickerUrl) {
+      media.ensureFileField(msg.chatId, msg.id, msg.stickerFile, 'stickerUrl')
+    }
+  }
+
   function downloadDocument(msg: MessageItem) {
     if (msg.documentFile?.id) media.ensureFileField(msg.chatId, msg.id, msg.documentFile, 'documentUrl')
   }
@@ -2212,7 +2250,7 @@ export const useTelegramStore = defineStore('telegram', () => {
   }
 
   async function toggleReaction(chatId: number, messageId: number, emoji: string) {
-    const msg = messages.value[chatId]?.find((m) => m.id === messageId)
+    const msg = findMessage(chatId, messageId)
     const snapshot = msg?.reactions ? JSON.parse(JSON.stringify(msg.reactions)) as ReactionItem[] : undefined
     const existing = msg?.reactions?.find((r) => r.emoji === emoji)
     const chosen = existing?.isChosen
@@ -2599,6 +2637,8 @@ export const useTelegramStore = defineStore('telegram', () => {
     openVideoNote,
     openPhotoPreview,
     loadMessagePhoto,
+    loadMessageAnimation,
+    loadMessageAttachment,
     downloadDocument,
     loadActiveSessions,
     terminateSession,

@@ -31,7 +31,7 @@ type TDLibConfig struct {
 
 const (
 	appName    = "TelegGo"
-	appVersion = "0.1.0"
+	appVersion = "0.3.1"
 )
 
 // platformName returns a human-readable OS name for TDLib parameters instead
@@ -413,6 +413,35 @@ func (s *TeleggoService) SendRaw(rawJSON string) error {
 	return nil
 }
 
+const (
+	// Startup replay is split into small arrays so the webview can parse and
+	// apply them in time-sliced chunks instead of one huge JSON.parse blocking
+	// the main thread while the first chats are still rendering.
+	updateBatchMaxItems = 128
+	updateBatchMaxBytes = 64 * 1024
+)
+
+// splitUpdateBatches packs raw update objects into JSON arrays capped by item
+// count and byte size. Order is preserved.
+func splitUpdateBatches(items []string) []string {
+	var out []string
+	var cur []string
+	size := 2
+	for _, item := range items {
+		if len(cur) > 0 && (len(cur) >= updateBatchMaxItems || size+len(item)+1 > updateBatchMaxBytes) {
+			out = append(out, "["+strings.Join(cur, ",")+"]")
+			cur = cur[:0]
+			size = 2
+		}
+		cur = append(cur, item)
+		size += len(item) + 1
+	}
+	if len(cur) > 0 {
+		out = append(out, "["+strings.Join(cur, ",")+"]")
+	}
+	return out
+}
+
 func (s *TeleggoService) subscribeUpdates() {
 	s.updateMu.Lock()
 	defer s.updateMu.Unlock()
@@ -423,12 +452,37 @@ func (s *TeleggoService) subscribeUpdates() {
 	if len(s.updateBuffer) == 0 {
 		return
 	}
-	batch := "[" + strings.Join(s.updateBuffer, ",") + "]"
+	batches := splitUpdateBatches(s.updateBuffer)
 	s.updateBuffer = nil
 	if s.app != nil {
 		// Emit while holding updateMu so newer updates can't overtake the replay.
-		s.app.Event.Emit("tdlib:update", batch)
+		for _, batch := range batches {
+			s.app.Event.Emit("tdlib:update", batch)
+		}
 	}
+}
+
+// DownloadFiles queues downloads for a batch of files in one IPC round-trip.
+// TDLib still receives one downloadFile request per file, but the webview no
+// longer pays a separate Wails call for every photo in a freshly opened chat.
+func (s *TeleggoService) DownloadFiles(fileIDs []int64, priority int32) error {
+	if s.client == nil {
+		return fmt.Errorf("tdlib client not started")
+	}
+	for _, id := range fileIDs {
+		if id <= 0 {
+			continue
+		}
+		_ = s.client.Send(map[string]any{
+			"@type":       "downloadFile",
+			"file_id":     id,
+			"priority":    priority,
+			"offset":      0,
+			"limit":       0,
+			"synchronous": false,
+		})
+	}
+	return nil
 }
 
 // AddProxy configures and enables a proxy in TDLib (socks5, http, mtproto).
