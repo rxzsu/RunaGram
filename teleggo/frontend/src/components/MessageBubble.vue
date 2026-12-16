@@ -5,6 +5,7 @@ import { TeleggoService } from '../../bindings/teleggo'
 import { formatTime } from '../utils/format'
 import { escapeHtml } from '../utils/richtext'
 import ForwardHeader from './ForwardHeader.vue'
+import MessageActions from './MessageActions.vue'
 
 const tg = useTelegramStore()
 
@@ -38,13 +39,14 @@ const voiceAudioRef = ref<HTMLAudioElement | null>(null)
 const voicePlaying = ref(false)
 const voiceProgress = ref(0)
 const voiceCurrentTime = ref(0)
+const voiceSeeking = ref(false)
 
 const voiceBars = computed(() => {
   if (props.msg.voiceWaveform?.length) return props.msg.voiceWaveform
   const seed = Math.abs(props.msg.id || 1)
-  return Array.from({ length: 28 }, (_, i) => {
+  return Array.from({ length: 36 }, (_, i) => {
     const v = ((seed * (i + 3) * 2654435761) >>> 0) % 100
-    return 24 + (v % 76)
+    return 16 + (v % 84)
   })
 })
 
@@ -52,7 +54,9 @@ function toggleVoice() {
   const el = voiceAudioRef.value
   if (!el) return
   if (el.paused) {
-    void el.play()
+    void el.play().catch(() => {
+      voicePlaying.value = false
+    })
     voicePlaying.value = true
   } else {
     el.pause()
@@ -68,17 +72,52 @@ function onVoiceTimeUpdate() {
   voiceProgress.value = Math.min(1, el.currentTime / dur)
 }
 
-function seekVoice(e: MouseEvent) {
+function seekVoiceAt(clientX: number, target: HTMLElement) {
   const el = voiceAudioRef.value
-  const target = e.currentTarget as HTMLElement | null
-  if (!el || !target) return
+  if (!el) return
   const rect = target.getBoundingClientRect()
-  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+  if (rect.width <= 0) return
+  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
   const dur = el.duration || props.msg.voiceDuration || 0
   if (dur > 0) {
-    el.currentTime = ratio * dur
+    const next = ratio * dur
+    el.currentTime = next
+    voiceCurrentTime.value = next
     voiceProgress.value = ratio
   }
+}
+
+function onVoicePointerDown(e: PointerEvent) {
+  const target = e.currentTarget as HTMLElement | null
+  if (!target) return
+  target.setPointerCapture?.(e.pointerId)
+  voiceSeeking.value = true
+  seekVoiceAt(e.clientX, target)
+}
+
+function onVoicePointerMove(e: PointerEvent) {
+  if (!voiceSeeking.value) return
+  const target = e.currentTarget as HTMLElement | null
+  if (target) seekVoiceAt(e.clientX, target)
+}
+
+function onVoicePointerUp(e: PointerEvent) {
+  const target = e.currentTarget as HTMLElement | null
+  if (target?.hasPointerCapture?.(e.pointerId)) target.releasePointerCapture(e.pointerId)
+  voiceSeeking.value = false
+}
+
+function onVoiceEnded() {
+  voicePlaying.value = false
+  voiceProgress.value = 0
+  voiceCurrentTime.value = 0
+}
+
+function onVoiceLoaded() {
+  const el = voiceAudioRef.value
+  if (!el) return
+  const dur = el.duration || props.msg.voiceDuration || 1
+  voiceProgress.value = Math.min(1, el.currentTime / dur)
 }
 
 function formatVoiceTime(sec: number): string {
@@ -293,13 +332,18 @@ onBeforeUnmount(() => {
     :class="[
       'msg-bubble tg-msg-in',
       props.feed ? 'feed' : '',
+      props.msg.isSticker || props.msg.isAnimation || props.msg.photoUrl || props.msg.isVideoNote
+        ? 'msg-bare'
+        : '',
       props.feed
         ? 'group relative w-full min-w-0 border-b border-white/[0.06] pb-3 text-[14px] leading-snug'
-        : 'group relative w-fit min-w-0 max-w-[68%] rounded-2xl text-[14px] leading-snug',
+        : props.msg.isSticker
+          ? 'group relative w-36 min-w-0 max-w-[68%] rounded-2xl text-[14px] leading-snug'
+          : 'group relative w-fit min-w-0 max-w-[68%] rounded-2xl text-[14px] leading-snug',
       props.feed
         ? 'bg-transparent p-0'
-        : props.msg.photoUrl || props.msg.isVideoNote
-          ? 'p-0 bg-transparent'
+        : props.msg.isSticker || props.msg.isAnimation || props.msg.photoUrl || props.msg.isVideoNote
+          ? 'rounded-2xl bg-transparent p-0'
           : props.msg.isOutgoing
             ? 'ml-auto rounded-br-[6px] bg-gradient-to-br from-[#2b9bff] to-[#0a6ff0] px-3.5 py-2 text-white shadow-[0_2px_14px_rgba(10,132,255,0.22)]'
             : 'mr-auto rounded-bl-[6px] border border-white/[0.05] bg-[#1c1c1e] px-3.5 py-2 text-white/95',
@@ -359,7 +403,7 @@ onBeforeUnmount(() => {
       type="button"
       @click="scrollToReply"
       :class="[
-        'mb-1.5 flex w-full items-center gap-2 rounded-xl border-l-[2.5px] px-2.5 py-1.5 text-left transition focus:outline-none',
+        'mb-1.5 flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-xl border-l-[2.5px] px-2.5 py-1.5 text-left transition focus:outline-none',
         props.msg.isOutgoing
           ? 'border-white/80 bg-black/15 hover:bg-black/25'
           : 'border-[#64d2ff] bg-white/[0.06] hover:bg-white/[0.1]',
@@ -381,7 +425,7 @@ onBeforeUnmount(() => {
       </span>
     </button>
 
-    <div v-if="props.msg.isSticker" class="py-1">
+    <div v-if="props.msg.isSticker" class="flex items-center justify-center py-0.5">
       <video
         v-if="props.msg.stickerUrl && props.msg.stickerIsVideo"
         :src="props.msg.stickerUrl"
@@ -389,67 +433,115 @@ onBeforeUnmount(() => {
         loop
         muted
         playsinline
-        class="h-36 w-36 object-contain"
+        class="h-36 w-36 max-w-full object-contain drop-shadow-[0_5px_16px_rgba(0,0,0,0.32)]"
       />
       <img
         v-else-if="props.msg.stickerUrl"
         :src="props.msg.stickerUrl"
         alt=""
-        class="h-36 w-36 object-contain"
+        class="h-36 w-36 max-w-full object-contain drop-shadow-[0_5px_16px_rgba(0,0,0,0.32)]"
       />
-      <span v-else class="text-5xl">{{ props.msg.text || '🌟' }}</span>
+      <span v-else class="text-5xl drop-shadow-[0_5px_16px_rgba(0,0,0,0.32)]">{{ props.msg.text || '🌟' }}</span>
     </div>
 
-    <div v-else-if="props.msg.isVoiceNote" class="flex min-w-[210px] items-center gap-2.5 py-0.5">
+    <div
+      v-else-if="props.msg.isVoiceNote"
+      :class="[
+        'flex w-[236px] max-w-full items-center gap-3 py-0.5',
+        props.msg.isOutgoing ? '' : 'text-white',
+      ]"
+    >
       <template v-if="props.msg.voiceUrl">
         <audio
           ref="voiceAudioRef"
           :src="props.msg.voiceUrl"
           preload="metadata"
+          @loadedmetadata="onVoiceLoaded"
           @timeupdate="onVoiceTimeUpdate"
-          @ended="voicePlaying = false; voiceProgress = 0; voiceCurrentTime = 0"
+          @play="voicePlaying = true"
+          @pause="voicePlaying = false"
+          @ended="onVoiceEnded"
           class="hidden"
         />
         <button
           type="button"
           @click="toggleVoice"
           :class="[
-            'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-95',
-            props.msg.isOutgoing ? 'bg-white/25 text-white hover:bg-white/35' : 'bg-[#0a84ff] text-white hover:bg-[#0a84ff]/90',
+            'group/play flex h-11 w-11 shrink-0 items-center justify-center rounded-full shadow-[0_3px_10px_rgba(0,0,0,0.16)] ring-1 ring-white/15 transition duration-200 hover:scale-[1.04] active:scale-95',
+            props.msg.isOutgoing
+              ? 'bg-white/20 text-white hover:bg-white/28'
+              : 'bg-gradient-to-br from-[#5ac8fa] to-[#0a84ff] text-white hover:brightness-110',
           ]"
+          :title="voicePlaying ? 'Пауза' : 'Слушать'"
         >
-          <svg v-if="voicePlaying" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-            <rect x="6" y="5" width="4" height="14" rx="1" />
-            <rect x="14" y="5" width="4" height="14" rx="1" />
+          <svg v-if="voicePlaying" class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6.5" y="5" width="4" height="14" rx="1.4" />
+            <rect x="13.5" y="5" width="4" height="14" rx="1.4" />
           </svg>
-          <svg v-else class="ml-0.5 h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M8 5l11 7-11 7z" />
+          <svg v-else class="ml-0.5 h-[18px] w-[18px]" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M7.5 5.2c0-.9 1-1.4 1.7-.9l9.1 6.8c.6.4.6 1.4 0 1.8l-9.1 6.8c-.7.5-1.7 0-1.7-.9V5.2z" />
           </svg>
         </button>
         <div class="min-w-0 flex-1">
           <div
-            @click="seekVoice"
-            class="flex h-6 cursor-pointer items-center gap-[2px]"
+            @pointerdown="onVoicePointerDown"
+            @pointermove="onVoicePointerMove"
+            @pointerup="onVoicePointerUp"
+            @pointercancel="onVoicePointerUp"
+            role="slider"
+            aria-label="Позиция воспроизведения"
+            :aria-valuemin="0"
+            :aria-valuemax="100"
+            :aria-valuenow="Math.round(voiceProgress * 100)"
+            class="flex h-7 cursor-pointer touch-none select-none items-center gap-[2px]"
             title="Перемотать"
           >
             <span
               v-for="(h, idx) in voiceBars"
               :key="idx"
-              :style="{ height: `${h}%` }"
+              :style="{ height: `${Math.max(16, h)}%` }"
               :class="[
-                'w-[2.5px] rounded-full transition-colors',
-                idx / voiceBars.length <= voiceProgress
-                  ? (props.msg.isOutgoing ? 'bg-white' : 'bg-[#0a84ff]')
-                  : (props.msg.isOutgoing ? 'bg-white/35' : 'bg-white/25'),
+                'w-[2.5px] shrink-0 rounded-full transition-[background-color,transform] duration-150',
+                (idx + 0.5) / voiceBars.length <= voiceProgress
+                  ? (props.msg.isOutgoing ? 'bg-white' : 'bg-[#64d2ff]')
+                  : (props.msg.isOutgoing ? 'bg-white/40' : 'bg-white/25'),
               ]"
             />
           </div>
-          <div class="mt-0.5 text-[10px] text-white/60">
-            {{ formatVoiceTime(voicePlaying ? voiceCurrentTime : (props.msg.voiceDuration || 0)) }}
+          <div
+            :class="[
+              'mt-0.5 flex items-center gap-1 text-[10.5px] font-medium leading-none tabular-nums',
+              props.msg.isOutgoing ? 'text-white/80' : 'text-white/50',
+            ]"
+          >
+            <span>{{ formatVoiceTime(voicePlaying ? voiceCurrentTime : (props.msg.voiceDuration || 0)) }}</span>
+            <span v-if="voiceSeeking" :class="props.msg.isOutgoing ? 'text-white/50' : 'text-white/35'">
+              · перемотка
+            </span>
           </div>
         </div>
       </template>
-      <span v-else class="text-xs text-white/60">Загрузка голосового…</span>
+      <template v-else>
+        <button
+          type="button"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/[0.12] text-white/70"
+          title="Загрузить голосовое"
+          @click="tg.loadMessageAttachment(props.msg)"
+        >
+          <span class="h-4 w-4 animate-spin rounded-full border-2 border-white/25 border-t-white/80" />
+        </button>
+        <div class="min-w-0 flex-1">
+          <div class="flex h-7 items-center gap-[2px] opacity-60">
+            <span
+              v-for="(h, idx) in voiceBars"
+              :key="idx"
+              :style="{ height: `${Math.max(16, h)}%` }"
+              class="w-[2.5px] shrink-0 animate-pulse rounded-full bg-white/30"
+            />
+          </div>
+          <div class="mt-0.5 text-[10.5px] font-medium leading-none text-white/55">Загрузка…</div>
+        </div>
+      </template>
     </div>
 
     <div v-else-if="props.msg.isAnimation && props.msg.videoUrl" class="relative min-w-0 max-w-full overflow-hidden rounded-xl">
@@ -532,7 +624,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-else-if="props.msg.photoUrl || props.msg.photoFile || props.msg.isVideoNote" class="relative min-w-0 max-w-full">
+    <div v-else-if="props.msg.photoUrl || props.msg.photoFile || props.msg.isVideoNote || props.msg.isVideo" class="relative min-w-0 max-w-full">
       <div v-if="props.msg.isVideoNote" class="flex flex-col items-center">
         <div
           :class="[
@@ -640,7 +732,18 @@ onBeforeUnmount(() => {
       </div>
 
       <template v-else>
-        <div ref="photoBoxRef" class="relative inline-block overflow-hidden rounded-2xl">
+        <div
+          v-if="!props.msg.photoUrl && props.msg.isVideo"
+          @click="emit('preview', '', props.msg)"
+          class="flex h-40 w-64 max-w-full cursor-pointer items-center justify-center rounded-2xl border border-white/[0.06] bg-black/35 transition hover:bg-black/50"
+        >
+          <span class="flex h-11 w-11 items-center justify-center rounded-full bg-black/55">
+            <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 5l11 7-11 7z" />
+            </svg>
+          </span>
+        </div>
+        <div v-else ref="photoBoxRef" class="relative inline-block overflow-hidden rounded-2xl">
           <img
             :src="props.msg.photoUrl"
             @click="emit('preview', props.msg.photoUrl!, props.msg)"
@@ -689,7 +792,9 @@ onBeforeUnmount(() => {
       v-if="props.msg.text"
       :class="[
         'flex min-w-0 max-w-full items-end gap-2',
-        props.msg.photoUrl ? 'px-1 pb-0.5 pt-1.5 text-white' : '',
+        props.msg.photoUrl || props.msg.isAnimation ? 'px-1 pb-0.5 pt-1.5 text-white' : '',
+        props.msg.isSticker ? 'px-0.5 pt-1' : '',
+        props.msg.isVoiceNote ? 'mt-1' : '',
         props.feed ? 'text-white/95' : '',
       ]"
     >
@@ -747,35 +852,15 @@ onBeforeUnmount(() => {
       </span>
     </div>
 
-    <div
-      :class="[
-        'pointer-events-none absolute -top-5 flex items-center gap-1 rounded-full border border-white/10 bg-[#1c1c20]/95 px-2 py-1 opacity-0 shadow-lg transition group-hover:pointer-events-auto group-hover:opacity-100',
-        props.msg.isOutgoing ? 'right-0' : 'left-0',
-      ]"
-    >
-      <button
-        v-for="em in ['👍', '❤️', '🔥', '😂']"
-        :key="em"
-        @click="emit('react', em)"
-        class="rounded-full px-1 text-xs transition hover:scale-125"
-      >
-        {{ em }}
-      </button>
-      <span class="mx-0.5 h-3 w-[1px] bg-white/15" />
-      <button @click="emit('reply')" class="px-1 text-[11px] text-white/75 hover:text-white" title="Ответить">↩</button>
-      <button @click="emit('forward')" class="px-1 text-[11px] text-white/75 hover:text-white" title="Переслать">↗</button>
-      <button
-        @click="emit('pin')"
-        class="flex items-center px-1 text-white/75 hover:text-white"
-        :title="props.msg.isPinned ? 'Открепить' : 'Закрепить'"
-      >
-        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 17v5" stroke-linecap="round" />
-          <path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z" stroke-linejoin="round" />
-        </svg>
-      </button>
-      <button v-if="props.msg.isOutgoing" @click="emit('edit')" class="px-1 text-[11px] text-white/75 hover:text-white" title="Изменить">✎</button>
-      <button @click="emit('remove')" class="px-1 text-[11px] text-[#ff453a]/85 hover:text-[#ff453a]" title="Удалить">✕</button>
-    </div>
+    <MessageActions
+      :msg="props.msg"
+      :outgoing="props.msg.isOutgoing"
+      @reply="emit('reply')"
+      @forward="emit('forward')"
+      @pin="emit('pin')"
+      @edit="emit('edit')"
+      @remove="emit('remove')"
+      @react="emit('react', $event)"
+    />
   </div>
 </template>

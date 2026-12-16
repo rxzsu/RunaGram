@@ -385,6 +385,12 @@ export function createMediaController(
         const videoUrl = localMediaUrl(file.local.path)
         cacheMedia(file.id, videoUrl)
         videoRefs.forEach(({ chatId, msgId }) => {
+          const key = `${chatId}:${msgId}`
+          const timer = videoPollTimers.get(key)
+          if (timer) {
+            clearTimeout(timer)
+            videoPollTimers.delete(key)
+          }
           const msg = findMessage(chatId, msgId)
           if (msg) {
             msg.videoUrl = videoUrl
@@ -392,7 +398,7 @@ export function createMediaController(
             msg.videoError = false
             msg.videoProgress = 100
           }
-          progressState.delete(`${chatId}:${msgId}`)
+          progressState.delete(key)
         })
       }
     }

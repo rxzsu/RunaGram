@@ -471,6 +471,106 @@ describe('media urls and video notes', () => {
     const msg = tg.activeMessages.find((m) => m.id === 6)
     expect(msg?.videoUrl).toContain('/tdmedia/?path=')
   })
+
+  test('normal videos map the playable file lazily and download on preview', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(33, 'Clips') },
+      { '@type': 'updateChatAddedToList', chat_id: 33, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await wait(40)
+    await tg.selectChat(33)
+
+    flushBatch([
+      {
+        '@type': 'messages',
+        total_count: 2,
+        messages: [
+          {
+            '@type': 'message',
+            id: 70,
+            chat_id: 33,
+            date: 1700000002,
+            is_outgoing: false,
+            sender_id: { '@type': 'messageSenderUser', user_id: 1 },
+            content: {
+              '@type': 'messageVideo',
+              caption: { '@type': 'formattedText', text: 'Мой клип', entities: [] },
+              video: {
+                duration: 12,
+                width: 640,
+                height: 360,
+                video: {
+                  '@type': 'file',
+                  id: 1910,
+                  size: 1000,
+                  local: { is_downloading_completed: false },
+                },
+                thumbnail: {
+                  file: { '@type': 'file', id: 1911, local: { is_downloading_completed: false } },
+                },
+              },
+            },
+          },
+          {
+            '@type': 'message',
+            id: 71,
+            chat_id: 33,
+            date: 1700000001,
+            is_outgoing: false,
+            sender_id: { '@type': 'messageSenderUser', user_id: 1 },
+            content: {
+              '@type': 'messageVideo',
+              video: {
+                video: { file: { '@type': 'file', id: 1912, local: { is_downloading_completed: false } } },
+              },
+            },
+          },
+        ],
+      },
+    ])
+    await wait(80)
+
+    const video = tg.activeMessages.find((m) => m.id === 70)!
+    expect(video.isVideo).toBe(true)
+    expect(video.text).toBe('Мой клип')
+    expect(video.videoFile?.id).toBe(1910)
+    expect(video.videoUrl).toBeUndefined()
+    expect(video.photoFileId).toBe(1911)
+    expect(sentRequests.some((r) => r['@type'] === 'downloadFile' && r.file_id === 1910)).toBe(false)
+
+    const legacy = tg.activeMessages.find((m) => m.id === 71)!
+    expect(legacy.videoFile?.id).toBe(1912)
+
+    tg.openVideoNote(video)
+    await wait(20)
+    expect(
+      sentRequests.some((r) => r['@type'] === 'downloadFile' && r.file_id === 1910 && r.priority === 32)
+    ).toBe(true)
+    expect(video.videoLoading).toBe(true)
+
+    flushBatch([
+      {
+        '@type': 'updateFile',
+        file: {
+          id: 1910,
+          size: 1000,
+          local: {
+            is_downloading_completed: true,
+            path: 'C:\\td\\videos\\1910.mp4',
+            downloaded_size: 1000,
+          },
+        },
+      },
+    ])
+    await wait(60)
+    expect(video.videoUrl).toContain('/tdmedia/?path=')
+    expect(video.videoLoading).toBe(false)
+  })
 })
 
 describe('history loading lifecycle', () => {
@@ -814,5 +914,115 @@ describe('lazy media loading', () => {
     await wait(20)
     expect(msg.videoProgress).toBe(100)
     expect(msg.videoUrl).toContain('/tdmedia/?path=')
+  })
+})
+
+function textMessage(chatId: number, id: number, text: string, isPinned = true) {
+  return {
+    '@type': 'message',
+    id,
+    chat_id: chatId,
+    date: 1700000000 + id,
+    is_outgoing: false,
+    is_pinned: isPinned,
+    sender_id: { '@type': 'messageSenderUser', user_id: 1 },
+    content: { '@type': 'messageText', text: { '@type': 'formattedText', text, entities: [] } },
+  }
+}
+
+describe('pinned message archive', () => {
+  test('loads every pinned message across pages without duplicates', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(45, 'Pinned chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 45, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await wait(40)
+
+    tg.loadPinnedMessages(45)
+    expect(tg.pinnedMessagesLoading[45]).toBe(true)
+    const first = sentRequests.find(
+      (r) => r['@type'] === 'searchChatMessages' && r.filter?.['@type'] === 'searchMessagesFilterPinned'
+    )
+    expect(first).toBeTruthy()
+    expect(first.chat_id).toBe(45)
+    expect(first.topic_id).toBeNull()
+    expect(first.sender_id).toBeNull()
+    expect(first.from_message_id).toBe(0)
+    const extra = first['@extra']
+    expect(extra).toMatch(/^pinned-list:45:\d+$/)
+
+    flushBatch([
+      {
+        '@type': 'foundChatMessages',
+        total_count: 3,
+        next_from_message_id: 15,
+        '@extra': extra,
+        messages: [textMessage(45, 30, 'Первое'), textMessage(45, 29, 'Второе')],
+      },
+    ])
+    await wait(40)
+
+    const pages = sentRequests.filter((r) => r['@type'] === 'searchChatMessages')
+    expect(pages.length).toBe(2)
+    expect(pages[1].from_message_id).toBe(15)
+    expect(pages[1]['@extra']).toBe(extra)
+    expect(tg.pinnedMessagesLoading[45]).toBe(true)
+
+    flushBatch([
+      {
+        '@type': 'foundChatMessages',
+        total_count: 3,
+        next_from_message_id: 0,
+        '@extra': extra,
+        messages: [textMessage(45, 28, 'Третье'), textMessage(45, 29, 'Второе')],
+      },
+    ])
+    await wait(40)
+
+    expect(tg.pinnedMessagesLoading[45]).toBe(false)
+    expect(tg.pinnedMessagesError[45]).toBe('')
+    expect(tg.allPinnedMessages[45].map((item) => item.id)).toEqual([30, 29, 28])
+
+    // Newly pinned messages join the cached archive, unpinning removes them.
+    flushBatch([
+      {
+        '@type': 'updateNewMessage',
+        message: textMessage(45, 31, 'Новое'),
+      },
+    ])
+    await wait(20)
+    expect(tg.allPinnedMessages[45].map((item) => item.id)).toEqual([31, 30, 29, 28])
+
+    flushBatch([{ '@type': 'updateMessageIsPinned', chat_id: 45, message_id: 31, is_pinned: false }])
+    await wait(20)
+    expect(tg.allPinnedMessages[45].map((item) => item.id)).toEqual([30, 29, 28])
+  })
+
+  test('a pinned list error releases loading and allows retry', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+
+    tg.loadPinnedMessages(46)
+    const first = sentRequests.find((r) => r['@type'] === 'searchChatMessages')!
+    const extra = first['@extra']
+    expect(tg.pinnedMessagesLoading[46]).toBe(true)
+
+    flushBatch([{ '@type': 'error', code: 500, message: 'Network down', '@extra': extra }])
+    await wait(20)
+    expect(tg.pinnedMessagesLoading[46]).toBe(false)
+    expect(tg.pinnedMessagesError[46]).toBeTruthy()
+    expect(tg.allPinnedMessages[46]).toEqual([])
+
+    tg.loadPinnedMessages(46)
+    expect(tg.pinnedMessagesLoading[46]).toBe(true)
+    expect(tg.pinnedMessagesError[46]).toBe('')
+    expect(sentRequests.filter((r) => r['@type'] === 'searchChatMessages').length).toBe(2)
   })
 })

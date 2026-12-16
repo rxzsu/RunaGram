@@ -219,6 +219,9 @@ export const useTelegramStore = defineStore('telegram', () => {
   const botUserIds = ref<Set<number>>(new Set())
   const messages = ref<Record<number, MessageItem[]>>({})
   const pinnedMessages = ref<Record<number, MessageItem | null>>({})
+  const allPinnedMessages = ref<Record<number, MessageItem[]>>({})
+  const pinnedMessagesLoading = ref<Record<number, boolean>>({})
+  const pinnedMessagesError = ref<Record<number, string>>({})
   const activeVideoNote = ref<{ msgId: number; senderName: string; currentTime: number; duration: number; progress: number } | null>(null)
   const activeSessions = ref<any[]>([])
   const storageSizeBytes = ref<number | null>(null)
@@ -308,6 +311,9 @@ export const useTelegramStore = defineStore('telegram', () => {
   const pendingGiftOwners: { userId: number; at: number }[] = []
   let giftsLoadingTimer: ReturnType<typeof setTimeout> | undefined
   const pendingFullInfo: number[] = []
+  let pinnedSeq = 0
+  const pinnedRequestSeq = new Map<number, number>()
+  const pinnedPageState = new Map<number, { seq: number; items: MessageItem[]; total: number; pages: number }>()
   const forwardUserIds = new Set<number>()
   const forwardChatIds = new Set<number>()
   const typingTimers = new Map<number, ReturnType<typeof setTimeout>>()
@@ -570,6 +576,25 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
 
       case 'error': {
+        const pinnedExtra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        if (pinnedExtra.startsWith('pinned-list:')) {
+          const [, rawChatId, rawSeq] = pinnedExtra.split(':')
+          const chatId = Number(rawChatId)
+          const seq = Number(rawSeq)
+          if (chatId && pinnedRequestSeq.get(chatId) === seq) {
+            const state = pinnedPageState.get(chatId)
+            pinnedPageState.delete(chatId)
+            allPinnedMessages.value[chatId] = state?.items.length
+              ? state.items
+              : pinnedMessages.value[chatId]
+                ? [pinnedMessages.value[chatId]!]
+                : []
+            pinnedMessagesLoading.value[chatId] = false
+            pinnedMessagesError.value[chatId] = 'Не удалось загрузить закреплённые сообщения'
+            console.debug('[TDLib pinned list error]', chatId, u.message)
+          }
+          break
+        }
         const historyExtra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
         if (historyExtra.startsWith('history:')) {
           // A failed history request must release the loading lock, otherwise
@@ -719,6 +744,17 @@ export const useTelegramStore = defineStore('telegram', () => {
         } else if (pinnedMessages.value[u.chat_id]?.id === u.message_id) {
           pinnedMessages.value[u.chat_id] = null
         }
+        const cachedList = allPinnedMessages.value[u.chat_id]
+        if (cachedList) {
+          if (u.is_pinned) {
+            const pinnedItem = msg ?? cachedList.find((item) => item.id === u.message_id)
+            if (pinnedItem && !cachedList.some((item) => item.id === pinnedItem.id)) {
+              allPinnedMessages.value[u.chat_id] = [pinnedItem, ...cachedList]
+            }
+          } else {
+            allPinnedMessages.value[u.chat_id] = cachedList.filter((item) => item.id !== u.message_id)
+          }
+        }
         break
       }
 
@@ -852,6 +888,10 @@ export const useTelegramStore = defineStore('telegram', () => {
           messages.value[u.chat_id] = list.filter((m) => !del.has(m.id))
           if (del.has(pinnedMessages.value[u.chat_id]?.id ?? -1)) {
             pinnedMessages.value[u.chat_id] = null
+          }
+          const pinnedList = allPinnedMessages.value[u.chat_id]
+          if (pinnedList?.some((item) => del.has(item.id))) {
+            allPinnedMessages.value[u.chat_id] = pinnedList.filter((item) => !del.has(item.id))
           }
         }
         break
@@ -1023,7 +1063,13 @@ export const useTelegramStore = defineStore('telegram', () => {
           list.push(item)
           messages.value[m.chat_id] = list
         }
-        if (item.isPinned) pinnedMessages.value[m.chat_id] = item
+        if (item.isPinned) {
+          pinnedMessages.value[m.chat_id] = item
+          const cachedPinned = allPinnedMessages.value[m.chat_id]
+          if (cachedPinned && !cachedPinned.some((x) => x.id === item.id)) {
+            allPinnedMessages.value[m.chat_id] = [item, ...cachedPinned]
+          }
+        }
         if (!m.is_outgoing && isMessageInActiveView(item)) {
           tdlib.viewMessages({ chat_id: m.chat_id, message_ids: [m.id], force_read: true })
         }
@@ -1068,6 +1114,65 @@ export const useTelegramStore = defineStore('telegram', () => {
             // ignore unmappable reply
           }
         }
+        break
+      }
+
+      case 'foundChatMessages': {
+        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        const arr = Array.isArray(u.messages) ? u.messages : []
+        let chatId = 0
+        let seq = 0
+        if (extra.startsWith('pinned-list:')) {
+          const [, rawChatId, rawSeq] = extra.split(':')
+          chatId = Number(rawChatId)
+          seq = Number(rawSeq)
+        } else if (arr[0]?.chat_id && pinnedMessagesLoading.value[arr[0].chat_id]) {
+          chatId = arr[0].chat_id
+          seq = pinnedRequestSeq.get(chatId) || 0
+        }
+        if (!chatId || pinnedRequestSeq.get(chatId) !== seq) break
+        const state = pinnedPageState.get(chatId) ?? {
+          seq,
+          items: [],
+          total: Math.max(0, Number(u.total_count) || 0),
+          pages: 0,
+        }
+        if (state.seq !== seq) break
+        state.pages += 1
+        state.total = Math.max(state.total, Number(u.total_count) || arr.length)
+        const mapped = arr
+          .filter((m: any) => m && !isUpgradedGiftMessage(m?.content))
+          .map((m: any) => {
+            try {
+              return mapMessage(m)
+            } catch (e) {
+              console.error('[mapMessage]', e, m)
+              return null
+            }
+          })
+          .filter((m: MessageItem | null): m is MessageItem => m !== null)
+        const seen = new Set(state.items.map((item) => item.id))
+        for (const item of mapped) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id)
+            state.items.push(item)
+          }
+        }
+        pinnedPageState.set(chatId, state)
+        const nextFrom = Number(u.next_from_message_id) || 0
+        const canLoadMore =
+          state.pages < 10 &&
+          arr.length > 0 &&
+          nextFrom > 0 &&
+          state.items.length < state.total
+        if (canLoadMore) {
+          requestPinnedPage(chatId, seq, nextFrom, 0)
+          break
+        }
+        pinnedPageState.delete(chatId)
+        allPinnedMessages.value[chatId] = state.items
+        pinnedMessagesLoading.value[chatId] = false
+        pinnedMessagesError.value[chatId] = ''
         break
       }
 
@@ -1233,6 +1338,18 @@ export const useTelegramStore = defineStore('telegram', () => {
       text = m.content.caption?.text || ''
       html = formatTextHtml(text, m.content.caption?.entities)
       const video = m.content.video
+      // messageVideo.video is the playable file itself in TDLib 1.8.72.
+      // Older schemas wrapped it as { file }; support both shapes.
+      videoFile = video?.video?.file ?? video?.video
+      if (videoFile?.id) {
+        const cachedVideo = getCachedMedia(videoFile.id)
+        if (cachedVideo) {
+          videoUrl = cachedVideo
+        } else if (videoFile.local?.is_downloading_completed && videoFile.local.path) {
+          videoUrl = media.localMediaUrl(videoFile.local.path)
+          cacheMedia(videoFile.id, videoUrl)
+        }
+      }
       const file = video?.thumbnail?.file
       if (file?.id) {
         photoFileId = file.id
@@ -1261,7 +1378,7 @@ export const useTelegramStore = defineStore('telegram', () => {
         if (cachedVideo) {
           videoUrl = cachedVideo
         } else if (videoFile.local?.is_downloading_completed && videoFile.local.path) {
-          videoUrl = `/tdmedia/?path=${encodeURIComponent(videoFile.local.path)}`
+          videoUrl = media.localMediaUrl(videoFile.local.path)
           cacheMedia(videoFile.id, videoUrl)
         }
       }
@@ -1311,8 +1428,8 @@ export const useTelegramStore = defineStore('telegram', () => {
             samples.push(Math.round(14 + (val / 31) * 86))
           }
           if (samples.length > 0) {
-            voiceWaveform = Array.from({ length: 28 }, (_, i) => {
-              const idx = Math.min(samples.length - 1, Math.floor((i * samples.length) / 28))
+            voiceWaveform = Array.from({ length: 36 }, (_, i) => {
+              const idx = Math.min(samples.length - 1, Math.floor((i * samples.length) / 36))
               return samples[idx]
             })
           }
@@ -2297,6 +2414,31 @@ export const useTelegramStore = defineStore('telegram', () => {
     requestHistory(chatId, topicId, visible[0].id, HISTORY_MORE)
   }
 
+  function requestPinnedPage(chatId: number, seq: number, fromMessageId = 0, offset = 0) {
+    void tdlib.searchChatMessages({
+      chat_id: chatId,
+      topic_id: null,
+      query: '',
+      sender_id: null,
+      from_message_id: fromMessageId,
+      offset,
+      limit: 100,
+      filter: { '@type': 'searchMessagesFilterPinned' },
+      '@extra': `pinned-list:${chatId}:${seq}`,
+    } as any)
+  }
+
+  function loadPinnedMessages(chatId: number) {
+    if (!chatId || pinnedMessagesLoading.value[chatId]) return
+    const seq = ++pinnedSeq
+    pinnedRequestSeq.set(chatId, seq)
+    pinnedPageState.delete(chatId)
+    pinnedMessagesLoading.value[chatId] = true
+    pinnedMessagesError.value[chatId] = ''
+    allPinnedMessages.value[chatId] = []
+    requestPinnedPage(chatId, seq, 0, 0)
+  }
+
   async function togglePin(chatId: number, messageId: number, shouldPin: boolean) {
     try {
       if (shouldPin) {
@@ -2408,6 +2550,11 @@ export const useTelegramStore = defineStore('telegram', () => {
     delete chats.value[chatId]
     delete messages.value[chatId]
     delete pinnedMessages.value[chatId]
+    delete allPinnedMessages.value[chatId]
+    delete pinnedMessagesLoading.value[chatId]
+    delete pinnedMessagesError.value[chatId]
+    pinnedRequestSeq.delete(chatId)
+    pinnedPageState.delete(chatId)
     if (activeChatId.value === chatId) activeChatId.value = null
     if (activeForumChatId.value === chatId) activeForumChatId.value = null
   }
@@ -2498,6 +2645,10 @@ export const useTelegramStore = defineStore('telegram', () => {
       if (pinnedMessages.value[chatId]?.id === messageId) {
         pinnedMessages.value[chatId] = null
       }
+      const pinnedList = allPinnedMessages.value[chatId]
+      if (pinnedList?.some((item) => item.id === messageId)) {
+        allPinnedMessages.value[chatId] = pinnedList.filter((item) => item.id !== messageId)
+      }
     } catch (e) {
       notifyError(errorMessage(e))
     }
@@ -2520,6 +2671,12 @@ export const useTelegramStore = defineStore('telegram', () => {
       chats.value = {}
       messages.value = {}
       pinnedMessages.value = {}
+      allPinnedMessages.value = {}
+      pinnedMessagesLoading.value = {}
+      pinnedMessagesError.value = {}
+      pinnedRequestSeq.clear()
+      pinnedPageState.clear()
+      replyPreviews.value = {}
       topics.value = {}
       profiles.value = {}
       userAvatars.value = {}
@@ -2584,6 +2741,9 @@ export const useTelegramStore = defineStore('telegram', () => {
     activeTopicId,
     topics,
     pinnedMessages,
+    allPinnedMessages,
+    pinnedMessagesLoading,
+    pinnedMessagesError,
     activeVideoNote,
     activeSessions,
     storageSizeBytes,
@@ -2622,6 +2782,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     sendDocument,
     toggleReaction,
     togglePin,
+    loadPinnedMessages,
     toggleMute,
     toggleArchive,
     toggleChatPin,

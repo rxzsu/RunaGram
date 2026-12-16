@@ -310,6 +310,16 @@
   box-shadow: none !important;
 }
 
+/* Stickers and GIFs float freely, without the message bubble outline. */
+.msg-bubble.msg-bare,
+[data-message-style="flat"] .msg-bubble.msg-bare:not(.feed),
+[data-message-style="compact"] .msg-bubble.msg-bare:not(.feed) {
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
 .rich-text a { color: var(--accent-2, #64d2ff); }
 .rich-text blockquote { border-left-color: var(--accent, #0a84ff); }
 [data-themed] ::-webkit-scrollbar-thumb { background: var(--overlay-3); }

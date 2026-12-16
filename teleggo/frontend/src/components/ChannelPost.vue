@@ -4,6 +4,7 @@ import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { formatCount, formatFeedDate } from '../utils/format'
 import { escapeHtml } from '../utils/richtext'
 import ForwardHeader from './ForwardHeader.vue'
+import MessageActions from './MessageActions.vue'
 
 const props = defineProps<{
   msg: MessageItem
@@ -276,25 +277,15 @@ onBeforeUnmount(() => {
       </svg>
     </button>
 
-    <div
-      :class="[
-        'pointer-events-none absolute -top-4 right-0 flex items-center gap-1 rounded-full border border-white/10 bg-[#1c1c20]/95 px-2 py-1 opacity-0 shadow-lg transition group-hover:pointer-events-auto group-hover:opacity-100',
-      ]"
-    >
-      <button @click="emit('reply')" class="px-1 text-[11px] text-white/75 hover:text-white" title="Ответить">↩</button>
-      <button @click="emit('forward')" class="px-1 text-[11px] text-white/75 hover:text-white" title="Переслать">↗</button>
-      <button
-        @click="emit('pin')"
-        class="flex items-center px-1 text-white/75 hover:text-white"
-        :title="props.msg.isPinned ? 'Открепить' : 'Закрепить'"
-      >
-        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 17v5" stroke-linecap="round" />
-          <path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z" stroke-linejoin="round" />
-        </svg>
-      </button>
-      <button v-if="props.msg.isOutgoing" @click="emit('edit')" class="px-1 text-[11px] text-white/75 hover:text-white" title="Изменить">✎</button>
-      <button @click="emit('remove')" class="px-1 text-[11px] text-[#ff453a]/85 hover:text-[#ff453a]" title="Удалить">✕</button>
-    </div>
+    <MessageActions
+      :msg="props.msg"
+      :outgoing="true"
+      @reply="emit('reply')"
+      @forward="emit('forward')"
+      @pin="emit('pin')"
+      @edit="emit('edit')"
+      @remove="emit('remove')"
+      @react="emit('react', $event)"
+    />
   </div>
 </template>

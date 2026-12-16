@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { TeleggoService } from '../../bindings/teleggo'
-import { formatDateLabel, getInitials } from '../utils/format'
+import { formatDateLabel, formatTime, getInitials } from '../utils/format'
 import MessageBubble from './MessageBubble.vue'
 import ChannelPost from './ChannelPost.vue'
 import ImagePreview from './ImagePreview.vue'
@@ -28,7 +28,9 @@ const messageInputRef = ref<HTMLInputElement | null>(null)
 const showScrollDown = ref(false)
 const stickToBottom = ref(true)
 const isDragging = ref(false)
-const pinnedFlash = ref(false)
+const flashMessageId = ref<number | null>(null)
+let flashTimer: ReturnType<typeof setTimeout> | undefined
+const pinnedArchiveOpen = ref(false)
 const editingMessage = ref<MessageItem | null>(null)
 const forwardingMessage = ref<MessageItem | null>(null)
 const forwardTarget = ref<number | null>(null)
@@ -97,10 +99,37 @@ const previewCounter = computed(() =>
     : ''
 )
 
+const previewLoading = computed(() => {
+  const msg = previewMsg.value
+  if (!msg) return false
+  if (msg.isVideo) return !!msg.videoLoading && !msg.videoUrl
+  return !!msg.photoFullFile && !msg.photoFullUrl
+})
+
+const previewError = computed(() => {
+  const msg = previewMsg.value
+  if (!msg) return false
+  if (msg.isVideo) {
+    return !!msg.videoError || (!msg.videoUrl && !msg.videoLoading && !msg.videoFile?.id)
+  }
+  return false
+})
+
 function stepPreview(delta: number) {
   const next = albumItems.value[albumIndex.value + delta]
   if (!next) return
   onPreview(next.photoUrl || '', next)
+}
+
+function retryPreview() {
+  const msg = previewMsg.value
+  if (!msg) return
+  if (msg.isVideo) {
+    if (msg.videoError) msg.videoError = false
+    tg.openVideoNote(msg)
+  } else {
+    tg.openPhotoPreview(msg)
+  }
 }
 
 function closePreview() {
@@ -117,13 +146,15 @@ watch(
   },
 )
 
-const jumpToPinned = async () => {
-  const chatId = tg.activeChatId
-  if (!chatId) return
-  const pinned = tg.pinnedMessages[chatId]
-  if (!pinned) return
-
-  let el = messagesRef.value?.querySelector<HTMLElement>(`[data-message-id="${pinned.id}"]`) ?? null
+async function jumpToMessage(
+  chatId: number,
+  target: MessageItem | null | undefined,
+  errorText = 'Сообщение не удалось загрузить'
+) {
+  if (!chatId || !target) return
+  const findEl = () =>
+    messagesRef.value?.querySelector<HTMLElement>(`[data-message-id="${target.id}"]`) ?? null
+  let el = findEl()
   for (let page = 0; !el && page < 15 && tg.activeChatId === chatId; page++) {
     const beforeCount = tg.activeMessages.length
     tg.loadMoreHistory(chatId)
@@ -132,17 +163,82 @@ const jumpToPinned = async () => {
       if (!tg.activeHistoryLoading) break
     }
     await nextTick()
-    el = messagesRef.value?.querySelector<HTMLElement>(`[data-message-id="${pinned.id}"]`) ?? null
+    if (tg.activeChatId !== chatId) return
+    el = findEl()
     if (!el && tg.activeMessages.length === beforeCount) break
   }
 
   if (!el) {
-    tg.notifyError('Закреплённое сообщение не удалось загрузить')
+    tg.notifyError(errorText)
     return
   }
   el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  pinnedFlash.value = true
-  setTimeout(() => { pinnedFlash.value = false }, 1200)
+  flashMessageId.value = target.id
+  if (flashTimer) clearTimeout(flashTimer)
+  flashTimer = setTimeout(() => {
+    flashMessageId.value = null
+    flashTimer = undefined
+  }, 1400)
+}
+
+const jumpToPinned = () => {
+  const chatId = tg.activeChatId
+  if (!chatId) return
+  void jumpToMessage(chatId, tg.pinnedMessages[chatId], 'Закреплённое сообщение не удалось загрузить')
+}
+
+const pinnedArchiveItems = computed(() => {
+  const chatId = tg.activeChatId
+  return chatId ? (tg.allPinnedMessages[chatId] ?? []) : []
+})
+
+const pinnedArchiveLoading = computed(() => {
+  const chatId = tg.activeChatId
+  return chatId ? !!tg.pinnedMessagesLoading[chatId] : false
+})
+
+const pinnedArchiveError = computed(() => {
+  const chatId = tg.activeChatId
+  return chatId ? (tg.pinnedMessagesError[chatId] ?? '') : ''
+})
+
+function openPinnedArchive() {
+  const chatId = tg.activeChatId
+  if (!chatId) return
+  pinnedArchiveOpen.value = true
+  tg.loadPinnedMessages(chatId)
+}
+
+function closePinnedArchive() {
+  pinnedArchiveOpen.value = false
+}
+
+function onPinnedBarClick(e: MouseEvent) {
+  if (e.shiftKey) {
+    e.preventDefault()
+    openPinnedArchive()
+    return
+  }
+  void jumpToPinned()
+}
+
+function openPinnedItem(item: MessageItem) {
+  const chatId = tg.activeChatId
+  pinnedArchiveOpen.value = false
+  if (chatId) void jumpToMessage(chatId, item, 'Закреплённое сообщение не удалось загрузить')
+}
+
+function messagePreviewText(msg: MessageItem): string {
+  if (msg.text) return msg.text
+  if (msg.isSticker) return msg.giftInfo?.emoji || 'Стикер'
+  if (msg.isVideoNote) return 'Видеосообщение'
+  if (msg.isVideo) return 'Видео'
+  if (msg.isAnimation) return 'GIF'
+  if (msg.isVoiceNote) return 'Голосовое сообщение'
+  if (msg.documentName) return msg.documentName
+  if (msg.photoUrl) return 'Фото'
+  if (msg.giftInfo) return 'Подарок'
+  return 'Сообщение'
 }
 
 const onReply = (chatId: number, messageId: number) => {
@@ -185,6 +281,7 @@ watch(
     pendingAttachments.value = []
     editingMessage.value = null
     forwardingMessage.value = null
+    pinnedArchiveOpen.value = false
     messageInput.value = ''
     stickToBottom.value = true
     showScrollDown.value = false
@@ -338,12 +435,17 @@ const handlePaste = async (e: ClipboardEvent) => {
 }
 
 const handleKeydown = (e: KeyboardEvent) => {
-  if (previewImageUrl.value) {
+  if (e.key === 'Escape' && pinnedArchiveOpen.value) {
+    pinnedArchiveOpen.value = false
+    return
+  }
+  const previewIsOpen = !!previewImageUrl.value || !!previewMsg.value
+  if (previewIsOpen) {
     if (e.key === 'ArrowLeft') { e.preventDefault(); stepPreview(-1); return }
     if (e.key === 'ArrowRight') { e.preventDefault(); stepPreview(1); return }
   }
   if (e.key === 'Escape') {
-    if (previewImageUrl.value) closePreview()
+    if (previewIsOpen) closePreview()
     else if (tg.profileUserId) tg.closeUserProfile()
     else if (forwardingMessage.value) forwardingMessage.value = null
     else if (editingMessage.value) cancelEdit()
@@ -371,6 +473,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('paste', handlePaste)
   window.removeEventListener('keydown', handleKeydown)
+  if (flashTimer) clearTimeout(flashTimer)
 })
 
 const handleFileSelect = async (e: Event) => {
@@ -524,9 +627,14 @@ const activeStatusText = computed(() => {
             alt=""
             class="h-6 w-6 shrink-0 rounded-full object-cover"
           />
-          <button type="button" class="min-w-0 flex-1 text-left" @click="jumpToPinned">
+          <button
+            type="button"
+            class="min-w-0 flex-1 text-left"
+            title="Перейти к закреплённому · Shift+ЛКМ — все закреплённые"
+            @click="onPinnedBarClick"
+          >
             <div class="truncate text-[11.5px] font-medium text-white/90">
-              {{ tg.pinnedMessages[tg.activeChatId]?.text || (tg.pinnedMessages[tg.activeChatId]?.isVideoNote ? 'Видеосообщение' : tg.pinnedMessages[tg.activeChatId]?.isVideo ? 'Видео' : tg.pinnedMessages[tg.activeChatId]?.photoUrl ? 'Фото' : 'Закреп') }}
+              {{ tg.pinnedMessages[tg.activeChatId]?.text || (tg.pinnedMessages[tg.activeChatId]?.isVideoNote ? 'Видеосообщение' : tg.pinnedMessages[tg.activeChatId]?.isVideo ? 'Видео' : tg.pinnedMessages[tg.activeChatId]?.photoUrl ? 'Фото' : tg.pinnedMessages[tg.activeChatId]?.isSticker ? (tg.pinnedMessages[tg.activeChatId]?.text || 'Стикер') : 'Закреп') }}
             </div>
           </button>
           <button
@@ -595,7 +703,7 @@ const activeStatusText = computed(() => {
             :data-message-id="entry.lead.id"
             :class="[
               'message-row',
-              pinnedFlash && tg.pinnedMessages[tg.activeChatId || 0]?.id === entry.lead.id ? 'ring-2 ring-[#0a84ff]/60 rounded-2xl' : '',
+              flashMessageId === entry.lead.id ? 'ring-2 ring-[#0a84ff]/60 rounded-2xl' : '',
             ]"
             :is-read="tg.isMessageRead(entry.lead.id)"
             @preview="onPreview"
@@ -614,7 +722,7 @@ const activeStatusText = computed(() => {
             :data-message-id="entry.lead.id"
             :class="[
               'message-row',
-              pinnedFlash && tg.pinnedMessages[tg.activeChatId || 0]?.id === entry.lead.id ? 'ring-2 ring-[#0a84ff]/60 rounded-2xl' : '',
+              flashMessageId === entry.lead.id ? 'ring-2 ring-[#0a84ff]/60 rounded-2xl' : '',
             ]"
             :show-sender="!entry.lead.isOutgoing && !tg.activeChat?.isPrivate"
             :is-read="tg.isMessageRead(entry.lead.id)"
@@ -748,6 +856,113 @@ const activeStatusText = computed(() => {
     </template>
 
     <div
+      v-if="pinnedArchiveOpen"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+      @click.self="closePinnedArchive"
+    >
+      <div class="ios-glass flex max-h-[68vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-white/12 bg-[#141418]/95 shadow-2xl">
+        <div class="flex items-center gap-2 border-b border-white/[0.08] px-4 py-3">
+          <div class="min-w-0 flex-1">
+            <div class="text-[13px] font-semibold text-white">Закреплённые сообщения</div>
+            <div class="text-[10.5px] text-white/45">
+              {{ pinnedArchiveItems.length ? `Закреплено: ${pinnedArchiveItems.length}` : (tg.activeChat?.title || '') }}
+            </div>
+          </div>
+          <button
+            type="button"
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] text-white/50 transition hover:bg-white/10 hover:text-white"
+            title="Обновить"
+            @click="tg.loadPinnedMessages(tg.activeChatId || 0)"
+          >
+            ↻
+          </button>
+          <button
+            type="button"
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] text-white/50 transition hover:bg-white/10 hover:text-white"
+            title="Закрыть"
+            @click="closePinnedArchive"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="min-h-0 flex-1 overflow-y-auto p-2">
+          <div
+            v-if="pinnedArchiveLoading"
+            class="flex items-center justify-center gap-2 px-3 py-6 text-[12px] text-white/55"
+          >
+            <span class="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-[#64d2ff]" />
+            Загружаем закреплённые…
+          </div>
+          <div
+            v-else-if="pinnedArchiveError"
+            class="flex flex-col items-center gap-2 px-3 py-5 text-center text-[12px] text-white/55"
+          >
+            <span>{{ pinnedArchiveError }}</span>
+            <button
+              type="button"
+              class="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] text-white transition hover:bg-white/20"
+              @click="tg.loadPinnedMessages(tg.activeChatId || 0)"
+            >
+              Повторить
+            </button>
+          </div>
+          <div
+            v-else-if="pinnedArchiveItems.length === 0"
+            class="px-3 py-6 text-center text-[12px] text-white/45"
+          >
+            Закреплённых сообщений нет
+          </div>
+          <div v-else class="space-y-0.5">
+            <div
+              v-for="item in pinnedArchiveItems"
+              :key="item.id"
+              class="group flex items-start gap-2 rounded-2xl px-2 py-1.5 transition hover:bg-white/[0.06]"
+            >
+              <button
+                type="button"
+                class="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+                @click="openPinnedItem(item)"
+              >
+                <img
+                  v-if="item.photoUrl"
+                  :src="item.photoUrl"
+                  alt=""
+                  class="h-10 w-10 shrink-0 rounded-xl object-cover"
+                />
+                <span
+                  v-else
+                  class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-[15px] text-white/70"
+                >
+                  {{ item.isSticker ? (item.text.slice(0, 2) || '🌟') : (item.isVoiceNote ? '◉' : item.isVideo || item.isAnimation ? '▶' : item.documentName ? '📄' : '💬') }}
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="flex items-center gap-2">
+                    <span class="truncate text-[11.5px] font-semibold text-[#64d2ff]">
+                      {{ item.senderName || 'Сообщение' }}
+                    </span>
+                    <span class="ml-auto shrink-0 text-[10px] tabular-nums text-white/35">{{ formatTime(item.date) }}</span>
+                  </span>
+                  <span class="mt-0.5 line-clamp-2 break-words text-[12px] leading-snug text-white/80">
+                    {{ messagePreviewText(item) }}
+                  </span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] text-white/30 opacity-100 transition hover:bg-white/10 hover:text-white sm:opacity-0 sm:group-hover:opacity-100"
+                title="Открепить"
+                @click.stop="tg.togglePin(item.chatId, item.id, false)"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
       v-if="forwardingMessage"
       class="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
       @click.self="forwardingMessage = null"
@@ -806,12 +1021,14 @@ const activeStatusText = computed(() => {
       :url="previewImageUrl"
       :video-url="previewMsg?.videoUrl"
       :is-video="!!previewMsg?.isVideo"
-      :loading="!!previewMsg?.photoFullFile && !previewMsg.photoFullUrl && !previewMsg.isVideo"
+      :loading="previewLoading"
+      :error="previewError"
       :has-prev="hasPrevPreview"
       :has-next="hasNextPreview"
       :counter="previewCounter"
       @prev="stepPreview(-1)"
       @next="stepPreview(1)"
+      @retry="retryPreview"
       @close="closePreview"
     />
     <UserProfile />
