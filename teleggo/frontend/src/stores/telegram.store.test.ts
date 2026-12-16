@@ -1025,4 +1025,223 @@ describe('pinned message archive', () => {
     expect(tg.pinnedMessagesError[46]).toBe('')
     expect(sentRequests.filter((r) => r['@type'] === 'searchChatMessages').length).toBe(2)
   })
+
+  test('unpinning the newest pinned message asks TDLib for the next one', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+
+    flushBatch([{ ...textMessage(70, 5, 'Закреплённое'), '@extra': 'pinned:70' }])
+    await wait(20)
+    expect(tg.pinnedMessages[70]?.id).toBe(5)
+
+    flushBatch([{ '@type': 'updateMessageIsPinned', chat_id: 70, message_id: 5, is_pinned: false }])
+    await wait(20)
+    const refresh = sentRequests.find(
+      (r) => r['@type'] === 'getChatPinnedMessage' && r['@extra'] === 'pinned:70'
+    )
+    expect(refresh).toBeTruthy()
+
+    // Nothing is pinned any more: TDLib answers 404 and the bar disappears.
+    flushBatch([{ '@type': 'error', code: 404, message: 'Not Found', '@extra': 'pinned:70' }])
+    await wait(20)
+    expect(tg.pinnedMessages[70]).toBeNull()
+  })
+})
+
+describe('jump to message', () => {
+  async function openJumpChat() {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(61, 'Jump chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 61, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await wait(40)
+    await tg.selectChat(61)
+    await wait(40)
+    const history = sentRequests.find(
+      (r) => r['@type'] === 'getChatHistory' && String(r['@extra'] || '').startsWith('history:')
+    )!
+    flushBatch([
+      {
+        '@type': 'messages',
+        '@extra': history['@extra'],
+        messages: [textMessage(61, 100, 'Новейшее', false), textMessage(61, 99, 'Последнее', false)],
+      },
+    ])
+    await wait(40)
+    sentRequests.length = 0
+    return tg
+  }
+
+  test('loads a context window in one request and merges it in order', async () => {
+    const tg = await openJumpChat()
+    expect(tg.activeMessages.map((m) => m.id)).toEqual([99, 100])
+
+    const promise = tg.loadHistoryAround(61, 50)
+    const req = sentRequests.find((r) => r['@type'] === 'getChatHistory')!
+    expect(req).toBeTruthy()
+    expect(req.from_message_id).toBe(50)
+    expect(req.offset).toBe(-20)
+    expect(req.limit).toBe(40)
+    expect(req['@extra']).toMatch(/^jump:61:\d+$/)
+
+    flushBatch([
+      {
+        '@type': 'messages',
+        '@extra': req['@extra'],
+        messages: [
+          textMessage(61, 49, 'Старше', false),
+          textMessage(61, 50, 'Цель', false),
+          textMessage(61, 51, 'Новее цели', false),
+        ],
+      },
+    ])
+    await expect(promise).resolves.toBe(true)
+    await wait(20)
+    expect(tg.activeMessages.map((m) => m.id)).toEqual([49, 50, 51, 99, 100])
+  })
+
+  test('resolves immediately without a request when the message is already loaded', async () => {
+    const tg = await openJumpChat()
+    await expect(tg.loadHistoryAround(61, 99)).resolves.toBe(true)
+    expect(sentRequests.filter((r) => r['@type'] === 'getChatHistory').length).toBe(0)
+  })
+
+  test('resolves false when TDLib rejects the request', async () => {
+    const tg = await openJumpChat()
+    const promise = tg.loadHistoryAround(61, 40)
+    const req = sentRequests.find((r) => r['@type'] === 'getChatHistory')!
+    flushBatch([{ '@type': 'error', code: 400, message: 'Message not found', '@extra': req['@extra'] }])
+    await expect(promise).resolves.toBe(false)
+  })
+})
+
+describe('custom emoji', () => {
+  test('inline custom emoji requests stickers and exposes the downloaded file', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+
+    const emojiText = 'hi 😀'
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(51, 'Emoji chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 51, chat_list: { '@type': 'chatListMain' } },
+      {
+        '@type': 'updateNewMessage',
+        message: {
+          ...textMessage(51, 1, emojiText, false),
+          content: {
+            '@type': 'messageText',
+            text: {
+              '@type': 'formattedText',
+              text: emojiText,
+              entities: [
+                {
+                  offset: 3,
+                  length: 2,
+                  type: { '@type': 'textEntityTypeCustomEmoji', custom_emoji_id: '9001' },
+                },
+              ],
+            },
+          },
+        },
+      },
+    ])
+    await wait(60)
+    await tg.selectChat(51)
+    await wait(40)
+
+    const req = sentRequests.find((r) => r['@type'] === 'getCustomEmojiStickers')
+    expect(req).toBeTruthy()
+    expect(req.custom_emoji_ids).toEqual(['9001'])
+    expect(req['@extra']).toBe('custom-emoji')
+
+    const msg = tg.activeMessages.find((m) => m.id === 1)!
+    expect(msg.html).toContain('data-emoji-id="9001"')
+    expect(tg.customEmojiAssets['9001']).toBeUndefined()
+
+    flushBatch([
+      {
+        '@type': 'stickers',
+        '@extra': 'custom-emoji',
+        stickers: [
+          {
+            '@type': 'sticker',
+            id: '9001',
+            format: { '@type': 'stickerFormatTgs' },
+            full_type: { '@type': 'stickerFullTypeCustomEmoji', custom_emoji_id: '9001', needs_repainting: false },
+            sticker: {
+              id: 501,
+              size: 1000,
+              local: { is_downloading_completed: false, is_downloading_active: true, path: '' },
+            },
+          },
+        ],
+      },
+    ])
+    await wait(60)
+    expect(sentRequests.some((r) => r['@type'] === 'downloadFile' && r.file_id === 501)).toBe(true)
+
+    flushBatch([
+      {
+        '@type': 'updateFile',
+        file: { id: 501, size: 1000, local: { is_downloading_completed: true, path: 'C:/td/emoji/9001.tgs' } },
+      },
+    ])
+    await wait(40)
+    expect(tg.customEmojiAssets['9001']?.kind).toBe('tgs')
+    expect(tg.customEmojiAssets['9001']?.url).toContain('/tdmedia/?path=')
+  })
+
+  test('messageAnimatedEmoji renders big and uses the embedded sticker', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(52, 'Big emoji') },
+      { '@type': 'updateChatAddedToList', chat_id: 52, chat_list: { '@type': 'chatListMain' } },
+      {
+        '@type': 'updateNewMessage',
+        message: {
+          ...textMessage(52, 2, '😀', false),
+          content: {
+            '@type': 'messageAnimatedEmoji',
+            emoji: '😀',
+            animated_emoji: {
+              '@type': 'animatedEmoji',
+              sticker: {
+                '@type': 'sticker',
+                id: '777',
+                format: { '@type': 'stickerFormatWebm' },
+                full_type: { '@type': 'stickerFullTypeCustomEmoji', custom_emoji_id: '777', needs_repainting: false },
+                sticker: {
+                  id: 601,
+                  local: { is_downloading_completed: true, path: 'C:/td/emoji/777.webm' },
+                },
+              },
+            },
+          },
+        },
+      },
+    ])
+    await wait(60)
+    await tg.selectChat(52)
+    await wait(40)
+
+    const msg = tg.activeMessages.find((m) => m.id === 2)!
+    expect(msg.html).toContain('rt-emoji rt-emoji-big')
+    expect(msg.html).toContain('data-emoji-id="777"')
+    expect(tg.customEmojiAssets['777']?.kind).toBe('video')
+    expect(tg.customEmojiAssets['777']?.url).toContain('/tdmedia/?path=')
+    // The sticker was embedded in the message, no extra lookup is needed.
+    expect(sentRequests.some((r) => r['@type'] === 'getCustomEmojiStickers')).toBe(false)
+  })
 })

@@ -3,7 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { TeleggoService } from '../../bindings/teleggo'
 import { formatTime } from '../utils/format'
-import { escapeHtml } from '../utils/richtext'
+import { escapeHtml, resolveEmojiHtml } from '../utils/richtext'
+import { destroyTgsEmojis, hydrateTgsEmojis } from '../utils/customEmoji'
 import ForwardHeader from './ForwardHeader.vue'
 import MessageActions from './MessageActions.vue'
 
@@ -197,7 +198,19 @@ function scrollToReply() {
   el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 
-const bodyHtml = computed(() => props.msg.html ?? escapeHtml(props.msg.text))
+const bodyHtml = computed(() =>
+  resolveEmojiHtml(props.msg.html ?? escapeHtml(props.msg.text), tg.customEmojiAssets)
+)
+
+// TGS animations are canvas based and can't live inside v-html, so they are
+// mounted right after each HTML patch (and again when an emoji file finishes).
+async function hydrateEmojis() {
+  await nextTick()
+  void hydrateTgsEmojis(noteRoot.value)
+}
+watch(bodyHtml, hydrateEmojis)
+onMounted(hydrateEmojis)
+onBeforeUnmount(() => destroyTgsEmojis(noteRoot.value))
 // Reserve the real photo ratio while the file downloads, so a late thumbnail
 // never squashes or crops the message.
 const photoStyle = computed(() =>

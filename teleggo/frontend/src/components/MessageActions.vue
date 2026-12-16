@@ -36,7 +36,9 @@ function toggleMenu(e: MouseEvent) {
   const rect = trigger.getBoundingClientRect()
   const width = 184
   const height = 238
-  let left = props.outgoing ? rect.right - width : rect.left
+  // The trigger sits on the left edge of the message, so the menu opens from
+  // there and is clamped to stay inside the window.
+  let left = rect.left
   left = Math.max(8, Math.min(window.innerWidth - width - 8, left))
   let top = rect.bottom + 6
   if (top + height > window.innerHeight - 8) {
@@ -104,8 +106,12 @@ onBeforeUnmount(() => {
   <button
     ref="triggerRef"
     type="button"
-    class="absolute -top-2.5 z-20 flex h-5 w-5 items-center justify-center rounded-full border border-white/5 bg-[#141418]/75 text-white/45 opacity-0 shadow-sm backdrop-blur-md transition hover:border-white/15 hover:bg-[#25252b] hover:text-white focus-visible:opacity-100 group-hover:opacity-100"
-    :class="[open ? 'opacity-100' : '', props.outgoing ? 'right-1' : 'left-1']"
+    :class="[
+      'absolute -left-3 top-1.5 z-20 flex h-5 w-5 items-center justify-center rounded-full border border-white/10 bg-[#141418]/90 text-white/50 shadow-md backdrop-blur-md transition duration-150 ease-out hover:border-white/20 hover:bg-[#25252b] hover:text-white focus-visible:opacity-100',
+      open
+        ? 'pointer-events-auto translate-x-0 scale-100 opacity-100'
+        : 'pointer-events-none translate-x-2 scale-90 opacity-0 group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:scale-100 group-hover:opacity-100',
+    ]"
     title="Действия"
     aria-label="Действия с сообщением"
     @click.stop="toggleMenu"

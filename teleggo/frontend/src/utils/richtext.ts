@@ -61,6 +61,65 @@ function entityLink(entity: any, segment: string): string | null {
   return `<a href="${href}" target="_blank" rel="noopener noreferrer">${escapeHtml(segment)}</a>`
 }
 
+// Inline placeholder for a Telegram custom / animated emoji. The message HTML
+// is built before the sticker files are known, so the emoji is rendered as its
+// fallback character first and upgraded to an image/video/TGS animation once
+// the asset URL arrives (see utils/customEmoji.ts).
+export function emojiSpan(customEmojiId: string | number, fallback: string, big = false): string {
+  const id = escapeHtml(String(customEmojiId ?? ''))
+  const cls = big ? 'rt-emoji rt-emoji-big' : 'rt-emoji'
+  return `<span class="${cls}" data-emoji-id="${id}">${escapeHtml(fallback || '')}</span>`
+}
+
+export type CustomEmojiKind = 'image' | 'video' | 'tgs'
+
+export interface CustomEmojiAsset {
+  url: string
+  kind: CustomEmojiKind
+}
+
+// Matches the placeholder produced by emojiSpan().
+const EMOJI_SPAN_RE =
+  /<span class="rt-emoji([^"]*)" data-emoji-id="([^"]+)">([\s\S]*?)<\/span>/g
+
+// Swaps placeholder spans for the real sticker asset when its file is already
+// downloaded. Unknown ids keep their plain emoji character, so a message never
+// renders empty while the sticker is still loading.
+export function resolveEmojiHtml(
+  html: string,
+  assets: Record<string, CustomEmojiAsset | undefined>
+): string {
+  if (!html || html.indexOf('data-emoji-id=') === -1) return html
+  return html.replace(
+    EMOJI_SPAN_RE,
+    (whole, extraClass: string, id: string, fallback: string) => {
+      const asset = assets[id]
+      if (!asset?.url) return whole
+      const big = extraClass.includes('rt-emoji-big')
+      const cls = big ? 'rt-emoji rt-emoji-big' : 'rt-emoji'
+      if (asset.kind === 'video') {
+        return `<span class="${cls}"><video src="${asset.url}" autoplay loop muted playsinline></video></span>`
+      }
+      if (asset.kind === 'tgs') {
+        return `<span class="${cls} rt-emoji-tgs" data-tgs-src="${asset.url}">${fallback}</span>`
+      }
+      const alt = fallback.replace(/"/g, '&quot;')
+      return `<span class="${cls}"><img src="${asset.url}" alt="${alt}" draggable="false"></span>`
+    }
+  )
+}
+
+export function collectCustomEmojiIds(html: string | undefined): string[] {
+  if (!html || html.indexOf('data-emoji-id=') === -1) return []
+  const ids: string[] = []
+  const re = /data-emoji-id="([^"]+)"/g
+  let match: RegExpExecArray | null
+  while ((match = re.exec(html)) !== null) {
+    if (!ids.includes(match[1])) ids.push(match[1])
+  }
+  return ids
+}
+
 export function formatTextHtml(text: string, entities?: any[]): string {
   const source = text ?? ''
   if (!Array.isArray(entities) || entities.length === 0) return escapeHtml(source)
@@ -80,10 +139,18 @@ export function formatTextHtml(text: string, entities?: any[]): string {
     if (end <= start) continue
     const segment = source.slice(start, end)
     const active = entities.filter(
-      (e) => (e.offset ?? 0) <= start && start + (e.length ?? 0) >= end
+      (e) => (e.offset ?? 0) <= start && (e.offset ?? 0) + (e.length ?? 0) >= end
     )
-    const linkEntity = active.find((e) => entityLink(e, segment))
-    let rendered = linkEntity ? entityLink(linkEntity, segment)! : escapeHtml(segment)
+    const emojiEntity = active.find(
+      (e) => e?.type?.['@type'] === 'textEntityTypeCustomEmoji'
+    )
+    let rendered: string
+    if (emojiEntity) {
+      rendered = emojiSpan(emojiEntity.type.custom_emoji_id, segment)
+    } else {
+      const linkEntity = active.find((e) => entityLink(e, segment))
+      rendered = linkEntity ? entityLink(linkEntity, segment)! : escapeHtml(segment)
+    }
     const wrappers = active
       .map(entityTag)
       .filter((tag): tag is { open: string; close: string } => tag !== null)
@@ -115,7 +182,7 @@ export function renderRichText(node: any): string {
     case 'richTextAnchor':
     case 'richTextButton': return child()
     case 'richTextDiff': return `${child()}<del>${renderRichText(node.old_text)}</del>`
-    case 'richTextCustomEmoji': return escapeHtml(node.alternative_text || '')
+    case 'richTextCustomEmoji': return emojiSpan(node.custom_emoji_id, node.alternative_text || '')
     case 'richTextIcon': return ''
     case 'richTextMathematicalExpression': return renderLatex(node.expression || '')
     case 'richTextMention': return `<a href="https://t.me/${escapeHtml((node.username || '').replace(/^@/, ''))}">${child()}</a>`

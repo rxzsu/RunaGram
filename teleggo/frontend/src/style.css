@@ -32,6 +32,47 @@
   cursor: text;
 }
 
+/* Message text stays selectable/copyable inside the non-selectable app shell */
+.message-text,
+.message-text * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.message-text {
+  cursor: text;
+}
+.message-text ::selection {
+  background: rgba(10, 132, 255, 0.45);
+}
+
+/* Inline custom / animated emoji (rendered inside message HTML) */
+.rich-text .rt-emoji {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.3em;
+  height: 1.3em;
+  margin: 0 1px;
+  vertical-align: -0.32em;
+  line-height: 1;
+  overflow: hidden;
+}
+.rich-text .rt-emoji img,
+.rich-text .rt-emoji video,
+.rich-text .rt-emoji canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.rich-text .rt-emoji.rt-emoji-big {
+  width: 96px;
+  height: 96px;
+  margin: 2px 0;
+  vertical-align: middle;
+}
+
 /* iOS / macOS Frosted Glass */
 .ios-glass {
   background: rgba(28, 28, 32, 0.62);

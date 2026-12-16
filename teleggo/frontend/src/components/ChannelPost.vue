@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { formatCount, formatFeedDate } from '../utils/format'
-import { escapeHtml } from '../utils/richtext'
+import { escapeHtml, resolveEmojiHtml } from '../utils/richtext'
+import { destroyTgsEmojis, hydrateTgsEmojis } from '../utils/customEmoji'
 import ForwardHeader from './ForwardHeader.vue'
 import MessageActions from './MessageActions.vue'
 
@@ -80,14 +81,23 @@ const emit = defineEmits<{
 }>()
 
 const tg = useTelegramStore()
-const bodyHtml = computed(() => props.msg.html ?? escapeHtml(props.msg.text))
+const bodyHtml = computed(() =>
+  resolveEmojiHtml(props.msg.html ?? escapeHtml(props.msg.text), tg.customEmojiAssets)
+)
+const noteRoot = ref<HTMLElement | null>(null)
+async function hydrateEmojis() {
+  await nextTick()
+  void hydrateTgsEmojis(noteRoot.value)
+}
+watch(bodyHtml, hydrateEmojis)
+onMounted(hydrateEmojis)
+onBeforeUnmount(() => destroyTgsEmojis(noteRoot.value))
 const photoStyle = computed(() =>
   props.msg.photoWidth && props.msg.photoHeight
     ? { aspectRatio: `${props.msg.photoWidth} / ${props.msg.photoHeight}` }
     : undefined
 )
 const noteVideoRef = ref<HTMLVideoElement | null>(null)
-const noteRoot = ref<HTMLElement | null>(null)
 let noteObserver: IntersectionObserver | null = null
 
 function toggleNoteVideo() {

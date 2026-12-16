@@ -20,7 +20,15 @@ import {
   toTopicId,
   type ReactionItem,
 } from '../utils/telegram'
-import { formatTextHtml, renderRichBlocks, richMessagePlainText } from '../utils/richtext'
+import {
+  collectCustomEmojiIds,
+  emojiSpan,
+  formatTextHtml,
+  renderRichBlocks,
+  richMessagePlainText,
+  type CustomEmojiAsset,
+  type CustomEmojiKind,
+} from '../utils/richtext'
 import { createMediaController } from './telegram/media'
 
 export type { ReactionItem } from '../utils/telegram'
@@ -239,6 +247,9 @@ export const useTelegramStore = defineStore('telegram', () => {
   const availableGifts = ref<CatalogGift[]>([])
   const availableGiftsLoading = ref(false)
   const giftImages = ref<Record<number, string>>({})
+  // Downloaded custom / animated emoji assets keyed by custom_emoji_id (string,
+  // because TDLib encodes int64 as JSON strings).
+  const customEmojiAssets = ref<Record<string, CustomEmojiAsset>>({})
   const starBalance = ref(0)
   const pendingGiftSend = ref(false)
   const replyingTo = ref<MessageItem | null>(null)
@@ -258,7 +269,114 @@ export const useTelegramStore = defineStore('telegram', () => {
     loadVideoNote,
     ensureGiftImage,
     trackFileField,
+    requestFileDownload,
+    localMediaUrl,
   } = media
+
+  // ---- Custom / animated emoji -------------------------------------------
+  const requestedCustomEmojis = new Set<string>()
+  const pendingCustomEmojiIds: string[] = []
+  let customEmojiFlushTimer: ReturnType<typeof setTimeout> | undefined
+  // Sticker file id -> emoji id + rendering kind, so updateFile completions can
+  // be routed straight to the inline emoji asset map.
+  const customEmojiFiles = new Map<number, { id: string; kind: CustomEmojiKind }>()
+  const CUSTOM_EMOJI_BATCH = 100
+  const CUSTOM_EMOJI_PRIORITY = 24
+
+  function customEmojiKind(format: string | undefined): CustomEmojiKind {
+    if (format === 'stickerFormatTgs') return 'tgs'
+    if (format === 'stickerFormatWebm') return 'video'
+    return 'image'
+  }
+
+  function customEmojiIdOf(sticker: any): string {
+    const full = sticker?.full_type
+    if (full?.['@type'] === 'stickerFullTypeCustomEmoji' && full.custom_emoji_id != null) {
+      return String(full.custom_emoji_id)
+    }
+    return sticker?.id != null ? String(sticker.id) : ''
+  }
+
+  function applyCustomEmojiFile(id: string, kind: CustomEmojiKind, file: any) {
+    if (!id || !file?.id) return
+    const cached = getCachedMedia(file.id)
+    if (cached) {
+      if (customEmojiAssets.value[id]?.url !== cached) customEmojiAssets.value[id] = { url: cached, kind }
+      return
+    }
+    customEmojiFiles.set(file.id, { id, kind })
+    if (file.local?.is_downloading_completed && file.local.path) {
+      const url = localMediaUrl(file.local.path)
+      cacheMedia(file.id, url)
+      customEmojiAssets.value[id] = { url, kind }
+      return
+    }
+    requestFileDownload(file.id, CUSTOM_EMOJI_PRIORITY)
+  }
+
+  // Registers a sticker object that is already known (e.g. messageAnimatedEmoji)
+  // without asking TDLib for it again.
+  function registerCustomEmojiSticker(sticker: any) {
+    const id = customEmojiIdOf(sticker)
+    if (!id) return
+    requestedCustomEmojis.add(id)
+    const kind = customEmojiKind(sticker?.format?.['@type'])
+    const file = sticker?.sticker
+    if (file?.id) applyCustomEmojiFile(id, kind, file)
+  }
+
+  function flushCustomEmojiRequests() {
+    customEmojiFlushTimer = undefined
+    if (pendingCustomEmojiIds.length === 0) return
+    const batch = pendingCustomEmojiIds.splice(0, CUSTOM_EMOJI_BATCH)
+    if (pendingCustomEmojiIds.length > 0) {
+      customEmojiFlushTimer = setTimeout(flushCustomEmojiRequests, 0)
+    }
+    void tdlib.getCustomEmojiStickers({
+      custom_emoji_ids: batch,
+      '@extra': 'custom-emoji',
+    } as any)
+  }
+
+  // Scans message HTML for inline custom emoji placeholders and resolves their
+  // sticker files once per emoji id.
+  function registerCustomEmojis(html: string | undefined) {
+    const ids = collectCustomEmojiIds(html)
+    if (ids.length === 0) return
+    let queued = false
+    for (const id of ids) {
+      if (!id || requestedCustomEmojis.has(id)) continue
+      requestedCustomEmojis.add(id)
+      pendingCustomEmojiIds.push(id)
+      queued = true
+    }
+    if (queued && customEmojiFlushTimer === undefined) {
+      customEmojiFlushTimer = setTimeout(flushCustomEmojiRequests, 0)
+    }
+  }
+
+  function handleCustomEmojiFile(file: any) {
+    if (!file?.id) return
+    const ref = customEmojiFiles.get(file.id)
+    if (!ref) return
+    if (!file.local?.is_downloading_completed || !file.local.path) return
+    const url = localMediaUrl(file.local.path)
+    cacheMedia(file.id, url)
+    if (customEmojiAssets.value[ref.id]?.url !== url) {
+      customEmojiAssets.value[ref.id] = { url, kind: ref.kind }
+    }
+  }
+
+  function applyCustomEmojiStickers(stickers: any[]) {
+    for (const sticker of stickers || []) {
+      if (!sticker) continue
+      const id = customEmojiIdOf(sticker)
+      if (!id) continue
+      const kind = customEmojiKind(sticker.format?.['@type'])
+      const file = sticker.sticker?.id ? sticker.sticker : sticker.thumbnail?.file
+      if (file?.id) applyCustomEmojiFile(id, kind, file)
+    }
+  }
 
   // History loading state, per chat or per forum topic ("<chatId>:<topicId>").
   const loadingHistory = new Set<string>()
@@ -314,6 +432,12 @@ export const useTelegramStore = defineStore('telegram', () => {
   let pinnedSeq = 0
   const pinnedRequestSeq = new Map<number, number>()
   const pinnedPageState = new Map<number, { seq: number; items: MessageItem[]; total: number; pages: number }>()
+  // Jump-to-message state: one in-flight context request per chat.
+  let jumpSeq = 0
+  const jumpRequestSeq = new Map<number, number>()
+  const jumpWaiters = new Map<number, { seq: number; resolve: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }>()
+  const JUMP_CONTEXT = 20
+  const JUMP_TIMEOUT = 6000
   const forwardUserIds = new Set<number>()
   const forwardChatIds = new Set<number>()
   const typingTimers = new Map<number, ReturnType<typeof setTimeout>>()
@@ -577,6 +701,26 @@ export const useTelegramStore = defineStore('telegram', () => {
 
       case 'error': {
         const pinnedExtra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        if (pinnedExtra === 'custom-emoji') {
+          // Unavailable custom emoji simply keep their plain fallback glyph.
+          console.debug('[TDLib custom emoji error]', u.message)
+          break
+        }
+        if (pinnedExtra.startsWith('pinned:') && Number(pinnedExtra.slice(7))) {
+          // getChatPinnedMessage returns 404 when nothing is pinned any more.
+          pinnedMessages.value[Number(pinnedExtra.slice(7))] = null
+          break
+        }
+        if (pinnedExtra.startsWith('jump:')) {
+          const [, rawChatId, rawSeq] = pinnedExtra.split(':')
+          const chatId = Number(rawChatId)
+          const seq = Number(rawSeq)
+          if (chatId && jumpRequestSeq.get(chatId) === seq) {
+            settleJump(chatId, false)
+          }
+          console.debug('[TDLib jump error]', chatId, u.message)
+          break
+        }
         if (pinnedExtra.startsWith('pinned-list:')) {
           const [, rawChatId, rawSeq] = pinnedExtra.split(':')
           const chatId = Number(rawChatId)
@@ -742,7 +886,10 @@ export const useTelegramStore = defineStore('telegram', () => {
         if (u.is_pinned && msg) {
           pinnedMessages.value[u.chat_id] = msg
         } else if (pinnedMessages.value[u.chat_id]?.id === u.message_id) {
+          // The newest pinned message is gone: ask TDLib which one is next
+          // instead of hiding the bar while older pinned messages still exist.
           pinnedMessages.value[u.chat_id] = null
+          refreshChatPinned(u.chat_id)
         }
         const cachedList = allPinnedMessages.value[u.chat_id]
         if (cachedList) {
@@ -782,6 +929,7 @@ export const useTelegramStore = defineStore('telegram', () => {
         if (msg) {
           msg.text = u.new_text?.text || ''
           msg.html = formatTextHtml(msg.text, u.new_text?.entities)
+          registerCustomEmojis(msg.html)
         }
         break
       }
@@ -871,11 +1019,21 @@ export const useTelegramStore = defineStore('telegram', () => {
 
       case 'updateFile': {
         media.handleFileUpdate(u.file)
+        handleCustomEmojiFile(u.file)
         break
       }
 
       case 'file': {
         media.handleFileUpdate(u)
+        handleCustomEmojiFile(u)
+        break
+      }
+
+      case 'stickers': {
+        const stickersExtra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        if (stickersExtra === 'custom-emoji') {
+          applyCustomEmojiStickers(Array.isArray(u.stickers) ? u.stickers : [])
+        }
         break
       }
 
@@ -1083,6 +1241,7 @@ export const useTelegramStore = defineStore('telegram', () => {
         if (msg) {
           msg.text = richMessagePlainText(u)
           msg.html = renderRichBlocks(u.blocks)
+          registerCustomEmojis(msg.html)
         }
         fullRichTarget = null
         break
@@ -1179,6 +1338,30 @@ export const useTelegramStore = defineStore('telegram', () => {
       case 'messages': {
         const arr = u.messages as any[] | undefined
         const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        if (extra.startsWith('jump:')) {
+          // A context window fetched around a pinned message. It is merged into
+          // the loaded list instead of replacing it, so nothing already on
+          // screen is lost.
+          const [, rawChatId, rawSeq] = extra.split(':')
+          const jumpChatId = Number(rawChatId)
+          const jumpSeqValue = Number(rawSeq)
+          if (jumpChatId && jumpRequestSeq.get(jumpChatId) === jumpSeqValue) {
+            const mappedJump = (arr ?? [])
+              .filter((m: any) => m && !isUpgradedGiftMessage(m?.content))
+              .map((m: any) => {
+                try {
+                  return mapMessage(m)
+                } catch (e) {
+                  console.error('[mapMessage]', e, m)
+                  return null
+                }
+              })
+              .filter((m: MessageItem | null): m is MessageItem => m !== null)
+            mergeJumpMessages(jumpChatId, mappedJump)
+            settleJump(jumpChatId, true)
+          }
+          return
+        }
         if (!arr || arr.length === 0) {
           const key = extra.startsWith('history:')
             ? extra.slice(8)
@@ -1277,6 +1460,14 @@ export const useTelegramStore = defineStore('telegram', () => {
         // Upgraded / collectible gifts are intentionally hidden.
         msg.giftInfo = undefined
       }
+    } else if (type === 'messageAnimatedEmoji') {
+      const animated = content.animated_emoji
+      const sticker = animated?.sticker
+      const emoji = content.emoji || sticker?.emoji || ''
+      const emojiId = customEmojiIdOf(sticker)
+      text = emoji
+      html = emojiId ? emojiSpan(emojiId, emoji, true) : undefined
+      if (sticker) registerCustomEmojiSticker(sticker)
     } else if (type === 'messageVideoNote') {
       text = ''
       msg.giftInfo = undefined
@@ -1285,6 +1476,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     }
     msg.text = text
     msg.html = html
+    registerCustomEmojis(html)
   }
 
   function mapMessage(m: any): MessageItem {
@@ -1499,7 +1691,19 @@ export const useTelegramStore = defineStore('telegram', () => {
         fullRichTarget = { chatId: m.chat_id, messageId: m.id }
         void tdlib.getFullRichMessage({ chat_id: m.chat_id, message_id: m.id })
       }
+    } else if (m.content?.['@type'] === 'messageAnimatedEmoji') {
+      // A big animated emoji message: the sticker object is embedded, so it can
+      // be downloaded right away without an extra getCustomEmojiStickers call.
+      const animated = m.content.animated_emoji
+      const sticker = animated?.sticker
+      const emoji = m.content.emoji || sticker?.emoji || ''
+      const emojiId = customEmojiIdOf(sticker)
+      text = emoji
+      html = emojiId ? emojiSpan(emojiId, emoji, true) : undefined
+      if (sticker) registerCustomEmojiSticker(sticker)
     }
+    // Resolve any inline custom emoji referenced by the rendered HTML.
+    registerCustomEmojis(html)
     if (m.reply_to?.['@type'] === 'messageReplyToMessage' && m.reply_to.message_id) {
       const rKey = `${m.chat_id}:${m.id}`
       const inList = messages.value[m.chat_id]?.some((x) => x.id === m.reply_to.message_id)
@@ -2414,6 +2618,65 @@ export const useTelegramStore = defineStore('telegram', () => {
     requestHistory(chatId, topicId, visible[0].id, HISTORY_MORE)
   }
 
+  function settleJump(chatId: number, ok: boolean) {
+    const waiter = jumpWaiters.get(chatId)
+    if (!waiter) return
+    clearTimeout(waiter.timer)
+    jumpWaiters.delete(chatId)
+    waiter.resolve(ok)
+  }
+
+  function mergeJumpMessages(chatId: number, mapped: MessageItem[]) {
+    if (mapped.length === 0) return
+    const existing = messages.value[chatId] ?? []
+    const seen = new Set(existing.map((m) => m.id))
+    const fresh = mapped.filter((m) => !seen.has(m.id))
+    if (fresh.length === 0) return
+    // Message ids grow with time inside a chat, so a sorted merge keeps the
+    // whole list in chronological order even when the window lands far back.
+    const merged = [...existing, ...fresh].sort((a, b) => a.id - b.id)
+    messages.value[chatId] = merged
+    const foundPinned = merged.find((m) => m.isPinned)
+    if (foundPinned) pinnedMessages.value[chatId] = foundPinned
+  }
+
+  // Loads a window of messages around `messageId` in a single TDLib request
+  // instead of paging through the whole history from the top. Resolves true as
+  // soon as the response (or an error) arrives, so the UI never polls.
+  function loadHistoryAround(chatId: number, messageId: number): Promise<boolean> {
+    if (!chatId || !messageId) return Promise.resolve(false)
+    const existing = messages.value[chatId]
+    if (existing?.some((m) => m.id === messageId)) return Promise.resolve(true)
+    // A new click supersedes an unfinished jump in the same chat.
+    const previous = jumpWaiters.get(chatId)
+    if (previous) {
+      clearTimeout(previous.timer)
+      jumpWaiters.delete(chatId)
+      previous.resolve(false)
+    }
+    const seq = ++jumpSeq
+    jumpRequestSeq.set(chatId, seq)
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        if (jumpWaiters.get(chatId)?.seq === seq) {
+          console.debug('[TDLib jump timeout]', chatId, messageId)
+          settleJump(chatId, false)
+        }
+      }, JUMP_TIMEOUT)
+      jumpWaiters.set(chatId, { seq, resolve, timer })
+      void tdlib.getChatHistory({
+        chat_id: chatId,
+        from_message_id: messageId,
+        // Negative offset also returns the newer messages around the target,
+        // giving the user context on both sides of the pinned message.
+        offset: -JUMP_CONTEXT,
+        limit: JUMP_CONTEXT * 2,
+        only_local: false,
+        '@extra': `jump:${chatId}:${seq}`,
+      } as any)
+    })
+  }
+
   function requestPinnedPage(chatId: number, seq: number, fromMessageId = 0, offset = 0) {
     void tdlib.searchChatMessages({
       chat_id: chatId,
@@ -2435,8 +2698,17 @@ export const useTelegramStore = defineStore('telegram', () => {
     pinnedPageState.delete(chatId)
     pinnedMessagesLoading.value[chatId] = true
     pinnedMessagesError.value[chatId] = ''
-    allPinnedMessages.value[chatId] = []
+    // Keep the previous list visible while refreshing so the archive window
+    // doesn't flash empty on every reopen.
+    if (!allPinnedMessages.value[chatId]?.length) allPinnedMessages.value[chatId] = []
     requestPinnedPage(chatId, seq, 0, 0)
+  }
+
+  // Re-reads the newest pinned message after pin/unpin so the bar either shows
+  // the next pinned message or disappears when the last one was unpinned.
+  function refreshChatPinned(chatId: number) {
+    if (!chatId) return
+    void tdlib.getChatPinnedMessage({ chat_id: chatId, '@extra': `pinned:${chatId}` } as any)
   }
 
   async function togglePin(chatId: number, messageId: number, shouldPin: boolean) {
@@ -2684,6 +2956,20 @@ export const useTelegramStore = defineStore('telegram', () => {
       profileGifts.value = []
       availableGifts.value = []
       giftImages.value = {}
+      customEmojiAssets.value = {}
+      requestedCustomEmojis.clear()
+      pendingCustomEmojiIds.length = 0
+      customEmojiFiles.clear()
+      if (customEmojiFlushTimer !== undefined) {
+        clearTimeout(customEmojiFlushTimer)
+        customEmojiFlushTimer = undefined
+      }
+      for (const waiter of jumpWaiters.values()) {
+        clearTimeout(waiter.timer)
+        waiter.resolve(false)
+      }
+      jumpWaiters.clear()
+      jumpRequestSeq.clear()
       starBalance.value = 0
       historyLoaded.clear()
       clearHistoryLoading()
@@ -2763,6 +3049,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     availableGifts,
     availableGiftsLoading,
     giftImages,
+    customEmojiAssets,
     starBalance,
     pendingGiftSend,
     replyingTo,
@@ -2790,6 +3077,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     deleteChat,
     ensureChatAvatar,
     loadMoreHistory,
+    loadHistoryAround,
     deleteMessage,
     isMessageRead,
     openUserProfile,

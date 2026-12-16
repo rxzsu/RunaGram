@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  collectCustomEmojiIds,
+  emojiSpan,
   escapeHtml,
   formatTextHtml,
   renderLatex,
   renderRichBlocks,
   renderRichText,
+  resolveEmojiHtml,
   richMessagePlainText,
 } from './richtext'
 
@@ -61,4 +64,78 @@ test('richMessagePlainText flattens blocks', () => {
 
 test('escapeHtml escapes quotes', () => {
   expect(escapeHtml(`"'`)).toBe('&quot;&#39;')
+})
+
+describe('custom emoji', () => {
+  test('formatTextHtml turns a custom emoji entity into a placeholder span', () => {
+    const text = 'Привет 😀!'
+    const emoji = '😀'
+    const offset = text.indexOf(emoji)
+    const html = formatTextHtml(text, [
+      {
+        offset,
+        length: emoji.length,
+        type: { '@type': 'textEntityTypeCustomEmoji', custom_emoji_id: '5368324170671202286' },
+      },
+    ])
+    expect(html).toContain(
+      '<span class="rt-emoji" data-emoji-id="5368324170671202286">😀</span>'
+    )
+    expect(html).toContain('Привет ')
+    expect(html).toContain('!')
+  })
+
+  test('formatTextHtml keeps surrounding formatting around a custom emoji', () => {
+    const text = 'a😀b'
+    const html = formatTextHtml(text, [
+      // UTF-16 offsets: the emoji takes two code units.
+      { offset: 0, length: 4, type: { '@type': 'textEntityTypeBold' } },
+      { offset: 1, length: 2, type: { '@type': 'textEntityTypeCustomEmoji', custom_emoji_id: '42' } },
+    ])
+    // Each entity boundary is wrapped separately, but the bold must not leak
+    // past the emoji into the following text.
+    expect(html).toBe(
+      '<strong>a</strong><strong><span class="rt-emoji" data-emoji-id="42">😀</span></strong><strong>b</strong>'
+    )
+  })
+
+  test('renderRichText renders richTextCustomEmoji as a placeholder', () => {
+    const html = renderRichText({
+      '@type': 'richTextCustomEmoji',
+      custom_emoji_id: '777',
+      alternative_text: '🔥',
+    })
+    expect(html).toBe('<span class="rt-emoji" data-emoji-id="777">🔥</span>')
+  })
+
+  test('collectCustomEmojiIds finds unique ids in order', () => {
+    const html = emojiSpan('10', '😀') + ' text ' + emojiSpan('20', '🔥') + emojiSpan('10', '😀', true)
+    expect(collectCustomEmojiIds(html)).toEqual(['10', '20'])
+    expect(collectCustomEmojiIds('plain text')).toEqual([])
+  })
+
+  test('resolveEmojiHtml keeps the fallback glyph until the asset is downloaded', () => {
+    const html = emojiSpan('10', '😀')
+    expect(resolveEmojiHtml(html, {})).toBe(html)
+  })
+
+  test('resolveEmojiHtml upgrades placeholders to image, video and TGS markup', () => {
+    const html = emojiSpan('1', '😀') + emojiSpan('2', '🎬') + emojiSpan('3', '🔥')
+    const resolved = resolveEmojiHtml(html, {
+      '1': { url: '/tdmedia/?path=a.webp', kind: 'image' },
+      '2': { url: '/tdmedia/?path=b.webm', kind: 'video' },
+      '3': { url: '/tdmedia/?path=c.tgs', kind: 'tgs' },
+    })
+    expect(resolved).toContain('<img src="/tdmedia/?path=a.webp" alt="😀" draggable="false">')
+    expect(resolved).toContain('<video src="/tdmedia/?path=b.webm" autoplay loop muted playsinline></video>')
+    expect(resolved).toContain('data-tgs-src="/tdmedia/?path=c.tgs"')
+    expect(resolved).not.toContain('data-emoji-id=')
+  })
+
+  test('resolveEmojiHtml keeps the big modifier for animated emoji messages', () => {
+    const resolved = resolveEmojiHtml(emojiSpan('5', '😀', true), {
+      '5': { url: '/tdmedia/?path=big.webm', kind: 'video' },
+    })
+    expect(resolved).toContain('class="rt-emoji rt-emoji-big"')
+  })
 })

@@ -146,28 +146,28 @@ watch(
   },
 )
 
+let jumpToken = 0
+
+// Jumps to a message: instant when it is already in memory, otherwise a single
+// TDLib request fetches a window of messages around the target (no paging
+// through the whole history and no polling).
 async function jumpToMessage(
   chatId: number,
   target: MessageItem | null | undefined,
   errorText = 'Сообщение не удалось загрузить'
 ) {
   if (!chatId || !target) return
+  const token = ++jumpToken
   const findEl = () =>
     messagesRef.value?.querySelector<HTMLElement>(`[data-message-id="${target.id}"]`) ?? null
   let el = findEl()
-  for (let page = 0; !el && page < 15 && tg.activeChatId === chatId; page++) {
-    const beforeCount = tg.activeMessages.length
-    tg.loadMoreHistory(chatId)
-    for (let tick = 0; tick < 30; tick++) {
-      await new Promise((r) => setTimeout(r, 100))
-      if (!tg.activeHistoryLoading) break
-    }
+  if (!el) {
+    await tg.loadHistoryAround(chatId, target.id)
     await nextTick()
-    if (tg.activeChatId !== chatId) return
+    // A newer click or a chat switch supersedes this jump.
+    if (token !== jumpToken || tg.activeChatId !== chatId) return
     el = findEl()
-    if (!el && tg.activeMessages.length === beforeCount) break
   }
-
   if (!el) {
     tg.notifyError(errorText)
     return
@@ -240,6 +240,16 @@ function messagePreviewText(msg: MessageItem): string {
   if (msg.giftInfo) return 'Подарок'
   return 'Сообщение'
 }
+
+const pinnedBarMessage = computed(() => {
+  const chatId = tg.activeChatId
+  return chatId ? tg.pinnedMessages[chatId] ?? null : null
+})
+
+const pinnedBarText = computed(() => {
+  const msg = pinnedBarMessage.value
+  return msg ? messagePreviewText(msg) : ''
+})
 
 const onReply = (chatId: number, messageId: number) => {
   const msg = tg.activeMessages.find((m) => m.id === messageId && m.chatId === chatId)
@@ -573,10 +583,13 @@ const activeStatusText = computed(() => {
     </div>
 
     <template v-else>
-      <div class="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-center px-4 pt-3">
+      <!-- Header row: the profile pill stays centered while the pinned bar owns
+           its own grid column, so long pinned texts can never overlap it. -->
+      <div class="pointer-events-none absolute inset-x-0 top-0 z-20 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 px-4 pt-3">
+        <div aria-hidden="true" />
         <div
           :class="[
-            'pointer-events-auto inline-flex items-center gap-2.5 rounded-full border border-white/12 bg-[#141418]/95 py-1.5 pl-2 pr-4 shadow-xl',
+            'pointer-events-auto inline-flex min-w-0 items-center gap-2.5 rounded-full border border-white/12 bg-[#141418]/95 py-1.5 pl-2 pr-4 shadow-xl',
             tg.activeChat?.isPrivate ? 'cursor-pointer transition hover:border-white/25 hover:bg-[#1c1c22]/85' : '',
           ]"
           :title="tg.activeChat?.isPrivate ? 'Открыть профиль' : undefined"
@@ -617,34 +630,34 @@ const activeStatusText = computed(() => {
           </div>
         </div>
 
-        <div
-          v-if="tg.activeChatId && tg.pinnedMessages[tg.activeChatId]"
-          class="pointer-events-auto absolute right-3 top-3 flex min-w-0 max-w-[210px] items-center gap-2 rounded-full border border-white/12 bg-[#141418]/95 py-1.5 pl-2.5 pr-2 shadow-xl"
-        >
-          <img
-            v-if="tg.pinnedMessages[tg.activeChatId]?.photoUrl"
-            :src="tg.pinnedMessages[tg.activeChatId]?.photoUrl"
-            alt=""
-            class="h-6 w-6 shrink-0 rounded-full object-cover"
-          />
-          <button
-            type="button"
-            class="min-w-0 flex-1 text-left"
-            title="Перейти к закреплённому · Shift+ЛКМ — все закреплённые"
-            @click="onPinnedBarClick"
+        <div class="flex min-w-0 justify-end">
+          <div
+            v-if="pinnedBarMessage"
+            class="pointer-events-auto flex min-w-0 max-w-full items-center gap-2 rounded-full border border-white/12 bg-[#141418]/95 py-1.5 pl-2.5 pr-2 shadow-xl"
           >
-            <div class="truncate text-[11.5px] font-medium text-white/90">
-              {{ tg.pinnedMessages[tg.activeChatId]?.text || (tg.pinnedMessages[tg.activeChatId]?.isVideoNote ? 'Видеосообщение' : tg.pinnedMessages[tg.activeChatId]?.isVideo ? 'Видео' : tg.pinnedMessages[tg.activeChatId]?.photoUrl ? 'Фото' : tg.pinnedMessages[tg.activeChatId]?.isSticker ? (tg.pinnedMessages[tg.activeChatId]?.text || 'Стикер') : 'Закреп') }}
-            </div>
-          </button>
-          <button
-            type="button"
-            class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] text-white/45 transition hover:bg-white/10 hover:text-white"
-            title="Открепить"
-            @click="tg.togglePin(tg.activeChatId!, tg.pinnedMessages[tg.activeChatId]!.id, false)"
-          >
-            ✕
-          </button>
+            <img
+              v-if="pinnedBarMessage.photoUrl"
+              :src="pinnedBarMessage.photoUrl"
+              alt=""
+              class="h-6 w-6 shrink-0 rounded-full object-cover"
+            />
+            <button
+              type="button"
+              class="min-w-0 flex-1 overflow-hidden text-left"
+              title="Перейти к закреплённому · Shift+ЛКМ — все закреплённые"
+              @click="onPinnedBarClick"
+            >
+              <div class="truncate text-[11.5px] font-medium text-white/90">{{ pinnedBarText }}</div>
+            </button>
+            <button
+              type="button"
+              class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] text-white/45 transition hover:bg-white/10 hover:text-white"
+              title="Открепить"
+              @click="tg.togglePin(pinnedBarMessage.chatId, pinnedBarMessage.id, false)"
+            >
+              ✕
+            </button>
+          </div>
         </div>
       </div>
 

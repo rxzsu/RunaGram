@@ -483,6 +483,13 @@ export function createMediaController(
     if (trackFileField(chatId, msgId, file, field)) requestDownload(file.id, PRIORITY_ATTACHMENT)
   }
 
+  // Low-level hook for files owned by other store features (e.g. inline custom
+  // emoji stickers) that only need the throttled, priority-aware download queue.
+  function requestFileDownload(fileId: number, priority: number) {
+    if (!fileId) return
+    requestDownload(fileId, priority)
+  }
+
   function clear() {
     fileToChatIds.clear()
     fileToUserIds.clear()
@@ -518,6 +525,7 @@ export function createMediaController(
     ensureGiftImage,
     trackFileField,
     ensureFileField,
+    requestFileDownload,
     localMediaUrl,
     handleFileUpdate,
     clear,
