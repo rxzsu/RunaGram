@@ -202,14 +202,18 @@ const bodyHtml = computed(() =>
   resolveEmojiHtml(props.msg.html ?? escapeHtml(props.msg.text), tg.customEmojiAssets)
 )
 
-// Stickers, big animated emoji, GIFs, photos and video notes float freely:
-// no bubble background, no border, no message padding.
+// A local data: thumbnail is still a blurred placeholder, so keep it inside
+// the normal message plate until the real file URL replaces it.
+const isBlurredPhoto = computed(() => !!props.msg.photoUrl?.startsWith('data:'))
+
+// Stickers, big animated emoji, GIFs, loaded photos and video notes float
+// freely: no bubble background, no border, no message padding.
 const isBareVisual = computed(
   () =>
     !!props.msg.isSticker ||
     !!props.msg.isAnimatedEmoji ||
     !!props.msg.isAnimation ||
-    !!props.msg.photoUrl ||
+    (!!props.msg.photoUrl && !isBlurredPhoto.value) ||
     !!props.msg.isVideoNote
 )
 
