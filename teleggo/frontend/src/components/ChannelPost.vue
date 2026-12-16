@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { formatCount, formatFeedDate } from '../utils/format'
 import { escapeHtml } from '../utils/richtext'
@@ -9,6 +9,42 @@ const props = defineProps<{
   msg: MessageItem
   isRead: boolean
 }>()
+
+const noteExpanded = ref(false)
+
+watch(() => tg.activeVideoNote, (v) => {
+  if (!v || v.msgId !== props.msg.id) {
+    noteExpanded.value = false
+    if (noteVideoRef.value) {
+      noteVideoRef.value.muted = true
+      noteVideoRef.value.volume = 0
+    }
+  }
+})
+
+const photoBoxRef = ref<HTMLElement | null>(null)
+let photoObserver: IntersectionObserver | null = null
+
+onMounted(() => {
+  if (!photoBoxRef.value || !props.msg.photoFile?.id) return
+  if (props.msg.photoUrl && !props.msg.photoUrl.startsWith('data:')) return
+  photoObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        tg.loadMessagePhoto(props.msg)
+        photoObserver?.disconnect()
+        photoObserver = null
+      }
+    },
+    { rootMargin: '200px' }
+  )
+  photoObserver.observe(photoBoxRef.value)
+})
+
+onBeforeUnmount(() => {
+  photoObserver?.disconnect()
+  photoObserver = null
+})
 
 const emit = defineEmits<{
   preview: [url: string, msg: MessageItem]
@@ -101,7 +137,12 @@ onBeforeUnmount(() => {
       <div v-if="props.msg.photoUrl || props.msg.isVideoNote" class="relative">
         <template v-if="props.msg.isVideoNote">
           <div class="flex justify-center py-3">
-            <div class="relative h-32 w-32 overflow-hidden rounded-full bg-black">
+            <div
+              :class="[
+                'relative overflow-hidden rounded-full bg-black transition-all duration-300',
+                noteExpanded ? 'h-60 w-60' : 'h-44 w-44',
+              ]"
+            >
               <video
                 v-if="props.msg.videoUrl"
                 ref="noteVideoRef"
@@ -109,10 +150,10 @@ onBeforeUnmount(() => {
                 class="h-full w-full cursor-pointer rounded-full object-cover"
                 preload="auto"
                 loop
-                muted
-                autoplay
+                :muted="!noteExpanded"
                 playsinline
-                @click="toggleNoteVideo"
+                @click="noteExpanded = !noteExpanded; if (noteVideoRef) { noteVideoRef.muted = !noteExpanded; noteVideoRef.volume = noteExpanded ? 1 : 0; if (noteExpanded) { noteVideoRef.currentTime = 0; void noteVideoRef.play() } else if (tg.activeVideoNote?.msgId === props.msg.id) { tg.activeVideoNote = null } }"
+                @timeupdate="if (noteExpanded && noteVideoRef) { const d = noteVideoRef.duration || props.msg.videoNoteDuration || 1; tg.activeVideoNote = { msgId: props.msg.id, senderName: tg.activeChat?.title || 'Канал', currentTime: noteVideoRef.currentTime, duration: d, progress: Math.min(1, noteVideoRef.currentTime / d) } }"
               />
               <img
                 v-else-if="props.msg.photoUrl"
@@ -139,7 +180,7 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template v-else>
-          <div class="relative inline-block overflow-hidden rounded-xl">
+          <div ref="photoBoxRef" class="relative inline-block overflow-hidden rounded-xl">
             <img
               :src="props.msg.photoUrl"
               @click="emit('preview', props.msg.photoUrl!, props.msg)"

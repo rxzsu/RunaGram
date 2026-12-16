@@ -47,6 +47,7 @@ export interface ChatItem {
   isMuted: boolean
   lastReadOutboxMessageId: number
   photoFileId?: number
+  photoFile?: any
   avatarUrl?: string
   // Resolved only to show a forwarded-from avatar/title; not part of any list.
   isDirectoryOnly?: boolean
@@ -73,6 +74,7 @@ export interface UserProfile {
   bio?: string
   birthdate?: string
   photoFileId?: number
+  photoFile?: any
   avatarUrl?: string
   isBot?: boolean
   isPremium?: boolean
@@ -149,6 +151,7 @@ export interface MessageItem {
   html?: string
   date: number
   photoFileId?: number
+  photoFile?: any
   photoUrl?: string
   photoWidth?: number
   photoHeight?: number
@@ -170,6 +173,10 @@ export interface MessageItem {
   isSticker?: boolean
   stickerUrl?: string
   stickerIsVideo?: boolean
+  documentFile?: any
+  documentName?: string
+  documentSize?: number
+  documentUrl?: string
   commentCount?: number
   viewCount?: number
   replyToMessageId?: number
@@ -210,6 +217,9 @@ export const useTelegramStore = defineStore('telegram', () => {
   const botUserIds = ref<Set<number>>(new Set())
   const messages = ref<Record<number, MessageItem[]>>({})
   const pinnedMessages = ref<Record<number, MessageItem | null>>({})
+  const activeVideoNote = ref<{ msgId: number; senderName: string; currentTime: number; duration: number; progress: number } | null>(null)
+  const activeSessions = ref<any[]>([])
+  const storageSizeBytes = ref<number | null>(null)
   const replyPreviews = ref<Record<string, MessageItem>>({})
   const me = ref<{ id: number; name: string; username?: string; phone?: string } | null>(null)
   const profiles = ref<Record<number, UserProfile>>({})
@@ -543,6 +553,7 @@ export const useTelegramStore = defineStore('telegram', () => {
             }, 900)
           } else {
             authState.value = 'ready'
+            void tdlib.setOption({ name: 'prefer_ipv6', value: { '@type': 'optionValueBoolean', value: false } })
             loadInitialChats()
             void preloadTopChats()
           }
@@ -1026,6 +1037,16 @@ export const useTelegramStore = defineStore('telegram', () => {
         break
       }
 
+      case 'sessions': {
+        activeSessions.value = Array.isArray(u.sessions) ? u.sessions : []
+        break
+      }
+
+      case 'storageStatistics': {
+        storageSizeBytes.value = typeof u.size === 'number' ? u.size : 0
+        break
+      }
+
       case 'message': {
         const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
         if (extra.startsWith('pinned:') && u.chat_id) {
@@ -1158,6 +1179,7 @@ export const useTelegramStore = defineStore('telegram', () => {
 
   function mapMessage(m: any): MessageItem {
     let photoFileId: number | undefined
+    let photoFile: any
     let photoUrl: string | undefined
     let photoWidth: number | undefined
     let photoHeight: number | undefined
@@ -1177,6 +1199,10 @@ export const useTelegramStore = defineStore('telegram', () => {
     let isSticker = false
     let stickerUrl: string | undefined
     let stickerIsVideo = false
+    let documentFile: any
+    let documentName: string | undefined
+    let documentSize: number | undefined
+    let documentUrl: string | undefined
     let giftInfo: GiftMessageInfo | undefined
     let text = extractText(m.content)
     if (m.content?.['@type'] === 'messagePhoto') {
@@ -1187,10 +1213,10 @@ export const useTelegramStore = defineStore('telegram', () => {
       const file = size?.photo
       if (file?.id) {
         photoFileId = file.id
+        photoFile = file
         photoWidth = size.width || undefined
         photoHeight = size.height || undefined
         photoUrl = getCachedMedia(file.id) || minithumbnailUrl(photo)
-        ensureMessagePhoto(m.chat_id, m.id, file)
         // Keep the original only as a reference; it is downloaded on preview.
         photoFullFile = pickPhotoSize(photo, Number.POSITIVE_INFINITY)
         if (photoFullFile?.id) photoFullUrl = getCachedMedia(photoFullFile.id)
@@ -1316,6 +1342,16 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
       text = m.content.caption?.text || ''
       html = text ? formatTextHtml(text, m.content.caption?.entities) : ''
+    } else if (m.content?.['@type'] === 'messageDocument') {
+      const doc = m.content.document
+      documentName = doc?.file_name || 'Документ'
+      documentFile = doc?.document
+      documentSize = documentFile?.size || documentFile?.expected_size
+      if (documentFile?.local?.is_downloading_completed && documentFile.local.path) {
+        documentUrl = media.localMediaUrl(documentFile.local.path)
+      }
+      text = m.content.caption?.text || ''
+      html = text ? formatTextHtml(text, m.content.caption?.entities) : ''
     } else if (m.content?.['@type'] === 'messageText') {
       text = m.content.text?.text || ''
       html = formatTextHtml(text, m.content.text?.entities)
@@ -1353,6 +1389,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       html,
       date: m.date,
       photoFileId,
+      photoFile,
       photoUrl,
       photoWidth,
       photoHeight,
@@ -1371,6 +1408,10 @@ export const useTelegramStore = defineStore('telegram', () => {
       isSticker,
       stickerUrl,
       stickerIsVideo,
+      documentFile,
+      documentName,
+      documentSize,
+      documentUrl,
       giftInfo,
       commentCount: m.interaction_info?.reply_info?.reply_count || undefined,
       viewCount: m.interaction_info?.view_count || undefined,
@@ -1887,6 +1928,47 @@ export const useTelegramStore = defineStore('telegram', () => {
 
   // Fullscreen preview starts with the already-loaded thumbnail and upgrades
   // to the original file as soon as it is available locally.
+  function loadActiveSessions() {
+    void tdlib.getActiveSessions()
+  }
+
+  async function terminateSession(sessionId: string) {
+    await tdlib.terminateSession({ session_id: sessionId })
+    activeSessions.value = activeSessions.value.filter((s) => String(s.id) !== String(sessionId))
+  }
+
+  async function terminateAllOtherSessions() {
+    await tdlib.terminateAllOtherSessions()
+    activeSessions.value = activeSessions.value.filter((s) => s.is_current)
+  }
+
+  function loadStorageStats() {
+    void tdlib.getStorageStatistics({ chat_limit: 20 })
+  }
+
+  async function clearStorage() {
+    await tdlib.optimizeStorage({
+      size: 0,
+      ttl: 0,
+      count: 0,
+      immunity_delay: 0,
+      file_types: [],
+      chat_ids: [],
+      exclude_chat_ids: [],
+      return_deleted_file_statistics: false,
+      chat_limit: 20,
+    })
+    loadStorageStats()
+  }
+
+  function loadMessagePhoto(msg: MessageItem) {
+    if (msg.photoFile?.id) ensureMessagePhoto(msg.chatId, msg.id, msg.photoFile)
+  }
+
+  function downloadDocument(msg: MessageItem) {
+    if (msg.documentFile?.id) media.ensureFileField(msg.chatId, msg.id, msg.documentFile, 'documentUrl')
+  }
+
   function openPhotoPreview(msg: MessageItem) {
     if (msg.photoFullFile?.id) ensureFullPhoto(msg.chatId, msg.id, msg.photoFullFile)
   }
@@ -2464,6 +2546,9 @@ export const useTelegramStore = defineStore('telegram', () => {
     activeTopicId,
     topics,
     pinnedMessages,
+    activeVideoNote,
+    activeSessions,
+    storageSizeBytes,
     replyPreviews,
     activeChat,
     activeMessages,
@@ -2513,6 +2598,13 @@ export const useTelegramStore = defineStore('telegram', () => {
     openProfileChat,
     openVideoNote,
     openPhotoPreview,
+    loadMessagePhoto,
+    downloadDocument,
+    loadActiveSessions,
+    terminateSession,
+    terminateAllOtherSessions,
+    loadStorageStats,
+    clearStorage,
     loadProfileGifts,
     loadAvailableGifts,
     sendProfileGift,

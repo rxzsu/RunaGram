@@ -325,3 +325,8 @@
 .no-animations .tg-msg-in {
   animation: none;
 }
+
+.no-blur * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

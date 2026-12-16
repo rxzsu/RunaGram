@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
+import { TeleggoService } from '../../bindings/teleggo'
 import { formatTime } from '../utils/format'
 import { escapeHtml } from '../utils/richtext'
 import ForwardHeader from './ForwardHeader.vue'
@@ -9,6 +10,7 @@ const tg = useTelegramStore()
 
 const props = defineProps<{
   msg: MessageItem
+  album?: MessageItem[]
   showSender: boolean
   isRead: boolean
   feed?: boolean
@@ -86,6 +88,44 @@ function formatVoiceTime(sec: number): string {
   return `${m}:${r.toString().padStart(2, '0')}`
 }
 
+const photoBoxRef = ref<HTMLElement | null>(null)
+let photoObserver: IntersectionObserver | null = null
+
+onMounted(() => {
+  if (!photoBoxRef.value || !props.msg.photoFile?.id) return
+  if (props.msg.photoUrl && !props.msg.photoUrl.startsWith('data:')) return
+  photoObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        tg.loadMessagePhoto(props.msg)
+        photoObserver?.disconnect()
+        photoObserver = null
+      }
+    },
+    { rootMargin: '200px' }
+  )
+  photoObserver.observe(photoBoxRef.value)
+})
+
+onBeforeUnmount(() => {
+  photoObserver?.disconnect()
+  photoObserver = null
+})
+
+async function saveDocumentAs(msg: MessageItem) {
+  const path = msg.documentFile?.local?.path
+  if (path && typeof (TeleggoService as any)?.SaveFileAs === 'function') {
+    await (TeleggoService as any).SaveFileAs(path, msg.documentName || 'file')
+    return
+  }
+  if (msg.documentUrl) {
+    const a = document.createElement('a')
+    a.href = msg.documentUrl
+    a.download = msg.documentName || 'file'
+    a.click()
+  }
+}
+
 function scrollToReply() {
   if (!props.msg.replyToMessageId) return
   const el = document.querySelector<HTMLElement>(`[data-message-id="${props.msg.replyToMessageId}"]`)
@@ -113,7 +153,25 @@ const giftStyle = computed(() => {
   }
 })
 
+const noteExpanded = ref(false)
 const noteVideoRef = ref<HTMLVideoElement | null>(null)
+
+watch(noteVideoRef, (el) => {
+  if (!el) return
+  el.muted = !noteExpanded.value
+  el.volume = noteExpanded.value ? 1 : 0
+  if (el.paused) void el.play().catch(() => {})
+}, { immediate: true })
+
+watch(() => tg.activeVideoNote, (v) => {
+  if (!v || v.msgId !== props.msg.id) {
+    noteExpanded.value = false
+    if (noteVideoRef.value) {
+      noteVideoRef.value.muted = true
+      noteVideoRef.value.volume = 0
+    }
+  }
+})
 const noteRoot = ref<HTMLElement | null>(null)
 const notePlaying = ref(false)
 const noteMuted = ref(false)
@@ -379,10 +437,82 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <div v-if="props.msg.photoUrl || props.msg.isVideoNote" class="relative min-w-0 max-w-full">
+    <div v-if="props.album && props.album.length > 1" class="grid max-w-[300px] grid-cols-2 gap-1 overflow-hidden rounded-2xl">
+      <div
+        v-for="(item, i) in props.album"
+        :key="item.id"
+        @click="emit('preview', item.photoUrl || '', item)"
+        :class="[
+          'relative cursor-pointer overflow-hidden bg-black/20',
+          props.album.length === 3 && i === 0 ? 'col-span-2 aspect-[16/10]' : 'aspect-square',
+        ]"
+      >
+        <img
+          v-if="item.photoUrl"
+          :src="item.photoUrl"
+          alt=""
+          :class="['h-full w-full object-cover transition hover:opacity-95', item.photoUrl.startsWith('data:') ? 'blur-sm scale-105' : '']"
+        />
+        <div v-if="item.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div class="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
+            <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 5l11 7-11 7z" />
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-else-if="props.msg.documentFile"
+      class="flex min-w-[210px] max-w-[300px] items-center gap-3 py-1"
+    >
+      <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0a84ff]/20 text-[#64d2ff]">
+        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke-linejoin="round" />
+          <path d="M14 2v6h6" stroke-linejoin="round" />
+        </svg>
+      </div>
+      <div class="min-w-0 flex-1">
+        <div class="truncate text-[13px] font-medium text-white">{{ props.msg.documentName || 'Файл' }}</div>
+        <div class="text-[11px] text-white/50">
+          {{ props.msg.documentSize ? (props.msg.documentSize > 1048576 ? `${(props.msg.documentSize / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(props.msg.documentSize / 1024))} КБ`) : 'Файл' }}
+        </div>
+      </div>
+      <button
+        v-if="props.msg.documentUrl"
+        type="button"
+        @click="saveDocumentAs(props.msg)"
+        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0a84ff] text-white shadow transition hover:bg-[#0a84ff]/90 active:scale-95"
+        title="Сохранить как..."
+      >
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v12" />
+          <path d="M7 10l5 5 5-5" />
+          <path d="M5 21h14" />
+        </svg>
+      </button>
+      <button
+        v-else
+        type="button"
+        @click="tg.downloadDocument(props.msg)"
+        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/85 transition hover:bg-white/20 active:scale-95"
+        title="Скачать"
+      >
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 4v12" />
+          <path d="M7 11l5 5 5-5" />
+        </svg>
+      </button>
+    </div>
+
+    <div v-else-if="props.msg.photoUrl || props.msg.photoFile || props.msg.isVideoNote" class="relative min-w-0 max-w-full">
       <div v-if="props.msg.isVideoNote" class="flex flex-col items-center">
         <div
-          class="relative h-44 w-44 rounded-full bg-gradient-to-br from-[#64d2ff]/50 via-[#0a84ff]/35 to-[#bf5af2]/50 p-[2px] shadow-[0_10px_32px_rgba(0,0,0,0.45)] transition hover:from-[#64d2ff]/70 hover:to-[#bf5af2]/70"
+          :class="[
+            'relative rounded-full bg-gradient-to-br from-[#64d2ff]/50 via-[#0a84ff]/35 to-[#bf5af2]/50 p-[2px] shadow-[0_10px_32px_rgba(0,0,0,0.45)] transition-all duration-300 hover:from-[#64d2ff]/70 hover:to-[#bf5af2]/70',
+            noteExpanded ? 'h-60 w-60' : 'h-44 w-44',
+          ]"
         >
           <div class="relative h-full w-full overflow-hidden rounded-full bg-black">
             <video
@@ -391,9 +521,11 @@ onBeforeUnmount(() => {
               :src="props.msg.videoUrl"
               class="h-full w-full cursor-pointer rounded-full object-cover"
               preload="auto"
+              :muted="!noteExpanded"
               loop
               playsinline
-              @click="toggleNote"
+              @click="noteExpanded = !noteExpanded; if (noteVideoRef) { noteVideoRef.muted = !noteExpanded; noteVideoRef.volume = noteExpanded ? 1 : 0; if (noteExpanded) { noteVideoRef.currentTime = 0; void noteVideoRef.play() } else if (tg.activeVideoNote?.msgId === props.msg.id) { tg.activeVideoNote = null } }"
+              @timeupdate="if (noteExpanded && noteVideoRef) { const d = noteVideoRef.duration || props.msg.videoNoteDuration || 1; tg.activeVideoNote = { msgId: props.msg.id, senderName: props.msg.senderName || 'Видеосообщение', currentTime: noteVideoRef.currentTime, duration: d, progress: Math.min(1, noteVideoRef.currentTime / d) } }"
               @play="notePlaying = true"
               @pause="notePlaying = false"
             />
@@ -482,29 +614,31 @@ onBeforeUnmount(() => {
       </div>
 
       <template v-else>
-        <img
-          :src="props.msg.photoUrl"
-          @click="emit('preview', props.msg.photoUrl!, props.msg)"
-          :style="photoStyle"
-          :class="[
-            'block h-auto w-auto max-w-full cursor-pointer rounded-2xl object-contain transition hover:opacity-95',
-            props.feed ? 'max-h-[560px] rounded-xl' : 'max-h-[460px]',
-            props.msg.photoUrl?.startsWith('data:') ? 'blur-sm' : '',
-          ]"
-        />
-        <div v-if="props.msg.photoUrl?.startsWith('data:')" class="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div class="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
-            <svg class="h-4 w-4 animate-spin text-white/90" viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" stroke-opacity="0.25" />
-              <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
-            </svg>
+        <div ref="photoBoxRef" class="relative inline-block overflow-hidden rounded-2xl">
+          <img
+            :src="props.msg.photoUrl"
+            @click="emit('preview', props.msg.photoUrl!, props.msg)"
+            :style="photoStyle"
+            :class="[
+              'block h-auto w-auto max-w-full cursor-pointer rounded-2xl object-contain transition hover:opacity-95',
+              props.feed ? 'max-h-[560px] rounded-xl' : 'max-h-[460px]',
+              props.msg.photoUrl?.startsWith('data:') ? 'min-h-[120px] min-w-[160px] scale-105 blur-sm' : '',
+            ]"
+          />
+          <div v-if="props.msg.photoUrl?.startsWith('data:')" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div class="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
+              <svg class="h-4 w-4 animate-spin text-white/90" viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" stroke-opacity="0.25" />
+                <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+              </svg>
+            </div>
           </div>
-        </div>
-        <div v-else-if="props.msg.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
-            <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M8 5l11 7-11 7z" />
-            </svg>
+          <div v-else-if="props.msg.isVideo" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
+              <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M8 5l11 7-11 7z" />
+              </svg>
+            </div>
           </div>
         </div>
         <span

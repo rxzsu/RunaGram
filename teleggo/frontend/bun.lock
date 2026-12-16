@@ -6,6 +6,7 @@
       "name": "frontend",
       "dependencies": {
         "@tailwindcss/vite": "^4.3.5",
+        "@tanstack/vue-virtual": "^3.14.1",
         "@wailsio/runtime": "3.1.0",
         "katex": "^0.19.1",
         "lottie-web": "^5.13.0",
@@ -112,6 +113,10 @@
     "@tailwindcss/oxide-win32-x64-msvc": ["@tailwindcss/oxide-win32-x64-msvc@4.3.5", "", { "os": "win32", "cpu": "x64" }, "sha512-XiKFfIy1RWe7qK4WqByxNW7Oz1/nkOy8o/BWhHminyV1PmpUd8Eedj5v2A8h2kpqeVlz6xRnwk9Fr/ZXNLcZfg=="],
 
     "@tailwindcss/vite": ["@tailwindcss/vite@4.3.5", "", { "dependencies": { "@tailwindcss/node": "4.3.5", "@tailwindcss/oxide": "4.3.5", "tailwindcss": "4.3.5" }, "peerDependencies": { "vite": "^5.2.0 || ^6 || ^7 || ^8" } }, "sha512-BCNiY0a1ZjdOHVqw7kyb7U72BwfMF3dfUuN+tQsLWky/J5JOI/r7abibglXfygrZhVO/3u3V+E25kkKTeMkXaQ=="],
+
+    "@tanstack/virtual-core": ["@tanstack/virtual-core@3.21.1", "", {}, "sha512-a8sbZw5RCeum96phlHMsVxbVscSdnP0lgqrWy17/L6U7j4Pgk9CSB0rSP0P6ouXsV37iqUWDM4aFFe0k5S+2ng=="],
+
+    "@tanstack/vue-virtual": ["@tanstack/vue-virtual@3.14.1", "", { "dependencies": { "@tanstack/virtual-core": "3.21.1" }, "peerDependencies": { "vue": "^2.7.0 || ^3.0.0" } }, "sha512-M2lk6JGyYP4v5h1dEGCOCGSe/k76+3KBt1dvy2uDGdCfadKoaj8ju5n5oNC8LaK11Mb6ctP/2plB3tjcuLHclw=="],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 

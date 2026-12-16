@@ -229,8 +229,11 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
                     <img v-if="tg.userAvatars[gift.senderUserId]" :src="tg.userAvatars[gift.senderUserId]" alt="" class="h-full w-full object-cover" />
                     <span v-else>{{ getInitials(tg.users[gift.senderUserId] || '?') }}</span>
                   </span>
-                  <img v-if="giftImage(gift.thumbFileId)" :src="giftImage(gift.thumbFileId)" :alt="gift.emoji" class="h-10 w-10 object-contain" />
-                  <span v-else class="text-2xl">{{ gift.emoji }}</span>
+                  <span class="h-11 w-11">
+                    <TgsPlayer v-if="giftImage(gift.animFileId)" :src="giftImage(gift.animFileId)!" />
+                    <img v-else-if="giftImage(gift.thumbFileId)" :src="giftImage(gift.thumbFileId)" :alt="gift.emoji" class="h-full w-full object-contain" />
+                    <span v-else class="text-2xl">{{ gift.emoji }}</span>
+                  </span>
                 </button>
               </div>
             </template>

@@ -402,6 +402,20 @@ const onDrop = async (e: DragEvent) => {
   }
 }
 
+const groupedMessages = computed(() => {
+  const list = tg.activeMessages
+  const out: { lead: MessageItem; album: MessageItem[] }[] = []
+  for (const m of list) {
+    const prev = out[out.length - 1]
+    if (m.mediaAlbumId && prev && prev.lead.mediaAlbumId === m.mediaAlbumId) {
+      prev.album.push(m)
+    } else {
+      out.push({ lead: m, album: [m] })
+    }
+  }
+  return out
+})
+
 const shouldShowDate = (idx: number) => {
   const list = tg.activeMessages
   if (idx === 0) return true
@@ -456,13 +470,11 @@ const activeStatusText = computed(() => {
     </div>
 
     <template v-else>
-      <div class="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-center px-4 pb-4 pt-3">
+      <div class="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-center px-4 pt-3">
         <div
           :class="[
-            'pointer-events-auto flex items-center gap-3 rounded-2xl border border-white/15 bg-[#1c1c20]/55 px-4 py-2 shadow-2xl backdrop-blur-md',
-            tg.activeChat?.isPrivate
-              ? 'cursor-pointer transition hover:border-white/30 hover:bg-[#232329]/70'
-              : '',
+            'pointer-events-auto inline-flex items-center gap-2.5 rounded-full border border-white/12 bg-[#141418]/75 py-1.5 pl-2 pr-4 shadow-xl backdrop-blur-xl',
+            tg.activeChat?.isPrivate ? 'cursor-pointer transition hover:border-white/25 hover:bg-[#1c1c22]/85' : '',
           ]"
           :title="tg.activeChat?.isPrivate ? 'Открыть профиль' : undefined"
           @click="tg.activeChat?.privateUserId && tg.openUserProfile(tg.activeChat.privateUserId)"
@@ -472,26 +484,26 @@ const activeStatusText = computed(() => {
               v-if="tg.activeChat?.avatarUrl"
               :src="tg.activeChat.avatarUrl"
               :alt="tg.activeChat.title"
-              class="h-9 w-9 rounded-full object-cover ring-1 ring-white/10 transition-opacity duration-300"
+              class="h-8 w-8 rounded-full object-cover ring-1 ring-white/10"
             />
-            <div v-else class="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-xs font-semibold">
+            <div v-else class="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-xs font-semibold">
               {{ getInitials(tg.activeChat?.title || '') }}
             </div>
             <Transition name="status-dot">
               <span
                 v-if="activeOnline"
-                class="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#1c1c20] bg-[#30d158]"
+                class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#141418] bg-[#30d158]"
                 title="В сети"
               />
             </Transition>
           </div>
-          <div class="text-center">
-            <div class="text-[14px] font-semibold tracking-tight text-white">{{ tg.activeChat?.title }}</div>
+          <div class="min-w-0 text-left">
+            <div class="max-w-[200px] truncate text-[13px] font-semibold leading-tight text-white">{{ tg.activeChat?.title }}</div>
             <Transition name="status-fade" mode="out-in">
               <div
                 :key="activeTypingText || activeStatusText"
                 :class="[
-                  'flex min-h-[14px] items-center justify-center text-[11px] transition-colors duration-500',
+                  'flex min-h-[13px] items-center text-[10.5px] leading-tight transition-colors duration-300',
                   activeOnline || activeTypingText ? 'text-[#0a84ff]' : 'text-white/50',
                 ]"
               >
@@ -500,47 +512,59 @@ const activeStatusText = computed(() => {
               </div>
             </Transition>
           </div>
-          <svg
-            v-if="tg.activeChat?.isPrivate"
-            class="h-3.5 w-3.5 shrink-0 text-white/30"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
+        </div>
+
+        <div
+          v-if="tg.activeChatId && tg.pinnedMessages[tg.activeChatId]"
+          class="pointer-events-auto absolute right-3 top-3 flex min-w-0 max-w-[210px] items-center gap-2 rounded-full border border-white/12 bg-[#141418]/75 py-1.5 pl-2.5 pr-2 shadow-xl backdrop-blur-xl"
+        >
+          <img
+            v-if="tg.pinnedMessages[tg.activeChatId]?.photoUrl"
+            :src="tg.pinnedMessages[tg.activeChatId]?.photoUrl"
+            alt=""
+            class="h-6 w-6 shrink-0 rounded-full object-cover"
+          />
+          <button type="button" class="min-w-0 flex-1 text-left" @click="jumpToPinned">
+            <div class="truncate text-[11.5px] font-medium text-white/90">
+              {{ tg.pinnedMessages[tg.activeChatId]?.text || (tg.pinnedMessages[tg.activeChatId]?.isVideoNote ? 'Видеосообщение' : tg.pinnedMessages[tg.activeChatId]?.isVideo ? 'Видео' : tg.pinnedMessages[tg.activeChatId]?.photoUrl ? 'Фото' : 'Закреп') }}
+            </div>
+          </button>
+          <button
+            type="button"
+            class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] text-white/45 transition hover:bg-white/10 hover:text-white"
+            title="Открепить"
+            @click="tg.togglePin(tg.activeChatId!, tg.pinnedMessages[tg.activeChatId]!.id, false)"
           >
-            <path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
+            ✕
+          </button>
         </div>
       </div>
 
+      <!-- Active video note bar (only rendered when playing with sound) -->
       <div
-        v-if="tg.activeChatId && tg.pinnedMessages[tg.activeChatId]"
-        class="absolute right-3 top-3 z-20 flex min-w-0 max-w-[min(240px,30%)] items-center gap-2.5 rounded-2xl border border-white/15 bg-[#16161a]/75 px-3 py-2 shadow-2xl backdrop-blur-xl"
+        v-if="tg.activeVideoNote"
+        class="pointer-events-auto absolute inset-x-3 top-[66px] z-10 overflow-hidden rounded-2xl border border-white/10 bg-[#141418]/80 shadow-xl backdrop-blur-xl"
       >
-        <svg class="h-4 w-4 shrink-0 text-[#0a84ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 17v5" stroke-linecap="round" />
-          <path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z" stroke-linejoin="round" />
-        </svg>
-        <img
-          v-if="tg.pinnedMessages[tg.activeChatId]?.photoUrl"
-          :src="tg.pinnedMessages[tg.activeChatId]?.photoUrl"
-          alt=""
-          class="h-8 w-8 shrink-0 rounded-lg object-cover ring-1 ring-white/15"
-        />
-        <button type="button" class="min-w-0 flex-1 text-left" @click="jumpToPinned">
-          <div class="text-[10px] font-medium uppercase tracking-wider text-[#0a84ff]/90">Закреплено</div>
-          <div class="truncate text-[13px] text-white/90">
-            {{ tg.pinnedMessages[tg.activeChatId]?.text || (tg.pinnedMessages[tg.activeChatId]?.isVideoNote ? 'Видеосообщение' : tg.pinnedMessages[tg.activeChatId]?.isVideo ? 'Видео' : tg.pinnedMessages[tg.activeChatId]?.photoUrl ? 'Фото' : 'Сообщение') }}
+        <div class="flex items-center justify-between px-3.5 py-2 text-xs">
+          <div class="flex items-center gap-2">
+            <span class="h-2 w-2 animate-pulse rounded-full bg-[#0a84ff]" />
+            <span class="font-medium text-white">{{ tg.activeVideoNote.senderName }}</span>
+            <span class="text-white/45">{{ Math.floor(tg.activeVideoNote.currentTime) }}с / {{ Math.floor(tg.activeVideoNote.duration) }}с</span>
           </div>
-        </button>
-        <button
-          type="button"
-          class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs text-white/45 transition hover:bg-white/10 hover:text-white"
-          title="Открепить"
-          @click="tg.togglePin(tg.activeChatId!, tg.pinnedMessages[tg.activeChatId]!.id, false)"
-        >
-          ✕
-        </button>
+          <button
+            type="button"
+            @click="tg.activeVideoNote = null"
+            class="flex h-5 w-5 items-center justify-center rounded-full text-[11px] text-white/50 transition hover:bg-white/10 hover:text-white"
+          >
+            ✕
+          </button>
+        </div>
+        <div class="h-[2.5px] w-full bg-white/10">
+          <div
+            class="h-full bg-[#0a84ff] transition-[width] duration-300 ease-linear"
+            :style="{ width: `${Math.round(tg.activeVideoNote.progress * 100)}%` }"
+          />
+        </div>
       </div>
 
       <div
@@ -561,45 +585,46 @@ const activeStatusText = computed(() => {
         >
           Сообщений пока нет
         </div>
-        <template v-for="(msg, idx) in tg.activeMessages" :key="msg.id">
+        <template v-for="(entry, idx) in groupedMessages" :key="entry.lead.id">
           <div v-if="shouldShowDate(idx)" class="my-2 self-center rounded-full bg-white/[0.06] px-3 py-1 text-[11px] text-white/60">
-            {{ formatDateLabel(msg.date) }}
+            {{ formatDateLabel(entry.lead.date) }}
           </div>
           <ChannelPost
             v-if="tg.activeChat?.isChannel"
-            :msg="msg"
-            :data-message-id="msg.id"
+            :msg="entry.lead"
+            :data-message-id="entry.lead.id"
             :class="[
               'message-row',
-              pinnedFlash && tg.pinnedMessages[tg.activeChatId || 0]?.id === msg.id ? 'ring-2 ring-[#0a84ff]/60 rounded-2xl' : '',
+              pinnedFlash && tg.pinnedMessages[tg.activeChatId || 0]?.id === entry.lead.id ? 'ring-2 ring-[#0a84ff]/60 rounded-2xl' : '',
             ]"
-            :is-read="tg.isMessageRead(msg.id)"
+            :is-read="tg.isMessageRead(entry.lead.id)"
             @preview="onPreview"
-            @reply="onReply(msg.chatId, msg.id)"
-            @remove="tg.deleteMessage(msg.chatId, msg.id)"
-            @react="onReact(msg, $event)"
-            @edit="onEdit(msg)"
-            @forward="onForward(msg)"
-            @pin="tg.togglePin(msg.chatId, msg.id, !msg.isPinned)"
+            @reply="onReply(entry.lead.chatId, entry.lead.id)"
+            @remove="tg.deleteMessage(entry.lead.chatId, entry.lead.id)"
+            @react="onReact(entry.lead, $event)"
+            @edit="onEdit(entry.lead)"
+            @forward="onForward(entry.lead)"
+            @pin="tg.togglePin(entry.lead.chatId, entry.lead.id, !entry.lead.isPinned)"
             @video-note="tg.openVideoNote"
           />
           <MessageBubble
             v-else
-            :msg="msg"
-            :data-message-id="msg.id"
+            :msg="entry.lead"
+            :album="entry.album.length > 1 ? entry.album : undefined"
+            :data-message-id="entry.lead.id"
             :class="[
               'message-row',
-              pinnedFlash && tg.pinnedMessages[tg.activeChatId || 0]?.id === msg.id ? 'ring-2 ring-[#0a84ff]/60 rounded-2xl' : '',
+              pinnedFlash && tg.pinnedMessages[tg.activeChatId || 0]?.id === entry.lead.id ? 'ring-2 ring-[#0a84ff]/60 rounded-2xl' : '',
             ]"
-            :show-sender="!msg.isOutgoing && !tg.activeChat?.isPrivate"
-            :is-read="tg.isMessageRead(msg.id)"
+            :show-sender="!entry.lead.isOutgoing && !tg.activeChat?.isPrivate"
+            :is-read="tg.isMessageRead(entry.lead.id)"
             @preview="onPreview"
-            @reply="onReply(msg.chatId, msg.id)"
-            @remove="tg.deleteMessage(msg.chatId, msg.id)"
-            @react="onReact(msg, $event)"
-            @edit="onEdit(msg)"
-            @forward="onForward(msg)"
-            @pin="tg.togglePin(msg.chatId, msg.id, !msg.isPinned)"
+            @reply="onReply(entry.lead.chatId, entry.lead.id)"
+            @remove="tg.deleteMessage(entry.lead.chatId, entry.lead.id)"
+            @react="onReact(entry.lead, $event)"
+            @edit="onEdit(entry.lead)"
+            @forward="onForward(entry.lead)"
+            @pin="tg.togglePin(entry.lead.chatId, entry.lead.id, !entry.lead.isPinned)"
             @profile="tg.openUserProfile($event)"
             @video-note="tg.openVideoNote"
           />

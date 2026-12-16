@@ -27,6 +27,8 @@ const sections = [
 watch(
   () => activeSection.value,
   async (sec) => {
+    if (sec === 'privacy') tg.loadActiveSessions()
+    if (sec === 'advanced') tg.loadStorageStats()
     if (sec === 'audio' && navigator.mediaDevices?.enumerateDevices) {
       try {
         devices.value = await navigator.mediaDevices.enumerateDevices()
@@ -44,9 +46,17 @@ watch(
   }
 )
 
-function clearCache() {
+async function clearCache() {
+  await tg.clearStorage()
   cacheCleared.value = true
   setTimeout(() => { cacheCleared.value = false }, 2000)
+}
+
+function formatBytes(bytes: number | null): string {
+  if (bytes === null) return 'Подсчёт…'
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} КБ`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} ГБ`
 }
 </script>
 
@@ -278,8 +288,47 @@ function clearCache() {
                 </span>
               </button>
             </div>
-            <div class="rounded-2xl border border-white/[0.06] bg-white/[0.03] p-4 text-xs text-white/55">
-              Данные прокси хранятся локально в <code class="text-white/80">%APPDATA%\TelegGo\proxy.json</code> (0600).
+
+            <div class="space-y-2">
+              <div class="flex items-center justify-between px-1">
+                <span class="text-xs font-medium text-white/60">Активные сессии ({{ tg.activeSessions.length }})</span>
+                <button
+                  v-if="tg.activeSessions.length > 1"
+                  type="button"
+                  @click="tg.terminateAllOtherSessions()"
+                  class="text-[11px] font-medium text-[#ff5b52] hover:underline"
+                >
+                  Завершить все другие
+                </button>
+              </div>
+              <div class="divide-y divide-white/[0.06] rounded-2xl border border-white/[0.06] bg-white/[0.03]">
+                <div v-if="tg.activeSessions.length === 0" class="px-4 py-3 text-xs text-white/45">
+                  Загрузка сессий…
+                </div>
+                <div
+                  v-for="s in tg.activeSessions"
+                  :key="s.id"
+                  class="flex items-center justify-between gap-2 px-4 py-2.5"
+                >
+                  <div class="min-w-0">
+                    <div class="truncate text-xs font-medium text-white">
+                      {{ s.device_model || s.application_name || 'Устройство' }}
+                      <span v-if="s.is_current" class="ml-1 text-[10px] text-[#30d158]">(текущая)</span>
+                    </div>
+                    <div class="truncate text-[11px] text-white/45">
+                      {{ s.platform }} · {{ s.country || s.ip }}
+                    </div>
+                  </div>
+                  <button
+                    v-if="!s.is_current"
+                    type="button"
+                    @click="tg.terminateSession(String(s.id))"
+                    class="shrink-0 rounded-xl bg-[#ff453a]/15 px-2.5 py-1 text-[11px] font-medium text-[#ff5b52] transition hover:bg-[#ff453a]/25"
+                  >
+                    Кик
+                  </button>
+                </div>
+              </div>
             </div>
           </template>
 
@@ -330,13 +379,17 @@ function clearCache() {
           </template>
 
           <template v-else-if="activeSection === 'advanced'">
+            <div class="flex items-center justify-between rounded-2xl border border-white/[0.06] bg-white/[0.03] px-4 py-3">
+              <span class="text-white/60">Занято кэшем TDLib</span>
+              <span class="font-semibold text-white">{{ formatBytes(tg.storageSizeBytes) }}</span>
+            </div>
             <div class="space-y-2.5">
               <button
                 type="button"
                 @click="clearCache"
                 class="w-full rounded-2xl border border-white/[0.06] bg-white/[0.04] py-3 text-xs font-medium text-white transition hover:bg-white/[0.08]"
               >
-                {{ cacheCleared ? 'Медиа-кэш очищен ✓' : 'Очистить медиа-кэш' }}
+                {{ cacheCleared ? 'Кэш очищен ✓' : 'Очистить кэш TDLib' }}
               </button>
               <button
                 type="button"

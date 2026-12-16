@@ -22,7 +22,7 @@ export function createMediaController(
   const fileToMessages = new Map<number, Map<string, { chatId: number; msgId: number }>>()
   const fileToVideoMessages = new Map<number, Map<string, { chatId: number; msgId: number }>>()
   const fileToFullPhotos = new Map<number, Map<string, { chatId: number; msgId: number }>>()
-  const fileToField = new Map<number, Map<string, { chatId: number; msgId: number; field: 'voiceUrl' | 'stickerUrl' }>>()
+  const fileToField = new Map<number, Map<string, { chatId: number; msgId: number; field: 'voiceUrl' | 'stickerUrl' | 'documentUrl' }>>()
   const videoPollTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const pendingGiftFiles = new Set<number>()
   const pendingFullPhotos = new Set<number>()
@@ -356,7 +356,7 @@ export function createMediaController(
     }
   }
 
-  function ensureFileField(chatId: number, msgId: number, file: any, field: 'voiceUrl' | 'stickerUrl') {
+  function ensureFileField(chatId: number, msgId: number, file: any, field: 'voiceUrl' | 'stickerUrl' | 'documentUrl') {
     if (!file?.id) return
     const cached = getCachedMedia(file.id)
     if (cached) {

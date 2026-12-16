@@ -106,6 +106,33 @@ func (s *TeleggoService) MediaBaseURL() string {
 	return s.mediaBaseURL
 }
 
+// SaveFileAs opens a native Save As dialog and copies a downloaded TDLib file there.
+func (s *TeleggoService) SaveFileAs(srcPath string, defaultName string) (string, error) {
+	if s.app == nil || srcPath == "" {
+		return "", fmt.Errorf("app or source path is empty")
+	}
+	target, err := filepath.Abs(srcPath)
+	if err != nil || !s.isAllowedMediaPath(target) {
+		return "", fmt.Errorf("invalid source path")
+	}
+	dlg := s.app.Dialog.SaveFile().SetFilename(defaultName)
+	if s.window != nil {
+		dlg.AttachToWindow(s.window)
+	}
+	dst, err := dlg.PromptForSingleSelection()
+	if err != nil || dst == "" {
+		return "", err
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(dst, data, 0644); err != nil {
+		return "", err
+	}
+	return dst, nil
+}
+
 func (s *TeleggoService) SetApp(app *application.App, win *application.WebviewWindow) {
 	s.app = app
 	s.window = win

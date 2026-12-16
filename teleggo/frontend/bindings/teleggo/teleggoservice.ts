@@ -80,6 +80,13 @@ export function ReadLocalFileDataURL(path: string): $CancellablePromise<string> 
 }
 
 /**
+ * SaveFileAs opens a native Save As dialog and copies a downloaded TDLib file there.
+ */
+export function SaveFileAs(srcPath: string, defaultName: string): $CancellablePromise<string> {
+    return $Call.ByID(235289589, srcPath, defaultName);
+}
+
+/**
  * SaveProxySettings stores proxy credentials outside the webview storage with
  * owner-only permissions instead of leaving the password in localStorage.
  */
