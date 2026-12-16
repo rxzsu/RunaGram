@@ -820,7 +820,7 @@ onBeforeUnmount(() => {
             title="Нажмите, чтобы показать"
             @click.stop="spoilerRevealed = true"
           >
-            <i v-for="n in 6" :key="n" />
+            <i v-for="n in 16" :key="n" />
           </button>
         </div>
         <span

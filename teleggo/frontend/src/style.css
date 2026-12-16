@@ -186,6 +186,18 @@
 .media-spoiler i:nth-child(4) { left: 77%; top: 68%; animation-delay: 1.2s; }
 .media-spoiler i:nth-child(5) { left: 25%; top: 78%; animation-delay: 1.6s; }
 .media-spoiler i:nth-child(6) { left: 52%; top: 40%; animation-delay: 2s; }
+.media-spoiler i:nth-child(7) { left: 9%; top: 45%; animation-delay: 2.4s; }
+.media-spoiler i:nth-child(8) { left: 32%; top: 14%; animation-delay: 0.2s; }
+.media-spoiler i:nth-child(9) { left: 71%; top: 42%; animation-delay: 0.6s; }
+.media-spoiler i:nth-child(10) { left: 45%; top: 85%; animation-delay: 1s; }
+.media-spoiler i:nth-child(11) { left: 86%; top: 30%; animation-delay: 1.4s; }
+.media-spoiler i:nth-child(12) { left: 14%; top: 62%; animation-delay: 1.8s; }
+.media-spoiler i:nth-child(13) { left: 57%; top: 74%; animation-delay: 2.2s; }
+.media-spoiler i:nth-child(14) { left: 82%; top: 54%; animation-delay: 2.6s; }
+.media-spoiler i:nth-child(15) { left: 29%; top: 38%; animation-delay: 0.3s; }
+.media-spoiler i:nth-child(16) { left: 67%; top: 88%; animation-delay: 1.1s; }
+.media-spoiler i:nth-child(3n) { width: 4px; height: 4px; animation-duration: 3.3s; }
+.media-spoiler i:nth-child(4n) { width: 7px; height: 7px; animation-duration: 2.2s; }
 @keyframes media-spoiler-particle {
   0%, 100% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.6); }
   35% { opacity: 0.8; transform: translate3d(9px, -7px, 0) scale(1); }
