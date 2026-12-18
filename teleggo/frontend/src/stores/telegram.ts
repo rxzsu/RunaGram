@@ -52,6 +52,8 @@ export interface ChatItem {
   canBeDeletedForAllUsers: boolean
   isForum: boolean
   isChannel: boolean
+  supergroupId?: number
+  memberCount?: number
   lastMessagePhotoUrl?: string
   canSendMessages: boolean
   isMuted: boolean
@@ -205,6 +207,7 @@ export interface MessageItem {
   documentUrl?: string
   commentCount?: number
   viewCount?: number
+  authorSignature?: string
   replyToMessageId?: number
   isPinned?: boolean
   reactions?: ReactionItem[]
@@ -1282,6 +1285,31 @@ export const useTelegramStore = defineStore('telegram', () => {
         break
       }
 
+      case 'supergroup':
+      case 'updateSupergroup': {
+        const sg = u.supergroup || u
+        const sgId = sg?.id
+        const count = typeof sg?.member_count === 'number' ? sg.member_count : 0
+        if (sgId && count > 0) {
+          for (const c of Object.values(chats.value)) {
+            if (c.supergroupId === sgId) c.memberCount = count
+          }
+        }
+        break
+      }
+
+      case 'supergroupFullInfo': {
+        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        if (extra.startsWith('sgfull:')) {
+          const chatId = Number(extra.slice(7))
+          const count = typeof u.member_count === 'number' ? u.member_count : 0
+          if (chatId && count > 0 && chats.value[chatId]) {
+            chats.value[chatId].memberCount = count
+          }
+        }
+        break
+      }
+
       case 'sessions': {
         activeSessions.value = Array.isArray(u.sessions) ? u.sessions : []
         break
@@ -1825,6 +1853,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       giftInfo,
       commentCount: m.interaction_info?.reply_info?.reply_count || undefined,
       viewCount: m.interaction_info?.view_count || undefined,
+      authorSignature: m.author_signature || undefined,
       replyToMessageId: m.reply_to?.message_id,
       isPinned: !!m.is_pinned,
       mediaAlbumId: m.media_album_id && String(m.media_album_id) !== '0' ? String(m.media_album_id) : undefined,
@@ -1969,6 +1998,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     const small = c.photo?.small
     const isPrivate = c.type?.['@type'] === 'chatTypePrivate'
     const isChannel = c.type?.['@type'] === 'chatTypeSupergroup' && !!c.type.is_channel
+    const supergroupId = c.type?.['@type'] === 'chatTypeSupergroup' ? c.type.supergroup_id : previous?.supergroupId
     const privateUserId = isPrivate ? c.type?.user_id : undefined
     chats.value[id] = {
       ...(previous ?? {}),
@@ -1987,6 +2017,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       canBeDeletedForAllUsers: !!c.can_be_deleted_for_all_users,
       isForum: !!c.view_as_topics,
       isChannel,
+      supergroupId,
       canSendMessages: c.permissions?.can_send_basic_messages !== false,
       isMuted: (c.notification_settings?.mute_for || 0) > 0,
       lastReadOutboxMessageId: c.last_read_outbox_message_id || 0,
@@ -2260,11 +2291,11 @@ export const useTelegramStore = defineStore('telegram', () => {
         exclude_unsaved: false,
         exclude_saved: false,
         exclude_unlimited: false,
-        exclude_upgradable: true,
-        exclude_non_upgradable: true,
-        exclude_upgraded: true,
+        exclude_upgradable: false,
+        exclude_non_upgradable: false,
+        exclude_upgraded: false,
         exclude_without_colors: false,
-        exclude_hosted: true,
+        exclude_hosted: false,
         sort_by_price: false,
         offset: '',
         limit: 100,
@@ -2597,6 +2628,19 @@ export const useTelegramStore = defineStore('telegram', () => {
   }
 
   function refreshChannelRights(chatId: number) {
+    const chat = chats.value[chatId]
+    if (chat?.supergroupId) {
+      void TeleggoService.SendRaw(
+        JSON.stringify({ '@type': 'getSupergroup', supergroup_id: chat.supergroupId })
+      )
+      void TeleggoService.SendRaw(
+        JSON.stringify({
+          '@type': 'getSupergroupFullInfo',
+          supergroup_id: chat.supergroupId,
+          '@extra': `sgfull:${chatId}`,
+        })
+      )
+    }
     const userId = me.value?.id
     if (!userId) return
     channelCheckChat = chatId
@@ -2637,7 +2681,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     }
     ensureChatAvatar(chatId)
     void tdlib.openChat({ chat_id: chatId })
-    if (chat?.isChannel) refreshChannelRights(chatId)
+    if (chat?.isChannel || chat?.supergroupId) refreshChannelRights(chatId)
     requestHistory(chatId, null, 0, HISTORY_PAGE)
     tdlib.getChatPinnedMessage({ chat_id: chatId, '@extra': `pinned:${chatId}` } as any)
   }

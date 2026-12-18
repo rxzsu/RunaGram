@@ -15,6 +15,13 @@ const props = defineProps<{
 const noteExpanded = ref(false)
 const actionsRef = ref<{ openAt: (x: number, y: number) => void } | null>(null)
 
+function onAddReaction(e: MouseEvent) {
+  const el = e.currentTarget as HTMLElement | null
+  if (!el) return
+  const r = el.getBoundingClientRect()
+  actionsRef.value?.openAt(r.left, r.bottom + 6)
+}
+
 function onContextMenu(e: MouseEvent) {
   actionsRef.value?.openAt(e.clientX, e.clientY)
 }
@@ -90,6 +97,17 @@ onMounted(() => {
   if (noteRoot.value) photoObserver.observe(noteRoot.value)
 })
 
+function formatCommentLabel(count: number): string {
+  const abs = Math.abs(count) % 100
+  const mod = abs % 10
+  if (abs >= 11 && abs <= 19) return `${count} комментариев`
+  if (mod === 1) return `${count} комментарий`
+  if (mod >= 2 && mod <= 4) return `${count} комментария`
+  return `${count} комментариев`
+}
+
+const channelTitle = computed(() => tg.chats[props.msg.chatId]?.title || '')
+
 onBeforeUnmount(() => {
   photoObserver?.disconnect()
   photoObserver = null
@@ -164,10 +182,13 @@ onBeforeUnmount(() => {
     ref="noteRoot"
     @contextmenu.prevent="onContextMenu"
     @dblclick="onDoubleClick"
-    class="msg-bubble group relative w-full min-w-0 max-w-[560px] self-start"
+    class="msg-bubble group relative flex w-full min-w-0 max-w-[440px] items-end gap-1.5 self-start"
   >
-    <div class="overflow-hidden rounded-[22px] border border-white/[0.06] bg-[#1c1c22]/90 shadow-[0_2px_14px_rgba(0,0,0,0.22)]">
-      <div v-if="props.msg.forward" class="px-3 pt-2">
+    <div class="min-w-0 flex-1 overflow-hidden rounded-[16px] border border-white/[0.06] bg-[#18222d]/85 shadow-[0_2px_12px_rgba(0,0,0,0.24)]">
+      <div v-if="channelTitle" class="px-3 pt-2 text-[12px] font-semibold leading-tight text-[#64d2ff]">
+        {{ channelTitle }}
+      </div>
+      <div v-if="props.msg.forward" class="px-3 pt-1">
         <ForwardHeader :forward="props.msg.forward" tone="feed" />
       </div>
       <div v-if="props.msg.giftInfo" class="px-3 pt-2">
@@ -286,50 +307,78 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
-      <div v-if="props.msg.text" class="min-w-0 px-3 pt-2">
-        <span class="message-text rich-text block min-w-0 whitespace-pre-wrap break-words text-[14px] leading-snug text-white/95" v-html="bodyHtml" />
+      <div v-if="props.msg.text" class="min-w-0 px-3 pt-1">
+        <span class="message-text rich-text block min-w-0 whitespace-pre-wrap break-words text-[13.5px] leading-[1.35] text-white/95" v-html="bodyHtml" />
       </div>
 
-      <div class="flex items-center gap-3 px-3 py-1.5 text-[11px] text-white/40">
-        <span>{{ formatFeedDate(props.msg.date) }}</span>
-        <span v-if="props.msg.viewCount" class="flex items-center gap-1">
-          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" />
-            <circle cx="12" cy="12" r="2.5" />
-          </svg>
-          {{ formatCount(props.msg.viewCount) }}
-        </span>
-        <div v-if="props.msg.reactions?.length" class="ml-auto flex flex-wrap gap-1">
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-1.5 pt-1.5 text-[11px] text-white/45">
+        <div class="flex flex-wrap items-center gap-1">
           <button
             v-for="r in props.msg.reactions"
             :key="r.emoji"
-            @click="emit('react', r.emoji)"
+            type="button"
+            @click.stop="emit('react', r.emoji)"
             :class="[
-              'flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] transition',
-              r.isChosen ? 'bg-[#0a84ff]/25 text-white' : 'bg-white/[0.06] text-white/70 hover:bg-white/10',
+              'flex h-[22px] items-center gap-1 rounded-full px-2 text-[11px] font-medium transition active:scale-95',
+              r.isChosen
+                ? 'bg-gradient-to-r from-[#0a84ff]/45 to-[#5e5ce6]/40 text-white shadow-[0_0_10px_rgba(10,132,255,0.28)] ring-1 ring-[#64d2ff]/50'
+                : 'bg-white/[0.08] text-white/85 ring-1 ring-white/[0.07] hover:scale-105 hover:bg-white/[0.14]',
             ]"
           >
-            <span>{{ r.emoji }}</span>
-            <span>{{ r.count }}</span>
+            <span class="text-[12.5px] leading-none">{{ r.emoji }}</span>
+            <span class="tabular-nums leading-none">{{ r.count }}</span>
+          </button>
+          <button
+            type="button"
+            title="Добавить реакцию"
+            class="flex h-[22px] w-[22px] items-center justify-center rounded-full bg-white/[0.06] text-[13px] leading-none text-white/55 ring-1 ring-white/[0.06] transition hover:scale-105 hover:bg-white/[0.14] hover:text-white active:scale-95"
+            @click.stop="onAddReaction"
+          >
+            +
           </button>
         </div>
+
+        <div class="ml-auto flex shrink-0 items-center gap-1.5 tabular-nums text-[10px] text-white/45">
+          <span v-if="props.msg.viewCount" class="flex items-center gap-0.5">
+            <svg class="h-3 w-3 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" />
+              <circle cx="12" cy="12" r="2.5" />
+            </svg>
+            {{ formatCount(props.msg.viewCount) }}
+          </span>
+          <span v-if="props.msg.authorSignature" class="max-w-[100px] truncate text-white/50">
+            {{ props.msg.authorSignature }},
+          </span>
+          <span>{{ formatFeedDate(props.msg.date) }}</span>
+        </div>
       </div>
+
+      <button
+        v-if="props.msg.commentCount !== undefined && props.msg.commentCount > 0"
+        type="button"
+        class="flex w-full items-center justify-between border-t border-white/[0.07] px-3 py-1.5 text-[11.5px] font-medium text-[#64d2ff] transition hover:bg-white/[0.04]"
+        @click="emit('comments')"
+      >
+        <span class="flex items-center gap-1.5">
+          <svg class="h-3.5 w-3.5 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <path d="M21 12a8 8 0 01-8 8H7l-4 3V12a8 8 0 018-8h2a8 8 0 018 8z" stroke-linejoin="round" />
+          </svg>
+          {{ formatCommentLabel(props.msg.commentCount) }}
+        </span>
+        <svg class="h-3.5 w-3.5 text-white/35" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
     </div>
 
     <button
-      v-if="props.msg.commentCount"
       type="button"
-      class="mt-1.5 flex w-full items-center justify-between rounded-[18px] border border-white/[0.06] bg-[#1c1c22]/80 px-3.5 py-2.5 text-[12px] text-white/65 backdrop-blur-md transition hover:bg-[#232329]"
-      @click="emit('comments')"
+      title="Переслать"
+      class="mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-white/75 backdrop-blur-md transition hover:scale-105 hover:bg-white/[0.14] hover:text-white active:scale-95"
+      @click.stop="emit('forward')"
     >
-      <span class="flex items-center gap-2">
-        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 12a8 8 0 01-8 8H7l-4 3V12a8 8 0 018-8h2a8 8 0 018 8z" stroke-linejoin="round" />
-        </svg>
-        Прокомментировать
-      </span>
-      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+      <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z" />
       </svg>
     </button>
 

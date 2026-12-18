@@ -774,6 +774,15 @@ const activeTypingText = computed(
   () => (tg.activeChatId ? tg.typingChats[tg.activeChatId] : '') || ''
 )
 
+function pluralRu(n: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(n) % 100
+  const mod = abs % 10
+  if (abs >= 11 && abs <= 19) return many
+  if (mod === 1) return one
+  if (mod >= 2 && mod <= 4) return few
+  return many
+}
+
 const activeStatusText = computed(() => {
   const chat = tg.activeChat
   if (!chat) return ''
@@ -783,7 +792,18 @@ const activeStatusText = computed(() => {
     if (chat.isBot) return 'бот'
     return (chat.privateUserId && tg.userStatuses[chat.privateUserId]) || ''
   }
-  return 'Группа / Канал'
+  if (chat.isChannel) {
+    const count = chat.memberCount || 0
+    if (count > 0) {
+      return `${count.toLocaleString('ru-RU')} ${pluralRu(count, 'подписчик', 'подписчика', 'подписчиков')}`
+    }
+    return 'Канал'
+  }
+  if (chat.memberCount && chat.memberCount > 0) {
+    const count = chat.memberCount
+    return `${count.toLocaleString('ru-RU')} ${pluralRu(count, 'участник', 'участника', 'участников')}`
+  }
+  return 'Группа'
 })
 </script>
 
@@ -1231,7 +1251,7 @@ const activeStatusText = computed(() => {
             ref="messageInputRef"
             v-model="messageInput"
             rows="1"
-            placeholder="Сообщение..."
+            :placeholder="tg.activeChat?.isChannel ? 'Публикация...' : 'Сообщение...'"
             @keydown.enter.exact.prevent="handleSend"
             class="max-h-32 flex-1 resize-none bg-transparent px-1 py-2 text-[14.5px] leading-5 text-white outline-none placeholder:text-white/35"
           />
