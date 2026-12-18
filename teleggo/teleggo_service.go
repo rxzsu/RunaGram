@@ -646,6 +646,15 @@ func (s *TeleggoService) SaveTempFileBase64(name string, base64Data string) (str
 	if base == "." || base == string(filepath.Separator) || base == "" {
 		base = "upload.bin"
 	}
+	// Chromium/WebView2 records voice notes as WebM/Opus instead of OGG/Opus.
+	// Remux WebM/Opus packets losslessly into an OGG/Opus container so Telegram
+	// treats them as native voice notes.
+	if strings.HasPrefix(base, "voice_") && strings.HasSuffix(strings.ToLower(base), ".webm") {
+		if ogg, err := media.WebmOpusToOgg(raw); err == nil {
+			raw = ogg
+			base = strings.TrimSuffix(base, filepath.Ext(base)) + ".ogg"
+		}
+	}
 	path := filepath.Join(s.ensureFilesDir(), fmt.Sprintf("upload_%d_%s", time.Now().UnixNano(), base))
 	if err := os.WriteFile(path, raw, 0600); err != nil {
 		return "", err

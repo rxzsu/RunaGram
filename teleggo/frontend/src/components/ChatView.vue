@@ -461,7 +461,7 @@ async function toggleVoiceRecording() {
         const b64 = btoa(bin)
         const path = await TeleggoService.SaveTempFileBase64(`voice_${Date.now()}.${ext}`, b64)
         if (!path) return
-        if (isOgg) {
+        if (isOgg || path.toLowerCase().endsWith('.ogg')) {
           await tg.sendVoiceNote(chatId, path, Math.max(1, dur))
         } else {
           await tg.sendDocument(path, '')
