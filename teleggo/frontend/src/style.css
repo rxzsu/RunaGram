@@ -94,58 +94,58 @@
    refraction, rim light, and subtle prism stay visible over scrolling messages.
    -------------------------------------------------------------------------- */
 .glass-island {
-  --glass-tint: rgba(20, 20, 26, 0.22);
+  --glass-tint: rgba(20, 20, 26, 0.34);
   --glass-tone: dark;
   --glass-profile: soft;
-  --glass-bezel: 22;
-  --glass-depth: 28;
-  --glass-gap: 10;
+  --glass-bezel: 16;
+  --glass-depth: 16;
+  --glass-gap: 7;
   --glass-ior: 1.5;
-  --glass-blur: 1;
-  --glass-saturate: 1.45;
-  --glass-bright: 1.08;
-  --glass-rainbow: 1.1;
+  --glass-blur: 2;
+  --glass-saturate: 1.28;
+  --glass-bright: 1.04;
+  --glass-rainbow: 0.35;
   --glass-light: 325;
-  --glass-shine: 0.42;
-  --glass-side: 0.28;
+  --glass-shine: 0.26;
+  --glass-side: 0.18;
   --glass-back: 1;
   --glass-rim: 1;
-  --glass-shade: 0.14;
+  --glass-shade: 0.1;
   --glass-glow: 0;
 }
 
 .glass-island-thin {
-  --glass-tint: rgba(20, 20, 26, 0.24);
-  --glass-bezel: 14;
-  --glass-depth: 20;
-  --glass-gap: 6;
-  --glass-blur: 1;
-  --glass-rainbow: 0.7;
-  --glass-shine: 0.36;
-  --glass-side: 0.22;
+  --glass-tint: rgba(20, 20, 26, 0.36);
+  --glass-bezel: 11;
+  --glass-depth: 12;
+  --glass-gap: 4;
+  --glass-blur: 2;
+  --glass-rainbow: 0.2;
+  --glass-shine: 0.22;
+  --glass-side: 0.14;
 }
 
 .glass-menu {
-  --glass-tint: rgba(20, 20, 26, 0.74);
+  --glass-tint: rgba(20, 20, 26, 0.78);
   --glass-blur: 10;
-  --glass-bezel: 16;
-  --glass-depth: 18;
-  --glass-rainbow: 0.3;
-  --glass-shine: 0.32;
+  --glass-bezel: 14;
+  --glass-depth: 11;
+  --glass-rainbow: 0.1;
+  --glass-shine: 0.22;
 }
 
 .glass-tabs {
-  --glass-tint: rgba(22, 22, 28, 0.48);
+  --glass-tint: rgba(22, 22, 28, 0.52);
   --glass-blur: 2;
-  --glass-bezel: 12;
-  --glass-depth: 14;
-  --glass-gap: 6;
-  --glass-rainbow: 0.5;
-  --glass-shine: 0.3;
+  --glass-bezel: 10;
+  --glass-depth: 9;
+  --glass-gap: 5;
+  --glass-rainbow: 0.2;
+  --glass-shine: 0.22;
   --glass-pill: rgba(255, 255, 255, 0.14);
   --glass-accent: #ffffff;
-  --glass-drop-zoom: 1.08;
-  --glass-drop-rainbow: 1;
+  --glass-drop-zoom: 1.05;
+  --glass-drop-rainbow: 0.35;
 }
 
 /* The Liquid Glass runtime injects unlayered `.lg-host { position: relative }`,
