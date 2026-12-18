@@ -150,7 +150,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="noteRoot" class="msg-bubble group relative w-full min-w-0 max-w-[560px] self-start">
-    <div class="overflow-hidden rounded-2xl bg-[#1c1c1e]">
+    <div class="overflow-hidden rounded-[22px] border border-white/[0.06] bg-[#1c1c22]/90 shadow-[0_2px_14px_rgba(0,0,0,0.22)]">
       <div v-if="props.msg.forward" class="px-3 pt-2">
         <ForwardHeader :forward="props.msg.forward" tone="feed" />
       </div>
@@ -227,13 +227,13 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <template v-else>
-          <div ref="photoBoxRef" class="relative inline-block overflow-hidden rounded-xl">
+          <div ref="photoBoxRef" class="relative inline-block overflow-hidden rounded-[18px]">
             <img
               :src="props.msg.photoUrl"
               @click="onPhotoClick"
               :style="photoStyle"
               :class="[
-                'block h-auto max-h-[520px] w-auto max-w-full cursor-pointer rounded-xl object-contain transition hover:opacity-95',
+                'block h-auto max-h-[520px] w-auto max-w-full cursor-pointer rounded-[18px] object-contain transition hover:opacity-95',
                 photoExtraClass,
               ]"
             />
@@ -298,7 +298,7 @@ onBeforeUnmount(() => {
     <button
       v-if="props.msg.commentCount"
       type="button"
-      class="mt-1 flex w-full items-center justify-between rounded-xl bg-[#1c1c1e] px-3 py-2 text-[12px] text-white/65 transition hover:bg-[#232326]"
+      class="mt-1.5 flex w-full items-center justify-between rounded-[18px] border border-white/[0.06] bg-[#1c1c22]/80 px-3.5 py-2.5 text-[12px] text-white/65 backdrop-blur-md transition hover:bg-[#232329]"
       @click="emit('comments')"
     >
       <span class="flex items-center gap-2">

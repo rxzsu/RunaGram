@@ -206,12 +206,7 @@ async function jumpToMessage(
     return
   }
   el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  flashMessageId.value = target.id
-  if (flashTimer) clearTimeout(flashTimer)
-  flashTimer = setTimeout(() => {
-    flashMessageId.value = null
-    flashTimer = undefined
-  }, 1400)
+  flashMessage(target.id, 1400)
 }
 
 const jumpToPinned = () => {
@@ -284,6 +279,178 @@ const pinnedBarText = computed(() => {
   return msg ? messagePreviewText(msg) : ''
 })
 
+const chatMenuOpen = ref(false)
+const chatSearchOpen = ref(false)
+
+function closeChatMenuOnOutsideClick(e: MouseEvent) {
+  if (!chatMenuOpen.value) return
+  const target = e.target as HTMLElement | null
+  if (target?.closest?.('[data-chat-menu]')) return
+  chatMenuOpen.value = false
+}
+
+const chatSearchQuery = ref('')
+const chatSearchIdx = ref(0)
+const chatSearchInputRef = ref<HTMLInputElement | null>(null)
+
+const chatSearchMatches = computed(() => {
+  const q = chatSearchQuery.value.trim().toLowerCase()
+  if (!q) return []
+  return tg.activeMessages.filter((m) => (m.text || '').toLowerCase().includes(q))
+})
+
+function flashMessage(id: number, duration = 1200) {
+  flashMessageId.value = id
+  if (flashTimer) clearTimeout(flashTimer)
+  flashTimer = setTimeout(() => {
+    flashMessageId.value = null
+    flashTimer = undefined
+  }, duration)
+}
+
+function scrollToSearchMatch(index: number) {
+  const target = chatSearchMatches.value[index]
+  if (!target) return
+  const el = messagesRef.value?.querySelector<HTMLElement>(`[data-message-id="${target.id}"]`)
+  el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  flashMessage(target.id)
+}
+
+function openChatSearch() {
+  chatSearchOpen.value = true
+  chatMenuOpen.value = false
+  void nextTick(() => {
+    chatSearchInputRef.value?.focus()
+    chatSearchInputRef.value?.select()
+    if (chatSearchQuery.value.trim() && chatSearchMatches.value.length) {
+      chatSearchIdx.value = 0
+      scrollToSearchMatch(0)
+    }
+  })
+}
+
+function closeChatSearch() {
+  chatSearchOpen.value = false
+  chatSearchQuery.value = ''
+  chatSearchIdx.value = 0
+}
+
+function stepChatSearch(delta: number) {
+  const list = chatSearchMatches.value
+  if (list.length === 0) return
+  chatSearchIdx.value = (chatSearchIdx.value + delta + list.length) % list.length
+  scrollToSearchMatch(chatSearchIdx.value)
+}
+
+watch(chatSearchQuery, () => {
+  chatSearchIdx.value = 0
+  if (!chatSearchOpen.value || !chatSearchQuery.value.trim()) return
+  if (chatSearchMatches.value.length) {
+    void nextTick(() => scrollToSearchMatch(0))
+  }
+})
+
+const isRecordingVoice = ref(false)
+const recordingSeconds = ref(0)
+let mediaRecorder: MediaRecorder | null = null
+let recordingStream: MediaStream | null = null
+let recordingChunks: BlobPart[] = []
+let recordingTimer: ReturnType<typeof setInterval> | undefined
+
+// Chromium-based WebViews cannot record OGG/Opus; pick whatever the engine
+// supports and fall back to a regular file when it is not a voice-note format.
+const VOICE_MIME_CANDIDATES = ['audio/ogg;codecs=opus', 'audio/ogg', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+
+function pickRecordingMime(): string {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return ''
+  return VOICE_MIME_CANDIDATES.find((type) => MediaRecorder.isTypeSupported(type)) ?? ''
+}
+
+function stopRecordingTracks() {
+  recordingStream?.getTracks().forEach((t) => t.stop())
+  recordingStream = null
+}
+
+function cancelVoiceRecording() {
+  if (recordingTimer) clearInterval(recordingTimer)
+  recordingTimer = undefined
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    recordingChunks = []
+    mediaRecorder.onstop = null
+    try {
+      mediaRecorder.stop()
+    } catch {
+      // already stopped
+    }
+  }
+  mediaRecorder = null
+  stopRecordingTracks()
+  isRecordingVoice.value = false
+  recordingSeconds.value = 0
+}
+
+async function toggleVoiceRecording() {
+  if (isRecordingVoice.value && mediaRecorder) {
+    mediaRecorder.stop()
+    return
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    tg.notifyError('Микрофон недоступен')
+    return
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    const mime = pickRecordingMime()
+    recordingChunks = []
+    recordingStream = stream
+    const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream)
+    mediaRecorder = recorder
+    const actualMime = recorder.mimeType || mime || 'audio/webm'
+    recorder.ondataavailable = (ev) => {
+      if (ev.data.size > 0) recordingChunks.push(ev.data)
+    }
+    recorder.onstop = async () => {
+      const chatId = tg.activeChatId
+      stopRecordingTracks()
+      if (recordingTimer) clearInterval(recordingTimer)
+      recordingTimer = undefined
+      const dur = recordingSeconds.value
+      const chunks = recordingChunks
+      recordingChunks = []
+      mediaRecorder = null
+      isRecordingVoice.value = false
+      recordingSeconds.value = 0
+      if (!chatId) return
+      const blob = new Blob(chunks, { type: actualMime })
+      if (blob.size < 100) return
+      const isOgg = actualMime.includes('ogg')
+      const ext = isOgg ? 'ogg' : actualMime.includes('mp4') ? 'm4a' : 'webm'
+      try {
+        const buf = new Uint8Array(await blob.arrayBuffer())
+        let bin = ''
+        for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i])
+        const b64 = btoa(bin)
+        const path = await TeleggoService.SaveTempFileBase64(`voice_${Date.now()}.${ext}`, b64)
+        if (!path) return
+        if (isOgg) {
+          await tg.sendVoiceNote(chatId, path, Math.max(1, dur))
+        } else {
+          await tg.sendDocument(path, '')
+        }
+      } catch (e) {
+        tg.notifyError(e instanceof Error ? e.message : String(e))
+      }
+    }
+    recorder.start()
+    isRecordingVoice.value = true
+    recordingSeconds.value = 0
+    recordingTimer = setInterval(() => { recordingSeconds.value++ }, 1000)
+  } catch {
+    stopRecordingTracks()
+    tg.notifyError('Нет доступа к микрофону')
+  }
+}
+
 const onReply = (chatId: number, messageId: number) => {
   const msg = tg.activeMessages.find((m) => m.id === messageId && m.chatId === chatId)
   if (msg) tg.replyingTo = msg
@@ -325,6 +492,9 @@ watch(
     editingMessage.value = null
     forwardingMessage.value = null
     pinnedArchiveOpen.value = false
+    chatMenuOpen.value = false
+    closeChatSearch()
+    cancelVoiceRecording()
     messageInput.value = ''
     stickToBottom.value = true
     showScrollDown.value = false
@@ -477,7 +647,35 @@ const handlePaste = async (e: ClipboardEvent) => {
   }
 }
 
+const isUiModalOpen = () =>
+  pinnedArchiveOpen.value ||
+  !!forwardingMessage.value ||
+  !!tg.profileUserId ||
+  !!document.querySelector('[data-ui-modal]')
+
 const handleKeydown = (e: KeyboardEvent) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+    if (!tg.activeChatId) {
+      e.preventDefault()
+      const search = document.querySelector<HTMLInputElement>('[data-search-input]')
+      search?.focus()
+      search?.select()
+      return
+    }
+    if (isUiModalOpen()) return
+    e.preventDefault()
+    openChatSearch()
+    return
+  }
+  if (e.key === 'Escape' && chatSearchOpen.value) {
+    e.preventDefault()
+    closeChatSearch()
+    return
+  }
+  if (e.key === 'Escape' && chatMenuOpen.value) {
+    chatMenuOpen.value = false
+    return
+  }
   if (e.key === 'Escape' && pinnedArchiveOpen.value) {
     pinnedArchiveOpen.value = false
     return
@@ -501,22 +699,19 @@ const handleKeydown = (e: KeyboardEvent) => {
     void handleSend()
     return
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
-    e.preventDefault()
-    const search = document.querySelector<HTMLInputElement>('[data-search-input]')
-    search?.focus()
-    search?.select()
-  }
 }
 
 onMounted(() => {
   window.addEventListener('paste', handlePaste)
   window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('click', closeChatMenuOnOutsideClick)
 })
 onUnmounted(() => {
   window.removeEventListener('paste', handlePaste)
   window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('click', closeChatMenuOnOutsideClick)
   if (flashTimer) clearTimeout(flashTimer)
+  cancelVoiceRecording()
 })
 
 const handleFileSelect = async (e: Event) => {
@@ -594,7 +789,7 @@ const activeStatusText = computed(() => {
 
 <template>
   <section
-    class="relative flex flex-1 flex-col bg-[#09090b]"
+    class="chat-canvas relative flex flex-1 flex-col overflow-hidden bg-[#0b0b0f]"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
     @drop.prevent="onDrop"
@@ -606,24 +801,30 @@ const activeStatusText = computed(() => {
       {{ tg.authError }}
     </div>
 
-    <div v-if="!tg.activeChatId" class="flex flex-1 flex-col items-center justify-center gap-3 text-white/35">
-      <div class="flex h-14 w-14 items-center justify-center rounded-3xl bg-white/[0.04] text-white/25">
-        <svg class="h-7 w-7" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
-        </svg>
+    <div v-if="!tg.activeChatId" class="flex flex-1 flex-col items-center justify-center gap-3">
+      <div
+        data-glass="panel"
+        class="glass-island flex flex-col items-center gap-3 rounded-[32px] bg-[#1c1c22]/60 px-8 py-7 text-white/40"
+      >
+        <div class="flex h-14 w-14 items-center justify-center rounded-[20px] bg-white/[0.06] text-white/30">
+          <svg class="h-7 w-7" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
+          </svg>
+        </div>
+        <div class="text-xs">Выбери чат, чтобы начать общение</div>
       </div>
-      <div class="rounded-full bg-white/[0.04] px-4 py-1.5 text-xs">Выбери чат, чтобы начать общение</div>
     </div>
 
     <template v-else>
-      <!-- Header row: the profile pill stays centered while the pinned bar owns
-           its own grid column, so long pinned texts can never overlap it. -->
-      <div class="pointer-events-none absolute inset-x-0 top-0 z-20 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 px-4 pt-3">
-        <div aria-hidden="true" />
+      <!-- Floating Liquid Glass header island -->
+      <header
+        data-glass="panel"
+        class="glass-island absolute inset-x-3 top-3 z-30 flex h-14 items-center justify-between gap-3 rounded-[28px] bg-transparent px-3"
+      >
         <div
           :class="[
-            'pointer-events-auto inline-flex min-w-0 items-center gap-2.5 rounded-full border border-white/12 bg-[#141418]/95 py-1.5 pl-2 pr-4 shadow-xl',
-            tg.activeChat?.isPrivate ? 'cursor-pointer transition hover:border-white/25 hover:bg-[#1c1c22]/85' : '',
+            'flex min-w-0 items-center gap-3 rounded-full py-1 pl-0.5 pr-3 transition',
+            tg.activeChat?.isPrivate ? 'cursor-pointer hover:opacity-85' : '',
           ]"
           :title="tg.activeChat?.isPrivate ? 'Открыть профиль' : undefined"
           @click="tg.activeChat?.privateUserId && tg.openUserProfile(tg.activeChat.privateUserId)"
@@ -633,26 +834,26 @@ const activeStatusText = computed(() => {
               v-if="tg.activeChat?.avatarUrl"
               :src="tg.activeChat.avatarUrl"
               :alt="tg.activeChat.title"
-              class="h-8 w-8 rounded-full object-cover ring-1 ring-white/10"
+              class="h-10 w-10 rounded-full object-cover ring-1 ring-white/15"
             />
-            <div v-else class="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-xs font-semibold">
+            <div v-else class="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-xs font-semibold">
               {{ getInitials(tg.activeChat?.title || '') }}
             </div>
             <Transition name="status-dot">
               <span
                 v-if="activeOnline"
-                class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#141418] bg-[#30d158]"
+                class="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#1c1c22] bg-[#30d158]"
                 title="В сети"
               />
             </Transition>
           </div>
           <div class="min-w-0 text-left">
-            <div class="max-w-[200px] truncate text-[13px] font-semibold leading-tight text-white">{{ tg.activeChat?.title }}</div>
+            <div class="max-w-[240px] truncate text-[14.5px] font-semibold leading-tight tracking-[-0.01em] text-white">{{ tg.activeChat?.title }}</div>
             <Transition name="status-fade" mode="out-in">
               <div
                 :key="activeTypingText || activeStatusText"
                 :class="[
-                  'flex min-h-[13px] items-center text-[10.5px] leading-tight transition-colors duration-300',
+                  'flex min-h-[14px] items-center text-[11.5px] leading-tight transition-colors duration-300',
                   activeOnline || activeTypingText ? 'text-[#0a84ff]' : 'text-white/50',
                 ]"
               >
@@ -663,41 +864,174 @@ const activeStatusText = computed(() => {
           </div>
         </div>
 
-        <div class="flex min-w-0 justify-end">
-          <div
-            v-if="pinnedBarMessage"
-            class="pointer-events-auto flex min-w-0 max-w-full items-center gap-2 rounded-full border border-white/12 bg-[#141418]/95 py-1.5 pl-2.5 pr-2 shadow-xl"
+        <div class="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            @click="openChatSearch"
+            class="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-white/75 transition hover:bg-white/[0.12] hover:text-white active:scale-95"
+            title="Поиск по чату (Ctrl+F)"
           >
-            <img
-              v-if="pinnedBarMessage.photoUrl"
-              :src="pinnedBarMessage.photoUrl"
-              alt=""
-              class="h-6 w-6 shrink-0 rounded-full object-cover"
-            />
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.35-4.35" stroke-linecap="round" />
+            </svg>
+          </button>
+
+          <div class="relative" data-chat-menu>
             <button
               type="button"
-              class="min-w-0 flex-1 overflow-hidden text-left"
-              title="Перейти к закреплённому · Shift+ЛКМ — все закреплённые"
-              @click="onPinnedBarClick"
+              @click.stop="chatMenuOpen = !chatMenuOpen"
+              :class="[
+                'flex h-9 w-9 items-center justify-center rounded-full transition active:scale-95',
+                chatMenuOpen ? 'bg-white/[0.14] text-white' : 'bg-white/[0.06] text-white/75 hover:bg-white/[0.12] hover:text-white',
+              ]"
+              title="Меню чата"
             >
-              <div class="truncate text-[11.5px] font-medium text-white/90">{{ pinnedBarText }}</div>
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="12" cy="5" r="1.8" />
+                <circle cx="12" cy="12" r="1.8" />
+                <circle cx="12" cy="19" r="1.8" />
+              </svg>
             </button>
-            <button
-              type="button"
-              class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] text-white/45 transition hover:bg-white/10 hover:text-white"
-              title="Открепить"
-              @click="tg.togglePin(pinnedBarMessage.chatId, pinnedBarMessage.id, false)"
-            >
-              ✕
-            </button>
+            <Transition name="status-fade">
+              <div
+                v-if="chatMenuOpen"
+                data-glass="panel"
+                @click.stop
+                class="glass-island glass-menu absolute right-0 top-11 z-30 w-56 overflow-hidden rounded-[22px] border border-white/10 bg-transparent p-1.5 text-[13px] shadow-2xl"
+              >
+                <button
+                  type="button"
+                  @click="chatMenuOpen = false; tg.toggleMute(tg.activeChatId!)"
+                  class="flex w-full items-center gap-2.5 rounded-[16px] px-3 py-2 text-left text-white/90 transition hover:bg-white/[0.08]"
+                >
+                  <span>{{ tg.activeChat?.isMuted ? 'Включить уведомления' : 'Выключить уведомления' }}</span>
+                </button>
+                <button
+                  v-if="tg.activeChat?.privateUserId"
+                  type="button"
+                  @click="chatMenuOpen = false; tg.openUserProfile(tg.activeChat.privateUserId)"
+                  class="flex w-full items-center gap-2.5 rounded-[16px] px-3 py-2 text-left text-white/90 transition hover:bg-white/[0.08]"
+                >
+                  <span>Показать профиль</span>
+                </button>
+                <div class="my-1 h-px bg-white/[0.07]" />
+                <button
+                  type="button"
+                  @click="chatMenuOpen = false; tg.deleteChat(tg.activeChatId!)"
+                  class="flex w-full items-center gap-2.5 rounded-[16px] px-3 py-2 text-left text-[#ff5b52] transition hover:bg-[#ff453a]/15"
+                >
+                  <span>Удалить чат</span>
+                </button>
+              </div>
+            </Transition>
           </div>
         </div>
+      </header>
+
+      <!-- Pinned message: slim full-width Liquid Glass bar under the header -->
+      <div
+        v-if="pinnedBarMessage && !chatSearchOpen"
+        data-glass="panel"
+        class="glass-island glass-island-thin absolute inset-x-3 top-[74px] z-20 flex items-center gap-2.5 rounded-[18px] bg-transparent px-3 py-1.5"
+      >
+        <span class="h-7 w-[3px] shrink-0 rounded-full bg-[#0a84ff]" />
+        <img
+          v-if="pinnedBarMessage.photoUrl"
+          :src="pinnedBarMessage.photoUrl"
+          alt=""
+          class="h-8 w-8 shrink-0 rounded-[8px] object-cover ring-1 ring-white/10"
+        />
+        <button
+          type="button"
+          class="min-w-0 flex-1 overflow-hidden text-left"
+          title="Перейти к закреплённому · Shift+ЛКМ — все закреплённые"
+          @click="onPinnedBarClick"
+        >
+          <div class="text-[11px] font-semibold leading-tight text-[#0a84ff]">Закреплённое сообщение</div>
+          <div class="mt-0.5 truncate text-[12.5px] leading-tight text-white/85">{{ pinnedBarText }}</div>
+        </button>
+        <div class="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            class="flex h-7 w-7 items-center justify-center rounded-full text-white/45 transition hover:bg-white/10 hover:text-white"
+            title="Все закреплённые"
+            @click="openPinnedArchive"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="flex h-7 w-7 items-center justify-center rounded-full text-[11px] text-white/45 transition hover:bg-white/10 hover:text-white"
+            title="Открепить"
+            @click="tg.togglePin(pinnedBarMessage.chatId, pinnedBarMessage.id, false)"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <!-- In-chat search island (Ctrl+F) -->
+      <div
+        v-if="chatSearchOpen"
+        data-glass="panel"
+        class="glass-island glass-island-thin absolute inset-x-3 top-[72px] z-30 flex items-center gap-2 rounded-full bg-[#1c1c22]/75 px-3.5 py-2"
+      >
+        <svg class="h-4 w-4 shrink-0 text-white/45" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="7" />
+          <path d="M21 21l-4.35-4.35" stroke-linecap="round" />
+        </svg>
+        <input
+          ref="chatSearchInputRef"
+          v-model="chatSearchQuery"
+          type="text"
+          placeholder="Поиск по сообщениям…"
+          @keydown.enter.exact.prevent="stepChatSearch(1)"
+          @keydown.shift.enter.exact.prevent="stepChatSearch(-1)"
+          class="min-w-0 flex-1 bg-transparent text-[13px] text-white outline-none placeholder:text-white/40"
+        />
+        <span v-if="chatSearchQuery.trim()" class="shrink-0 text-[11.5px] tabular-nums text-white/55">
+          {{ chatSearchMatches.length ? `${chatSearchIdx + 1} / ${chatSearchMatches.length}` : '0' }}
+        </span>
+        <button
+          v-if="chatSearchMatches.length > 0"
+          type="button"
+          @click="stepChatSearch(-1)"
+          class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] text-white/65 transition hover:bg-white/[0.12] hover:text-white"
+          title="Предыдущее (Shift+Enter)"
+        >
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M18 15l-6-6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button
+          v-if="chatSearchMatches.length > 0"
+          type="button"
+          @click="stepChatSearch(1)"
+          class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] text-white/65 transition hover:bg-white/[0.12] hover:text-white"
+          title="Следующее (Enter)"
+        >
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          @click="closeChatSearch"
+          class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] text-[11px] text-white/55 transition hover:bg-white/[0.12] hover:text-white"
+          title="Закрыть (Esc)"
+        >
+          ✕
+        </button>
       </div>
 
       <!-- Active video note bar (only rendered when playing with sound) -->
       <div
         v-if="tg.activeVideoNote"
-        class="pointer-events-auto absolute inset-x-3 top-[66px] z-10 overflow-hidden rounded-2xl border border-white/10 bg-[#141418]/95 shadow-xl"
+        data-glass="panel"
+        class="glass-island glass-island-thin pointer-events-auto absolute inset-x-3 top-[72px] z-10 overflow-hidden rounded-[22px] border border-white/10 bg-[#1c1c22]/75 shadow-xl"
       >
         <div class="flex items-center justify-between px-3.5 py-2 text-xs">
           <div class="flex items-center gap-2">
@@ -724,23 +1058,26 @@ const activeStatusText = computed(() => {
       <div
         ref="messagesRef"
         @scroll="onMessagesScroll"
-        class="flex flex-1 flex-col gap-1.5 overflow-y-auto px-5 pb-20 pt-20"
+        :class="[
+          'mx-auto flex w-full max-w-[760px] flex-1 flex-col gap-1.5 overflow-y-auto px-4 pb-28',
+          pinnedBarMessage && !chatSearchOpen ? 'pt-[134px]' : 'pt-[88px]',
+        ]"
       >
         <div class="mt-auto" />
         <div
           v-if="tg.activeHistoryLoading"
-          class="my-2 self-center rounded-full bg-white/[0.05] px-3 py-1 text-[11px] text-white/50"
+          class="my-2 self-center rounded-full bg-white/[0.05] px-3.5 py-1 text-[11px] text-white/50 backdrop-blur-md"
         >
           {{ tg.activeMessages.length ? 'Загружаем предыдущие сообщения…' : 'Загружаем сообщения…' }}
         </div>
         <div
           v-else-if="tg.activeMessages.length === 0"
-          class="my-2 self-center rounded-full bg-white/[0.05] px-3 py-1 text-[11px] text-white/45"
+          class="my-2 self-center rounded-full bg-white/[0.05] px-3.5 py-1 text-[11px] text-white/45 backdrop-blur-md"
         >
           Сообщений пока нет
         </div>
         <template v-for="(entry, idx) in groupedMessages" :key="entry.lead.id">
-          <div v-if="shouldShowDate(idx)" class="my-2 self-center rounded-full bg-white/[0.06] px-3 py-1 text-[11px] text-white/60">
+          <div v-if="shouldShowDate(idx)" class="my-2.5 self-center rounded-full border border-white/[0.05] bg-white/[0.05] px-3 py-1 text-[11px] font-medium text-white/60 backdrop-blur-md">
             {{ formatDateLabel(entry.lead.date) }}
           </div>
           <ChannelPost
@@ -749,7 +1086,7 @@ const activeStatusText = computed(() => {
             :data-message-id="entry.lead.id"
             :class="[
               'message-row',
-              flashMessageId === entry.lead.id ? 'ring-2 ring-[#0a84ff]/60 rounded-2xl' : '',
+              flashMessageId === entry.lead.id ? 'ring-2 ring-[#0a84ff]/70 rounded-[22px]' : '',
             ]"
             :is-read="tg.isMessageRead(entry.lead.id)"
             @preview="onPreview"
@@ -768,7 +1105,7 @@ const activeStatusText = computed(() => {
             :data-message-id="entry.lead.id"
             :class="[
               'message-row',
-              flashMessageId === entry.lead.id ? 'ring-2 ring-[#0a84ff]/60 rounded-2xl' : '',
+              flashMessageId === entry.lead.id ? 'ring-2 ring-[#0a84ff]/70 rounded-[22px]' : '',
             ]"
             :show-sender="!entry.lead.isOutgoing && !tg.activeChat?.isPrivate"
             :is-read="tg.isMessageRead(entry.lead.id)"
@@ -787,11 +1124,14 @@ const activeStatusText = computed(() => {
 
       <button
         v-if="showScrollDown"
+        data-glass="panel"
         @click="scrollToBottom(true)"
-        class="absolute bottom-20 right-5 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-[#1c1c20]/95 text-sm text-white/85 shadow-xl transition hover:bg-[#1c1c20]"
+        class="glass-island glass-island-thin absolute bottom-24 right-5 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-[#1c1c22]/70 text-white/85 transition hover:scale-105 active:scale-95"
         title="Вниз"
       >
-        ↓
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+          <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
       </button>
 
       <div
@@ -799,37 +1139,41 @@ const activeStatusText = computed(() => {
         class="pointer-events-none absolute bottom-0 left-0 right-0 z-10 flex justify-center px-4 pb-3.5 pt-2"
       >
         <button
+          data-glass="panel"
           @click="tg.toggleMute(tg.activeChat.id)"
-          class="pointer-events-auto rounded-full border border-white/15 bg-[#1c1c20]/90 px-6 py-2.5 text-[13px] font-medium text-white/90 shadow-xl transition hover:bg-[#1c1c20] active:scale-95"
+          class="glass-island glass-island-thin pointer-events-auto rounded-full bg-[#1c1c22]/75 px-6 py-2.5 text-[13px] font-medium text-white/90 transition active:scale-95"
         >
           {{ tg.activeChat.isMuted ? 'Включить звук' : 'Выключить звук' }}
         </button>
       </div>
 
-      <form v-else @submit.prevent="handleSend" class="pointer-events-none absolute bottom-0 left-0 right-0 z-10 px-4 pb-3.5 pt-2">
+      <form v-else @submit.prevent="handleSend" class="pointer-events-none absolute bottom-0 left-0 right-0 z-10 px-3 pb-3 pt-2">
+        <div class="mx-auto w-full max-w-[740px]">
         <div
           v-if="editingMessage"
-          class="pointer-events-auto mb-2 flex items-center justify-between rounded-2xl border-l-2 border-[#30d158] bg-[#1c1c20]/90 px-3.5 py-2 text-xs"
+          data-glass="panel"
+          class="glass-island glass-island-thin pointer-events-auto mb-2 flex items-center justify-between rounded-[20px] bg-[#1c1c22]/75 px-4 py-2 text-xs"
         >
           <span class="font-medium text-[#30d158]">Редактирование сообщения</span>
-          <button type="button" @click="cancelEdit" class="text-white/50 hover:text-white">✕</button>
+          <button type="button" @click="cancelEdit" class="flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.06] text-white/55 hover:text-white">✕</button>
         </div>
         <div
           v-if="tg.replyingTo"
-          class="pointer-events-auto mb-2 flex items-center justify-between rounded-2xl border-l-2 border-[#0a84ff] bg-[#1c1c20]/90 px-3.5 py-2 text-xs"
+          data-glass="panel"
+          class="glass-island glass-island-thin pointer-events-auto mb-2 flex items-center justify-between rounded-[20px] bg-[#1c1c22]/75 px-4 py-2 text-xs"
         >
           <div class="min-w-0">
             <div class="font-medium text-[#0a84ff]">Ответ на {{ tg.replyingTo.senderName || 'сообщение' }}</div>
             <div class="truncate text-white/55">{{ tg.replyingTo.text || '[Медиа]' }}</div>
           </div>
-          <button type="button" @click="tg.replyingTo = null" class="ml-2 text-white/50 hover:text-white">✕</button>
+          <button type="button" @click="tg.replyingTo = null" class="ml-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white/55 hover:text-white">✕</button>
         </div>
 
         <div v-if="pendingAttachments.length" class="pointer-events-auto mb-2 flex flex-wrap gap-2">
           <template v-for="attachment in pendingAttachments" :key="attachment.id">
             <div
               v-if="attachment.previewUrl"
-              class="group relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-[#1c1c20]/95 shadow-lg"
+              class="group relative h-16 w-16 shrink-0 overflow-hidden rounded-[18px] border border-white/12 bg-[#1c1c22]/85 shadow-lg"
             >
               <img
                 :src="attachment.previewUrl"
@@ -848,10 +1192,10 @@ const activeStatusText = computed(() => {
             </div>
             <div
               v-else
-              class="flex items-center gap-2 rounded-xl border border-white/15 bg-[#1c1c20]/95 py-1.5 pl-1.5 pr-2 shadow-lg"
+              class="flex items-center gap-2 rounded-[18px] border border-white/12 bg-[#1c1c22]/85 py-1.5 pl-1.5 pr-2.5 shadow-lg"
             >
               <div
-                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 text-[9px] uppercase text-white/60"
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-white/10 text-[9px] uppercase text-white/60"
               >
                 файл
               </div>
@@ -868,12 +1212,15 @@ const activeStatusText = computed(() => {
           </template>
         </div>
 
-        <div class="pointer-events-auto flex items-end gap-2 rounded-3xl border border-white/15 bg-[#1c1c20]/90 px-3 py-1.5 shadow-xl focus-within:border-[#0a84ff]/60">
+        <div
+          data-glass="panel"
+          class="glass-island pointer-events-auto flex items-end gap-1.5 rounded-[26px] bg-transparent px-2.5 py-2"
+        >
           <input ref="fileInputRef" type="file" multiple class="hidden" @change="handleFileSelect" />
           <button
             type="button"
             @click="fileInputRef?.click()"
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/60 transition hover:bg-white/10 hover:text-white"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white/60 transition hover:bg-white/[0.12] hover:text-white active:scale-95"
             title="Прикрепить файл"
           >
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -886,11 +1233,28 @@ const activeStatusText = computed(() => {
             rows="1"
             placeholder="Сообщение..."
             @keydown.enter.exact.prevent="handleSend"
-            class="max-h-32 flex-1 resize-none bg-transparent py-1.5 text-[14px] leading-5 text-white outline-none placeholder:text-white/35"
+            class="max-h-32 flex-1 resize-none bg-transparent px-1 py-2 text-[14.5px] leading-5 text-white outline-none placeholder:text-white/35"
           />
           <button
+            type="button"
+            @click="toggleVoiceRecording"
+            :class="[
+              'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-90',
+              isRecordingVoice
+                ? 'animate-pulse bg-[#ff453a] text-white'
+                : 'bg-white/[0.06] text-white/60 hover:bg-white/[0.12] hover:text-white',
+            ]"
+            :title="isRecordingVoice ? `Остановить (${recordingSeconds}с)` : 'Записать голосовое'"
+          >
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="2" width="6" height="12" rx="3" />
+              <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
+              <path d="M12 19v3" />
+            </svg>
+          </button>
+          <button
             type="submit"
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0a84ff] text-white transition hover:bg-[#0a84ff]/90 active:scale-90"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0a84ff] text-white transition hover:bg-[#0a84ff]/90 active:scale-90"
             title="Отправить"
           >
             <svg class="h-4 w-4 translate-x-[0.5px]" viewBox="0 0 24 24" fill="currentColor">
@@ -898,15 +1262,20 @@ const activeStatusText = computed(() => {
             </svg>
           </button>
         </div>
+        </div>
       </form>
     </template>
 
     <div
       v-if="pinnedArchiveOpen"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+      data-ui-modal
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xl"
       @click.self="closePinnedArchive"
     >
-      <div class="ios-glass flex max-h-[68vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-white/12 bg-[#141418]/95 shadow-2xl">
+      <div
+        data-glass="panel"
+        class="glass-island flex max-h-[68vh] w-full max-w-md flex-col overflow-hidden rounded-[28px] border border-white/10 bg-[#1c1c22]/80 shadow-2xl"
+      >
         <div class="flex items-center gap-2 border-b border-white/[0.08] px-4 py-3">
           <div class="min-w-0 flex-1">
             <div class="text-[13px] font-semibold text-white">Закреплённые сообщения</div>
@@ -1010,10 +1379,14 @@ const activeStatusText = computed(() => {
 
     <div
       v-if="forwardingMessage"
-      class="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
+      data-ui-modal
+      class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 backdrop-blur-xl"
       @click.self="forwardingMessage = null"
     >
-      <div class="ios-glass w-full max-w-sm rounded-2xl border border-white/10 bg-[#141417]/95 p-4 shadow-2xl">
+      <div
+        data-glass="panel"
+        class="glass-island w-full max-w-sm rounded-[28px] border border-white/10 bg-[#1c1c22]/80 p-4 shadow-2xl"
+      >
         <div class="mb-3 flex items-center justify-between">
           <h3 class="text-sm font-semibold text-white">Переслать сообщение</h3>
           <button type="button" @click="forwardingMessage = null" class="text-white/50 hover:text-white">✕</button>
@@ -1058,7 +1431,7 @@ const activeStatusText = computed(() => {
 
     <div
       v-if="isDragging"
-      class="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-3xl border-2 border-dashed border-[#0a84ff]/70 bg-[#0a84ff]/15 text-sm font-medium text-white"
+      class="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-[32px] border-2 border-dashed border-[#0a84ff]/70 bg-[#0a84ff]/12 text-sm font-medium text-white backdrop-blur-md"
     >
       Отпусти файлы — добавлю в черновик
     </div>

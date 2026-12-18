@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useTelegramStore, type ChatItem } from '../stores/telegram'
-import { getInitials } from '../utils/format'
+import { formatTime, getInitials } from '../utils/format'
 import ChatActionLabel from './ChatActionLabel.vue'
 
 const props = defineProps<{ chat: ChatItem }>()
@@ -101,22 +101,24 @@ function onDeleteClick() {
 }
 
 const menuItemClass =
-  'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-white/85 transition hover:bg-white/[0.07] hover:text-white'
+  'flex w-full items-center gap-2.5 rounded-[15px] px-2.5 py-2 text-left text-white/85 transition hover:bg-white/[0.07] hover:text-white'
 </script>
 
 <template>
   <div
     ref="rootEl"
     :class="[
-      'chat-row group flex w-full items-center gap-3 rounded-2xl px-2.5 py-2 transition-colors',
-      tg.activeChatId === chat.id ? 'bg-[#0a84ff]/15 text-white' : 'text-white/85 hover:bg-white/[0.045]',
+      'chat-row group flex w-full items-center gap-3 rounded-[20px] px-2.5 py-2.5 transition-colors',
+      tg.activeChatId === chat.id
+        ? 'bg-[#0a84ff]/18 text-white'
+        : 'text-white/85 hover:bg-white/[0.05]',
     ]"
     @contextmenu.prevent.stop="openMenu"
   >
     <button
       type="button"
       :class="[
-        'relative h-11 w-11 shrink-0 rounded-full transition',
+        'relative h-12 w-12 shrink-0 rounded-full transition',
         chat.isPrivate ? 'hover:ring-2 hover:ring-[#0a84ff]/60' : '',
       ]"
       :title="chat.isPrivate ? 'Открыть профиль' : chat.title"
@@ -126,18 +128,18 @@ const menuItemClass =
         v-if="chat.avatarUrl"
         :src="chat.avatarUrl"
         :alt="chat.title"
-        class="h-11 w-11 rounded-full object-cover transition-opacity duration-300"
+        class="h-12 w-12 rounded-full object-cover transition-opacity duration-300"
       />
       <span
         v-else
-        class="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-white/[0.14] to-white/[0.05] text-xs font-semibold text-white/85"
+        class="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-white/[0.16] to-white/[0.06] text-[13px] font-semibold text-white/85"
       >
         {{ getInitials(chat.title) }}
       </span>
       <Transition name="status-dot">
         <span
           v-if="isOnline()"
-          class="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#111114] bg-[#30d158]"
+          class="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-[#0e0e12] bg-[#30d158]"
           title="В сети"
         />
       </Transition>
@@ -145,14 +147,11 @@ const menuItemClass =
 
     <button type="button" class="min-w-0 flex-1 text-left" @click="tg.selectChat(chat.id)">
       <span class="flex items-center justify-between gap-2">
-        <span class="chat-title-text truncate text-[14px] font-medium">{{ chat.title }}</span>
-        <span class="flex shrink-0 items-center gap-1.5">
-          <svg v-if="chat.isPinned" class="h-3.5 w-3.5 text-white/35" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z" />
-          </svg>
+        <span class="flex min-w-0 items-center gap-1.5">
+          <span class="chat-title-text truncate text-[14.5px] font-semibold tracking-[-0.01em]">{{ chat.title }}</span>
           <svg
             v-if="chat.isMuted"
-            class="h-3.5 w-3.5 text-white/30"
+            class="h-3.5 w-3.5 shrink-0 text-white/30"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -166,6 +165,36 @@ const menuItemClass =
             <path d="M6.26 6.26A5.86 5.86 0 006 8c0 7-3 9-3 9h14" />
             <path d="M18 8a6 6 0 00-9.33-5" />
             <path d="M1 1l22 22" />
+          </svg>
+        </span>
+        <span v-if="chat.lastMessageDate" class="shrink-0 text-[11px] text-white/40">
+          {{ formatTime(chat.lastMessageDate) }}
+        </span>
+      </span>
+      <span class="mt-0.5 flex min-w-0 items-center justify-between gap-2 text-xs text-white/45">
+        <span class="flex min-w-0 flex-1 items-center gap-1.5">
+          <img
+            v-if="chat.lastMessagePhotoUrl && !tg.typingChats[chat.id]"
+            :src="chat.lastMessagePhotoUrl"
+            alt=""
+            class="h-4 w-4 shrink-0 rounded object-cover"
+          />
+          <Transition name="status-fade" mode="out-in">
+            <span
+              v-if="tg.typingChats[chat.id]"
+              :key="`typing-${chat.id}`"
+              class="flex min-w-0 items-center text-[#0a84ff]"
+            >
+              <ChatActionLabel :text="tg.typingChats[chat.id] || ''" />
+            </span>
+            <span v-else key="preview" class="chat-preview-text truncate">
+              {{ chat.lastMessage || (chat.lastMessagePhotoUrl ? '' : 'Нет сообщений') }}
+            </span>
+          </Transition>
+        </span>
+        <span class="flex shrink-0 items-center gap-1.5">
+          <svg v-if="chat.isPinned" class="h-3.5 w-3.5 text-white/35" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z" />
           </svg>
           <span
             v-if="chat.unreadCount"
@@ -188,26 +217,6 @@ const menuItemClass =
           />
         </span>
       </span>
-      <span class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-white/45">
-        <img
-          v-if="chat.lastMessagePhotoUrl && !tg.typingChats[chat.id]"
-          :src="chat.lastMessagePhotoUrl"
-          alt=""
-          class="h-4 w-4 shrink-0 rounded object-cover"
-        />
-        <Transition name="status-fade" mode="out-in">
-          <span
-            v-if="tg.typingChats[chat.id]"
-            :key="`typing-${chat.id}`"
-            class="flex min-w-0 items-center text-[#0a84ff]"
-          >
-            <ChatActionLabel :text="tg.typingChats[chat.id] || ''" />
-          </span>
-          <span v-else key="preview" class="chat-preview-text truncate">
-            {{ chat.lastMessage || (chat.lastMessagePhotoUrl ? '' : 'Нет сообщений') }}
-          </span>
-        </Transition>
-      </span>
     </button>
   </div>
 
@@ -215,7 +224,7 @@ const menuItemClass =
     <div
       v-if="menu"
       ref="menuEl"
-      class="fixed z-[100] w-[220px] overflow-hidden rounded-2xl border border-white/10 bg-[#1a1a1f]/95 p-1.5 text-[13px] text-white shadow-2xl shadow-black/60 backdrop-blur-2xl"
+      class="fixed z-[100] w-[232px] overflow-hidden rounded-[22px] border border-white/10 bg-[#1c1c22]/85 p-1.5 text-[13px] text-white shadow-2xl shadow-black/60 backdrop-blur-2xl"
       :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
       @contextmenu.prevent
     >
@@ -272,7 +281,7 @@ const menuItemClass =
       <button
         type="button"
         :class="[
-          'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition',
+          'flex w-full items-center gap-2.5 rounded-[15px] px-2.5 py-2 text-left transition',
           deleteArmed
             ? 'bg-[#ff453a]/20 text-[#ff6b61]'
             : 'text-[#ff453a] hover:bg-[#ff453a]/10',

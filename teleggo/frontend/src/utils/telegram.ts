@@ -20,6 +20,19 @@ export function documentMessageContent(filePath: string, caption: string) {
   }
 }
 
+// TDLib 1.8.72 expects inputVoiceNote, not a bare inputFileLocal.
+export function voiceNoteMessageContent(filePath: string, duration: number) {
+  return {
+    '@type': 'inputMessageVoiceNote',
+    voice_note: {
+      '@type': 'inputVoiceNote',
+      voice_note: { '@type': 'inputFileLocal', path: filePath },
+      duration,
+      waveform: '',
+    },
+  }
+}
+
 // TDLib's getAvailableGifts returns regular gifts, limited ("лимитки") gifts
 // and collectible ones that can be upgraded into unique (NFT-like) ones. Only
 // plain unlimited regular gifts are supported by TelegGo: no auctions, no

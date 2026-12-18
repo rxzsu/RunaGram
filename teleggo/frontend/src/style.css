@@ -86,6 +86,87 @@
   -webkit-backdrop-filter: blur(20px) saturate(160%);
 }
 
+/* --------------------------------------------------------------------------
+   iOS islands + Liquid Glass. Every `data-glass="panel"` host is turned into
+   a real refracting pane by @millkivey/liquid-glass (auto() in main.ts).
+   True Liquid Glass is clear in the center and bends what is behind it along
+   the curved rim via Snell's law — keep blur low (~1px) and tint light so the
+   refraction, rim light, and subtle prism stay visible over scrolling messages.
+   -------------------------------------------------------------------------- */
+.glass-island {
+  --glass-tint: rgba(20, 20, 26, 0.22);
+  --glass-tone: dark;
+  --glass-profile: soft;
+  --glass-bezel: 22;
+  --glass-depth: 28;
+  --glass-gap: 10;
+  --glass-ior: 1.5;
+  --glass-blur: 1;
+  --glass-saturate: 1.45;
+  --glass-bright: 1.08;
+  --glass-rainbow: 1.1;
+  --glass-light: 325;
+  --glass-shine: 0.42;
+  --glass-side: 0.28;
+  --glass-back: 1;
+  --glass-rim: 1;
+  --glass-shade: 0.14;
+  --glass-glow: 0;
+}
+
+.glass-island-thin {
+  --glass-tint: rgba(20, 20, 26, 0.24);
+  --glass-bezel: 14;
+  --glass-depth: 20;
+  --glass-gap: 6;
+  --glass-blur: 1;
+  --glass-rainbow: 0.7;
+  --glass-shine: 0.36;
+  --glass-side: 0.22;
+}
+
+.glass-menu {
+  --glass-tint: rgba(20, 20, 26, 0.74);
+  --glass-blur: 10;
+  --glass-bezel: 16;
+  --glass-depth: 18;
+  --glass-rainbow: 0.3;
+  --glass-shine: 0.32;
+}
+
+.glass-tabs {
+  --glass-tint: rgba(22, 22, 28, 0.48);
+  --glass-blur: 2;
+  --glass-bezel: 12;
+  --glass-depth: 14;
+  --glass-gap: 6;
+  --glass-rainbow: 0.5;
+  --glass-shine: 0.3;
+  --glass-pill: rgba(255, 255, 255, 0.14);
+  --glass-accent: #ffffff;
+  --glass-drop-zoom: 1.08;
+  --glass-drop-rainbow: 1;
+}
+
+/* The Liquid Glass runtime injects unlayered `.lg-host { position: relative }`,
+   which outranks Tailwind's layered `.absolute`/`.fixed` utilities. Keep the
+   floating islands where they were placed. */
+.glass-island.absolute {
+  position: absolute;
+}
+.glass-island.fixed {
+  position: fixed;
+}
+
+/* Flat chat / sidebar canvases. */
+.chat-canvas {
+  background: #09090d;
+}
+
+.sidebar-canvas {
+  background: #0d0d11;
+}
+
 /* Rich text / rich messages / KaTeX */
 .rich-text {
   min-width: 0;
@@ -293,19 +374,15 @@
   contain-intrinsic-size: auto 96px;
 }
 
-/* Subtle Apple-like scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}::-webkit-scrollbar-track {
-  background: transparent;
+/* Hide scrollbars everywhere while keeping scrolling functional */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* --------------------------------------------------------------------------
@@ -317,6 +394,13 @@
 [data-themed] [class*="bg-[#0b0b0d]"],
 [data-themed] [class*="bg-[#09090b]"] {
   background: var(--app-background) !important;
+}
+
+[data-themed] .chat-canvas {
+  background: var(--app-background) !important;
+}
+[data-themed] .sidebar-canvas {
+  background: var(--panel-bg) !important;
 }
 
 [data-themed] [class*="bg-[#0a84ff]"] { background-color: var(--accent) !important; }
@@ -358,13 +442,13 @@
 [data-themed] .ios-glass,
 [data-themed] .ios-glass-light {
   background: color-mix(in srgb, var(--surface) 72%, transparent) !important;
-  backdrop-filter: blur(var(--glass-blur)) saturate(170%);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+  backdrop-filter: blur(var(--theme-blur, 16px)) saturate(170%);
+  -webkit-backdrop-filter: blur(var(--theme-blur, 16px)) saturate(170%);
   border-color: var(--border) !important;
 }
 [data-themed] [class*="backdrop-blur"] {
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
+  backdrop-filter: blur(var(--theme-blur, 16px));
+  -webkit-backdrop-filter: blur(var(--theme-blur, 16px));
 }
 
 [data-themed] [class*="shadow-["] {
@@ -408,8 +492,6 @@
 
 .rich-text a { color: var(--accent-2, #64d2ff); }
 .rich-text blockquote { border-left-color: var(--accent, #0a84ff); }
-[data-themed] ::-webkit-scrollbar-thumb { background: var(--overlay-3); }
-[data-themed] ::-webkit-scrollbar-thumb:hover { background: var(--border); }
 
 @keyframes tg-msg-in {
   from {
@@ -430,7 +512,8 @@
   animation: none;
 }
 
-.no-blur * {
+.no-blur *,
+.no-blur .lg-view {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }

@@ -13,7 +13,18 @@ import {
   parseReactions,
   pickPhotoSize,
   toTopicId,
+  voiceNoteMessageContent,
 } from './telegram'
+
+test('voiceNoteMessageContent wraps local file in inputVoiceNote', () => {
+  const payload = voiceNoteMessageContent('/tmp/voice.ogg', 7)
+  expect(payload['@type']).toBe('inputMessageVoiceNote')
+  const voice = payload.voice_note as Record<string, any>
+  expect(voice['@type']).toBe('inputVoiceNote')
+  expect(voice.voice_note).toEqual({ '@type': 'inputFileLocal', path: '/tmp/voice.ogg' })
+  expect(voice.duration).toBe(7)
+  expect(voice.waveform).toBe('')
+})
 
 test('documentMessageContent wraps local file in inputDocument', () => {
   const payload = documentMessageContent('/tmp/file.pdf', 'notes')

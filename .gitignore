@@ -21,3 +21,6 @@ teleggo/frontend/node_modules/
 # Windows shell metadata
 desktop.ini
 Thumbs.db
+
+# Reference repos
+ref-telegram-tt/

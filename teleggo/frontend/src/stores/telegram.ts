@@ -18,6 +18,7 @@ import {
   pickPhotoSize,
   pickPhotoSizeEntry,
   toTopicId,
+  voiceNoteMessageContent,
   type ReactionItem,
 } from '../utils/telegram'
 import {
@@ -37,6 +38,7 @@ export interface ChatItem {
   id: number
   title: string
   lastMessage?: string
+  lastMessageDate?: number
   unreadCount: number
   order: string
   isPinned: boolean
@@ -67,6 +69,7 @@ export interface ForumTopicItem {
   unreadCount: number
   isPinned: boolean
   lastMessage?: string
+  lastMessageDate?: number
   lastMessagePhotoUrl?: string
   order: string
   lastReadOutboxMessageId: number
@@ -215,6 +218,7 @@ const HISTORY_MORE = 50
 
 export const useTelegramStore = defineStore('telegram', () => {
   const authState = ref<AuthState>('uninitialized')
+  const sessionStartSec = Math.floor(Date.now() / 1000)
   const authError = ref('')
   const lastError = ref('')
   const qrLink = ref('')
@@ -234,6 +238,9 @@ export const useTelegramStore = defineStore('telegram', () => {
   const pinnedMessagesError = ref<Record<number, string>>({})
   const activeVideoNote = ref<{ msgId: number; senderName: string; currentTime: number; duration: number; progress: number } | null>(null)
   const activeSessions = ref<any[]>([])
+  const privacyRules = ref<Record<string, 'all' | 'contacts' | 'nobody'>>({})
+  const privacyLoading = ref(false)
+  const privacySaving = ref<Record<string, boolean>>({})
   const storageSizeBytes = ref<number | null>(null)
   const replyPreviews = ref<Record<string, MessageItem>>({})
   const me = ref<{ id: number; name: string; username?: string; phone?: string } | null>(null)
@@ -256,7 +263,7 @@ export const useTelegramStore = defineStore('telegram', () => {
   const pendingGiftSend = ref(false)
   const replyingTo = ref<MessageItem | null>(null)
   const searchQuery = ref('')
-  const activeTab = ref<'all' | 'private' | 'archive'>('all')
+  const activeTab = ref<'all' | 'private' | 'groups' | 'channels' | 'unread' | 'archive'>('all')
 
   const media = createMediaController(chats, messages, profiles, giftImages, userAvatars)
   const {
@@ -468,6 +475,9 @@ export const useTelegramStore = defineStore('telegram', () => {
         // or are hidden from all lists; they must never leak into "Все чаты".
         if (!c.inMainList || c.isArchived) return false
         if (activeTab.value === 'private' && (!c.isPrivate || c.isBot || botUserIds.value.has(c.privateUserId || 0))) return false
+        if (activeTab.value === 'groups' && (c.isPrivate || c.isChannel)) return false
+        if (activeTab.value === 'channels' && !c.isChannel) return false
+        if (activeTab.value === 'unread' && c.unreadCount <= 0) return false
         return true
       })
       .filter((c) => !q || c.title.toLowerCase().includes(q))
@@ -1109,6 +1119,7 @@ export const useTelegramStore = defineStore('telegram', () => {
         if (chat) {
           const preview = lastMessageInfo(u.last_message?.content)
           chat.lastMessage = preview.text
+          chat.lastMessageDate = u.last_message?.date || chat.lastMessageDate
           chat.lastMessagePhotoUrl = preview.photoUrl
         }
         // positions here are ordering only; list membership is unchanged.
@@ -1232,6 +1243,34 @@ export const useTelegramStore = defineStore('telegram', () => {
         }
         if (!m.is_outgoing && isMessageInActiveView(item)) {
           tdlib.viewMessages({ chat_id: m.chat_id, message_ids: [m.id], force_read: true })
+        } else if (
+          !m.is_outgoing &&
+          authState.value === 'ready' &&
+          m.chat_id !== activeChatId.value &&
+          (m.date || 0) >= sessionStartSec &&
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'granted'
+        ) {
+          try {
+            const raw = localStorage.getItem('teleggo:settings:v1')
+            const parsed = raw ? JSON.parse(raw) : {}
+            const enabled = !!parsed.notificationsEnabled
+            const hidePreview = !!parsed.hidePreview
+            const chat = chats.value[m.chat_id]
+            if (enabled && chat && !chat.isMuted) {
+              const body = hidePreview
+                ? 'Новое сообщение'
+                : item.text || (item.isVoiceNote ? 'Голосовое сообщение' : item.isSticker ? 'Стикер' : item.isAnimation ? 'GIF' : item.isVideo ? 'Видео' : item.photoUrl ? 'Фото' : 'Новое сообщение')
+              const notification = new Notification(chat.title, { body, tag: `teleggo-${m.chat_id}` })
+              notification.onclick = () => {
+                window.focus()
+                void selectChat(m.chat_id)
+                notification.close()
+              }
+            }
+          } catch {
+            // ignore notification errors
+          }
         }
         break
       }
@@ -1251,6 +1290,24 @@ export const useTelegramStore = defineStore('telegram', () => {
 
       case 'sessions': {
         activeSessions.value = Array.isArray(u.sessions) ? u.sessions : []
+        break
+      }
+
+      case 'userPrivacySettingRules': {
+        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        if (extra.startsWith('privacy:')) {
+          const key = extra.slice(8)
+          privacyRules.value[key] = parsePrivacyMode(u.rules)
+          privacyLoading.value = false
+        }
+        break
+      }
+
+      case 'updateUserPrivacySettingRules': {
+        const settingType = u.setting?.['@type']
+        if (typeof settingType === 'string' && u.rules) {
+          privacyRules.value[settingType] = parsePrivacyMode(u.rules)
+        }
         break
       }
 
@@ -1934,6 +1991,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       photoFileId: small?.id,
       isDirectoryOnly: directoryOnly || !!chats.value[id]?.isDirectoryOnly,
       ...lastMessageInfo(c.last_message?.content),
+      lastMessageDate: c.last_message?.date || undefined,
     }
     if (small) {
       // Remember the photo file, but decode it lazily when the row scrolls
@@ -2279,6 +2337,69 @@ export const useTelegramStore = defineStore('telegram', () => {
 
   // Fullscreen preview starts with the already-loaded thumbnail and upgrades
   // to the original file as soon as it is available locally.
+  function parsePrivacyMode(rulesObj: any): 'all' | 'contacts' | 'nobody' {
+    const rules = Array.isArray(rulesObj?.rules) ? rulesObj.rules : []
+    for (const r of rules) {
+      if (r?.['@type'] === 'userPrivacySettingRuleAllowAll') return 'all'
+      if (r?.['@type'] === 'userPrivacySettingRuleAllowContacts') return 'contacts'
+      if (r?.['@type'] === 'userPrivacySettingRuleRestrictAll') return 'nobody'
+    }
+    return 'nobody'
+  }
+
+  const PRIVACY_SETTING_KEYS = [
+    'userPrivacySettingShowPhoneNumber',
+    'userPrivacySettingShowStatus',
+    'userPrivacySettingShowProfilePhoto',
+    'userPrivacySettingShowBio',
+    'userPrivacySettingShowBirthdate',
+    'userPrivacySettingShowLinkInForwardedMessages',
+    'userPrivacySettingAllowCalls',
+    'userPrivacySettingAllowPeerToPeerCalls',
+    'userPrivacySettingAllowChatInvites',
+    'userPrivacySettingAllowPrivateVoiceAndVideoNoteMessages',
+  ]
+
+  function loadPrivacySettings() {
+    privacyLoading.value = true
+    for (const key of PRIVACY_SETTING_KEYS) {
+      void TeleggoService.SendRaw(
+        JSON.stringify({
+          '@type': 'getUserPrivacySettingRules',
+          setting: { '@type': key },
+          '@extra': `privacy:${key}`,
+        })
+      )
+    }
+    // Safety fallback in case a TDLib build omits a response
+    setTimeout(() => {
+      privacyLoading.value = false
+    }, 1500)
+  }
+
+  async function setPrivacySetting(key: string, mode: 'all' | 'contacts' | 'nobody') {
+    const prev = privacyRules.value[key]
+    privacyRules.value[key] = mode
+    privacySaving.value[key] = true
+    const ruleType =
+      mode === 'all'
+        ? 'userPrivacySettingRuleAllowAll'
+        : mode === 'contacts'
+          ? 'userPrivacySettingRuleAllowContacts'
+          : 'userPrivacySettingRuleRestrictAll'
+    try {
+      await tdlib.setUserPrivacySettingRules({
+        setting: { '@type': key },
+        rules: { '@type': 'userPrivacySettingRules', rules: [{ '@type': ruleType }] },
+      })
+    } catch {
+      if (prev) privacyRules.value[key] = prev
+      notifyError('Не удалось сохранить настройку приватности')
+    } finally {
+      privacySaving.value[key] = false
+    }
+  }
+
   function loadActiveSessions() {
     void tdlib.getActiveSessions()
   }
@@ -2310,6 +2431,17 @@ export const useTelegramStore = defineStore('telegram', () => {
       chat_limit: 20,
     })
     loadStorageStats()
+  }
+
+  async function sendVoiceNote(chatId: number, path: string, duration: number) {
+    const topicId = activeTopicId.value
+    await tdlib.sendMessage({
+      chat_id: chatId,
+      ...(topicId
+        ? { topic_id: { '@type': 'messageTopicForum', forum_topic_id: topicId } }
+        : {}),
+      input_message_content: voiceNoteMessageContent(path, duration),
+    } as any)
   }
 
   function loadMessagePhoto(msg: MessageItem) {
@@ -3043,6 +3175,9 @@ export const useTelegramStore = defineStore('telegram', () => {
     pinnedMessagesError,
     activeVideoNote,
     activeSessions,
+    privacyRules,
+    privacyLoading,
+    privacySaving,
     storageSizeBytes,
     replyPreviews,
     activeChat,
@@ -3097,10 +3232,13 @@ export const useTelegramStore = defineStore('telegram', () => {
     openVideoNote,
     openPhotoPreview,
     loadMessagePhoto,
+    sendVoiceNote,
     loadMessageAnimation,
     loadMessageAttachment,
     downloadDocument,
     loadActiveSessions,
+    loadPrivacySettings,
+    setPrivacySetting,
     terminateSession,
     terminateAllOtherSessions,
     loadStorageStats,

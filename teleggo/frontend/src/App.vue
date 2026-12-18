@@ -45,10 +45,10 @@ onMounted(() => {
 
       <!-- Booting: TDLib is already loading in parallel; show the shell at once -->
       <template v-else-if="tg.authState === 'uninitialized'">
-        <aside class="flex w-[340px] shrink-0 flex-col border-r border-white/6 bg-[#111114] p-3">
+        <aside class="sidebar-canvas flex w-[300px] shrink-0 flex-col border-r border-white/[0.05] p-3">
           <div class="mb-2.5 flex items-center gap-2">
-            <div class="h-8 flex-1 rounded-full bg-white/[0.05]" />
-            <div class="h-8 w-8 rounded-full bg-white/[0.05]" />
+            <div class="h-9 flex-1 rounded-full bg-white/[0.05]" />
+            <div class="h-9 w-9 rounded-full bg-white/[0.05]" />
           </div>
           <div class="mb-2.5 h-8 rounded-full bg-white/[0.04]" />
           <div class="flex-1 space-y-1">
@@ -61,7 +61,7 @@ onMounted(() => {
             </div>
           </div>
         </aside>
-        <section class="flex flex-1 items-center justify-center">
+        <section class="chat-canvas flex flex-1 items-center justify-center">
           <div class="flex items-center gap-2.5 text-xs text-white/35">
             <span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/15 border-t-white/60" />
             Загрузка чатов…

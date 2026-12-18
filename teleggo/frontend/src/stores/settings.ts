@@ -13,6 +13,7 @@ export interface AppSettings {
   animationsEnabled: boolean
   blurEnabled: boolean
   language: 'ru' | 'en'
+  sidebarWidth: number
 }
 
 const STORAGE_KEY = 'teleggo:settings:v1'
@@ -29,6 +30,7 @@ const DEFAULTS: AppSettings = {
   animationsEnabled: true,
   blurEnabled: true,
   language: 'ru',
+  sidebarWidth: 300,
 }
 
 function loadSettings(): AppSettings {

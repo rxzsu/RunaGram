@@ -376,21 +376,21 @@ onBeforeUnmount(() => {
   <div
     ref="noteRoot"
     :class="[
-      'msg-bubble tg-msg-in overflow-visible',
+      'msg-bubble overflow-visible',
       props.feed ? 'feed' : '',
       isBareVisual ? 'msg-bare' : '',
       props.feed
         ? 'group relative w-full min-w-0 border-b border-white/[0.06] pb-3 text-[14px] leading-snug'
         : props.msg.isSticker
-          ? 'group relative w-36 min-w-0 max-w-[68%] rounded-2xl text-[14px] leading-snug'
-          : 'group relative w-fit min-w-0 max-w-[68%] rounded-2xl text-[14px] leading-snug',
+          ? 'group relative w-36 min-w-0 max-w-[68%] rounded-[24px] text-[14px] leading-snug'
+          : 'group relative w-fit min-w-0 max-w-[70%] rounded-[22px] text-[14px] leading-snug',
       props.feed
         ? 'bg-transparent p-0'
         : isBareVisual
-          ? 'rounded-2xl bg-transparent p-0'
+          ? 'rounded-[22px] bg-transparent p-0'
           : props.msg.isOutgoing
-            ? 'ml-auto rounded-br-[6px] bg-gradient-to-br from-[#2b9bff] to-[#0a6ff0] px-3.5 py-2 text-white shadow-[0_2px_14px_rgba(10,132,255,0.22)]'
-            : 'mr-auto rounded-bl-[6px] border border-white/[0.05] bg-[#1c1c1e] px-3.5 py-2 text-white/95',
+            ? 'ml-auto rounded-br-[8px] bg-[#0a84ff] px-3.5 py-2 text-white shadow-[0_2px_10px_rgba(0,0,0,0.22)]'
+            : 'mr-auto rounded-bl-[8px] border border-white/[0.06] bg-[#26262b] px-3.5 py-2 text-white/95 shadow-[0_2px_10px_rgba(0,0,0,0.22)]',
       props.feed ? '' : props.msg.isOutgoing ? 'ml-auto' : 'mr-auto',
     ]"
   >
@@ -422,7 +422,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="props.msg.giftInfo"
-      class="mt-1 flex items-center gap-2.5 rounded-2xl border border-white/10 bg-black/20 px-2.5 py-2"
+      class="mt-1 flex items-center gap-2.5 rounded-[18px] border border-white/10 bg-black/20 px-2.5 py-2"
     >
       <span
         class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/10"
@@ -447,7 +447,7 @@ onBeforeUnmount(() => {
       type="button"
       @click="scrollToReply"
       :class="[
-        'mb-1.5 flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-xl border-l-[2.5px] px-2.5 py-1.5 text-left transition focus:outline-none',
+        'mb-1.5 flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-[14px] border-l-[2.5px] px-2.5 py-1.5 text-left transition focus:outline-none',
         props.msg.isOutgoing
           ? 'border-white/80 bg-black/15 hover:bg-black/25'
           : 'border-[#64d2ff] bg-white/[0.06] hover:bg-white/[0.1]',
@@ -588,18 +588,18 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <div v-else-if="props.msg.isAnimation && props.msg.videoUrl" class="relative min-w-0 max-w-full overflow-hidden rounded-xl">
+    <div v-else-if="props.msg.isAnimation && props.msg.videoUrl" class="relative min-w-0 max-w-full overflow-hidden rounded-[18px]">
       <video
         :src="props.msg.videoUrl"
         autoplay
         loop
         muted
         playsinline
-        class="block max-h-[320px] w-auto max-w-full rounded-xl object-contain"
+        class="block max-h-[320px] w-auto max-w-full rounded-[18px] object-contain"
       />
     </div>
 
-    <div v-if="props.album && props.album.length > 1" class="grid max-w-[300px] grid-cols-2 gap-1 overflow-hidden rounded-2xl">
+    <div v-if="props.album && props.album.length > 1" class="grid max-w-[300px] grid-cols-2 gap-1 overflow-hidden rounded-[18px]">
       <div
         v-for="(item, i) in props.album"
         :key="item.id"
@@ -629,7 +629,7 @@ onBeforeUnmount(() => {
       v-else-if="props.msg.documentFile"
       class="flex min-w-[210px] max-w-[300px] items-center gap-3 py-1"
     >
-      <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0a84ff]/20 text-[#64d2ff]">
+      <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] bg-[#0a84ff]/20 text-[#64d2ff]">
         <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke-linejoin="round" />
           <path d="M14 2v6h6" stroke-linejoin="round" />
@@ -779,7 +779,7 @@ onBeforeUnmount(() => {
         <div
           v-if="!props.msg.photoUrl && props.msg.isVideo"
           @click="emit('preview', '', props.msg)"
-          class="flex h-40 w-64 max-w-full cursor-pointer items-center justify-center rounded-2xl border border-white/[0.06] bg-black/35 transition hover:bg-black/50"
+          class="flex h-40 w-64 max-w-full cursor-pointer items-center justify-center rounded-[20px] border border-white/[0.06] bg-black/35 transition hover:bg-black/50"
         >
           <span class="flex h-11 w-11 items-center justify-center rounded-full bg-black/55">
             <svg class="ml-0.5 h-4 w-4 text-white" viewBox="0 0 24 24" fill="currentColor">
@@ -787,14 +787,14 @@ onBeforeUnmount(() => {
             </svg>
           </span>
         </div>
-        <div v-else ref="photoBoxRef" class="relative inline-block overflow-hidden rounded-2xl">
+        <div v-else ref="photoBoxRef" class="relative inline-block overflow-hidden rounded-[20px]">
           <img
             :src="props.msg.photoUrl"
             @click="onPhotoClick"
             :style="photoStyle"
             :class="[
-              'block h-auto w-auto max-w-full cursor-pointer rounded-2xl object-contain transition hover:opacity-95',
-              props.feed ? 'max-h-[560px] rounded-xl' : 'max-h-[460px]',
+              'block h-auto w-auto max-w-full cursor-pointer rounded-[20px] object-contain transition hover:opacity-95',
+              props.feed ? 'max-h-[560px] rounded-[18px]' : 'max-h-[460px]',
               photoExtraClass,
             ]"
           />
@@ -881,8 +881,8 @@ onBeforeUnmount(() => {
         :key="r.emoji"
         @click="emit('react', r.emoji)"
         :class="[
-          'flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] transition',
-          r.isChosen ? 'bg-white/25 text-white' : 'bg-black/25 text-white/80 hover:bg-black/40',
+          'flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] backdrop-blur-md transition',
+          r.isChosen ? 'bg-[#0a84ff]/45 text-white' : 'bg-black/30 text-white/80 hover:bg-black/45',
         ]"
       >
         <span>{{ r.emoji }}</span>
