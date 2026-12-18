@@ -292,11 +292,29 @@ function closeChatMenuOnOutsideClick(e: MouseEvent) {
 const chatSearchQuery = ref('')
 const chatSearchIdx = ref(0)
 const chatSearchInputRef = ref<HTMLInputElement | null>(null)
+let chatSearchTimer: ReturnType<typeof setTimeout> | undefined
 
 const chatSearchMatches = computed(() => {
   const q = chatSearchQuery.value.trim().toLowerCase()
   if (!q) return []
-  return tg.activeMessages.filter((m) => (m.text || '').toLowerCase().includes(q))
+  const seen = new Set<number>()
+  const merged: MessageItem[] = []
+  // Server-side TDLib results cover the entire chat history (newest first).
+  for (const m of tg.chatSearchResults) {
+    if (!seen.has(m.id)) {
+      seen.add(m.id)
+      merged.push(m)
+    }
+  }
+  // Also include local in-memory matches immediately before TDLib responds.
+  for (let i = tg.activeMessages.length - 1; i >= 0; i--) {
+    const m = tg.activeMessages[i]
+    if (!seen.has(m.id) && (m.text || '').toLowerCase().includes(q)) {
+      seen.add(m.id)
+      merged.push(m)
+    }
+  }
+  return merged
 })
 
 function flashMessage(id: number, duration = 1200) {
@@ -309,11 +327,10 @@ function flashMessage(id: number, duration = 1200) {
 }
 
 function scrollToSearchMatch(index: number) {
+  const chatId = tg.activeChatId
   const target = chatSearchMatches.value[index]
-  if (!target) return
-  const el = messagesRef.value?.querySelector<HTMLElement>(`[data-message-id="${target.id}"]`)
-  el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  flashMessage(target.id)
+  if (!chatId || !target) return
+  void jumpToMessage(chatId, target, 'Сообщение не удалось загрузить')
 }
 
 function openChatSearch() {
@@ -333,6 +350,8 @@ function closeChatSearch() {
   chatSearchOpen.value = false
   chatSearchQuery.value = ''
   chatSearchIdx.value = 0
+  if (chatSearchTimer) clearTimeout(chatSearchTimer)
+  tg.clearChatSearch()
 }
 
 function stepChatSearch(delta: number) {
@@ -342,12 +361,22 @@ function stepChatSearch(delta: number) {
   scrollToSearchMatch(chatSearchIdx.value)
 }
 
-watch(chatSearchQuery, () => {
+watch(chatSearchQuery, (val) => {
   chatSearchIdx.value = 0
-  if (!chatSearchOpen.value || !chatSearchQuery.value.trim()) return
-  if (chatSearchMatches.value.length) {
-    void nextTick(() => scrollToSearchMatch(0))
+  if (chatSearchTimer) clearTimeout(chatSearchTimer)
+  const q = val.trim()
+  if (!chatSearchOpen.value || !q || !tg.activeChatId) {
+    tg.clearChatSearch()
+    return
   }
+  const chatId = tg.activeChatId
+  chatSearchTimer = setTimeout(() => {
+    tg.searchChatMessages(chatId, q)
+  }, 250)
+})
+
+watch(() => tg.activeChatId, () => {
+  if (chatSearchOpen.value) closeChatSearch()
 })
 
 const isRecordingVoice = ref(false)
@@ -1012,7 +1041,11 @@ const activeStatusText = computed(() => {
           @keydown.shift.enter.exact.prevent="stepChatSearch(-1)"
           class="min-w-0 flex-1 bg-transparent text-[13px] text-white outline-none placeholder:text-white/40"
         />
-        <span v-if="chatSearchQuery.trim()" class="shrink-0 text-[11.5px] tabular-nums text-white/55">
+        <span
+          v-if="tg.chatSearchLoading"
+          class="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/20 border-t-[#64d2ff]"
+        />
+        <span v-else-if="chatSearchQuery.trim()" class="shrink-0 text-[11.5px] tabular-nums text-white/55">
           {{ chatSearchMatches.length ? `${chatSearchIdx + 1} / ${chatSearchMatches.length}` : '0' }}
         </span>
         <button

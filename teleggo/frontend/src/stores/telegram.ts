@@ -264,6 +264,10 @@ export const useTelegramStore = defineStore('telegram', () => {
   const pinnedMessagesError = ref<Record<number, string>>({})
   const activeVideoNote = ref<{ msgId: number; senderName: string; currentTime: number; duration: number; progress: number } | null>(null)
   const activeSessions = ref<any[]>([])
+  const chatSearchResults = ref<MessageItem[]>([])
+  const chatSearchLoading = ref(false)
+  const chatSearchTotal = ref(0)
+  let chatSearchSeq = 0
   const privacyRules = ref<Record<string, 'all' | 'contacts' | 'nobody'>>({})
   const privacyLoading = ref(false)
   const privacySaving = ref<Record<string, boolean>>({})
@@ -1390,6 +1394,26 @@ export const useTelegramStore = defineStore('telegram', () => {
       case 'foundChatMessages': {
         const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
         const arr = Array.isArray(u.messages) ? u.messages : []
+        if (extra.startsWith('search:')) {
+          const [, rawChatId, rawSeq] = extra.split(':')
+          const seq = Number(rawSeq)
+          const chatId = Number(rawChatId)
+          if (chatId === activeChatId.value && seq === chatSearchSeq) {
+            chatSearchResults.value = arr
+              .filter((m: any) => !!m)
+              .map((m: any) => {
+                try {
+                  return mapMessage(m)
+                } catch {
+                  return null
+                }
+              })
+              .filter((m: MessageItem | null): m is MessageItem => m !== null)
+            chatSearchTotal.value = typeof u.total_count === 'number' ? u.total_count : chatSearchResults.value.length
+            chatSearchLoading.value = false
+          }
+          break
+        }
         let chatId = 0
         let seq = 0
         if (extra.startsWith('pinned-list:')) {
@@ -2507,6 +2531,42 @@ export const useTelegramStore = defineStore('telegram', () => {
     }
   }
 
+  function searchChatMessages(chatId: number, query: string) {
+    const q = query.trim()
+    const seq = ++chatSearchSeq
+    if (!chatId || !q) {
+      chatSearchResults.value = []
+      chatSearchTotal.value = 0
+      chatSearchLoading.value = false
+      return
+    }
+    chatSearchLoading.value = true
+    void TeleggoService.SendRaw(
+      JSON.stringify({
+        '@type': 'searchChatMessages',
+        chat_id: chatId,
+        topic_id: activeTopicId.value
+          ? { '@type': 'messageTopicForum', forum_topic_id: activeTopicId.value }
+          : undefined,
+        query: q,
+        from_message_id: 0,
+        offset: 0,
+        limit: 50,
+        '@extra': `search:${chatId}:${seq}`,
+      })
+    )
+    setTimeout(() => {
+      if (seq === chatSearchSeq) chatSearchLoading.value = false
+    }, 5000)
+  }
+
+  function clearChatSearch() {
+    chatSearchSeq++
+    chatSearchResults.value = []
+    chatSearchTotal.value = 0
+    chatSearchLoading.value = false
+  }
+
   function loadActiveSessions() {
     void tdlib.getActiveSessions()
   }
@@ -3296,6 +3356,9 @@ export const useTelegramStore = defineStore('telegram', () => {
     pinnedMessagesError,
     activeVideoNote,
     activeSessions,
+    chatSearchResults,
+    chatSearchLoading,
+    chatSearchTotal,
     privacyRules,
     privacyLoading,
     privacySaving,
@@ -3358,6 +3421,8 @@ export const useTelegramStore = defineStore('telegram', () => {
     loadMessageAttachment,
     downloadDocument,
     loadActiveSessions,
+    searchChatMessages,
+    clearChatSearch,
     loadPrivacySettings,
     setPrivacySetting,
     terminateSession,
