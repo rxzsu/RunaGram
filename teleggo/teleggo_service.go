@@ -655,7 +655,11 @@ func (s *TeleggoService) SaveTempFileBase64(name string, base64Data string) (str
 			base = strings.TrimSuffix(base, filepath.Ext(base)) + ".ogg"
 		}
 	}
-	path := filepath.Join(s.ensureFilesDir(), fmt.Sprintf("upload_%d_%s", time.Now().UnixNano(), base))
+	dir := filepath.Join(s.ensureFilesDir(), "uploads", fmt.Sprintf("%d", time.Now().UnixNano()))
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, base)
 	if err := os.WriteFile(path, raw, 0600); err != nil {
 		return "", err
 	}

@@ -189,16 +189,32 @@ onBeforeUnmount(() => {
   photoObserver = null
 })
 
+const docLoading = ref(false)
+watch(() => props.msg.documentUrl, (url) => {
+  if (url) docLoading.value = false
+})
+
+const displayDocName = computed(() => {
+  const raw = props.msg.documentName || 'Файл'
+  return raw.replace(/^upload_\d{10,}_/, '') || raw
+})
+
+function onDownloadDocument() {
+  docLoading.value = true
+  tg.downloadDocument(props.msg)
+}
+
 async function saveDocumentAs(msg: MessageItem) {
   const path = msg.documentFile?.local?.path
+  const cleanName = (msg.documentName || 'file').replace(/^upload_\d{10,}_/, '') || 'file'
   if (path && typeof (TeleggoService as any)?.SaveFileAs === 'function') {
-    await (TeleggoService as any).SaveFileAs(path, msg.documentName || 'file')
+    await (TeleggoService as any).SaveFileAs(path, cleanName)
     return
   }
   if (msg.documentUrl) {
     const a = document.createElement('a')
     a.href = msg.documentUrl
-    a.download = msg.documentName || 'file'
+    a.download = cleanName
     a.click()
   }
 }
@@ -654,16 +670,16 @@ onBeforeUnmount(() => {
         </svg>
       </div>
       <div class="min-w-0 flex-1">
-        <div class="truncate text-[13px] font-medium text-white">{{ props.msg.documentName || 'Файл' }}</div>
-        <div class="text-[11px] text-white/50">
-          {{ props.msg.documentSize ? (props.msg.documentSize > 1048576 ? `${(props.msg.documentSize / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(props.msg.documentSize / 1024))} КБ`) : 'Файл' }}
+        <div class="truncate text-[13px] font-medium text-white">{{ displayDocName }}</div>
+        <div class="flex items-center gap-1.5 text-[11px] text-white/60">
+          <span>{{ docLoading ? 'Загрузка…' : (props.msg.documentSize ? (props.msg.documentSize > 1048576 ? `${(props.msg.documentSize / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(props.msg.documentSize / 1024))} КБ`) : 'Файл') }}</span>
         </div>
       </div>
       <button
         v-if="props.msg.documentUrl"
         type="button"
         @click="saveDocumentAs(props.msg)"
-        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0a84ff] text-white shadow transition hover:bg-[#0a84ff]/90 active:scale-95"
+        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/18 text-white shadow transition hover:bg-white/28 active:scale-95"
         title="Сохранить как..."
       >
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -673,10 +689,22 @@ onBeforeUnmount(() => {
         </svg>
       </button>
       <button
+        v-else-if="docLoading"
+        type="button"
+        disabled
+        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white"
+        title="Загрузка…"
+      >
+        <svg class="h-5 w-5 animate-spin" viewBox="0 0 24 24" fill="none">
+          <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.4" stroke-opacity="0.25" />
+          <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+        </svg>
+      </button>
+      <button
         v-else
         type="button"
-        @click="tg.downloadDocument(props.msg)"
-        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/85 transition hover:bg-white/20 active:scale-95"
+        @click="onDownloadDocument"
+        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white/90 transition hover:bg-white/25 active:scale-95"
         title="Скачать"
       >
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
