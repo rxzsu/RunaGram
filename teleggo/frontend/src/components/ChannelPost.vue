@@ -374,7 +374,7 @@ onBeforeUnmount(() => {
     <button
       type="button"
       title="Переслать"
-      class="mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-white/75 backdrop-blur-md transition hover:scale-105 hover:bg-white/[0.14] hover:text-white active:scale-95"
+      class="mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.09] text-white/75 transition hover:scale-105 hover:bg-white/[0.16] hover:text-white active:scale-95"
       @click.stop="emit('forward')"
     >
       <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">

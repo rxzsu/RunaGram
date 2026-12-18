@@ -1097,7 +1097,7 @@ const activeStatusText = computed(() => {
           Сообщений пока нет
         </div>
         <template v-for="(entry, idx) in groupedMessages" :key="entry.lead.id">
-          <div v-if="shouldShowDate(idx)" class="my-2.5 self-center rounded-full border border-white/[0.05] bg-white/[0.05] px-3 py-1 text-[11px] font-medium text-white/60 backdrop-blur-md">
+          <div v-if="shouldShowDate(idx)" class="my-2.5 self-center rounded-full border border-white/[0.06] bg-[#1c1c22]/85 px-3 py-1 text-[11px] font-medium text-white/65">
             {{ formatDateLabel(entry.lead.date) }}
           </div>
           <ChannelPost

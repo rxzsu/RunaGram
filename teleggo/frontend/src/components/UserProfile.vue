@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Motion, AnimatePresence } from 'motion-v'
 import { useTelegramStore, type CatalogGift, type CollectibleInfo, type ProfileGift } from '../stores/telegram'
 import { getInitials } from '../utils/format'
@@ -13,7 +13,30 @@ const showGiftPicker = ref(false)
 const selectedGiftId = ref<string | null>(null)
 const giftText = ref('')
 const viewingGift = ref<ProfileGift | null>(null)
+const hoveredGiftId = ref<string | null>(null)
+const giftRenderLimit = ref(24)
 const profileTab = ref<'gifts' | 'media' | 'links' | 'voice' | 'gifs'>('gifts')
+
+const visibleGifts = computed(() => tg.profileGifts.slice(0, giftRenderLimit.value))
+const hasMoreGifts = computed(() => tg.profileGifts.length > giftRenderLimit.value)
+
+function onGiftHover(gift: ProfileGift) {
+  hoveredGiftId.value = gift.id
+  if (gift.animFileId) tg.ensureGiftAnimation(gift.animFileId)
+}
+
+function openGiftViewer(gift: ProfileGift) {
+  viewingGift.value = gift
+  if (gift.animFileId) tg.ensureGiftAnimation(gift.animFileId)
+}
+
+watch(
+  () => tg.profileUserId,
+  () => {
+    giftRenderLimit.value = 24
+    hoveredGiftId.value = null
+  }
+)
 
 const profileTabs = [
   { id: 'gifts', label: 'Подарки' },
@@ -121,8 +144,7 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
         :animate="{ x: 0, opacity: 1 }"
         :exit="{ x: 24, opacity: 0 }"
         :transition="{ type: 'spring', stiffness: 380, damping: 34 }"
-        data-glass="panel"
-        class="glass-island glass-menu fixed bottom-3 right-3 top-14 z-[45] flex w-[360px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[28px] border border-white/15 bg-transparent shadow-2xl"
+        class="fixed bottom-3 right-3 top-14 z-[45] flex w-[360px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[28px] border border-white/15 bg-[#141418]/92 shadow-2xl backdrop-blur-xl will-change-transform"
       >
         <!-- Top bar -->
         <div class="flex shrink-0 items-center justify-between px-5 pb-2 pt-4">
@@ -267,39 +289,51 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
               <div v-if="tg.profileGifts.length === 0" class="py-6 text-center text-xs text-white/40">
                 Подарков пока нет
               </div>
-              <div v-else class="grid grid-cols-4 gap-1.5">
+              <template v-else>
+                <div class="grid grid-cols-4 gap-1.5">
+                  <button
+                    v-for="gift in visibleGifts"
+                    :key="gift.id"
+                    type="button"
+                    @click="openGiftViewer(gift)"
+                    @mouseenter="onGiftHover(gift)"
+                    @mouseleave="hoveredGiftId = null"
+                    :style="gift.background ? { background: `radial-gradient(circle at 32% 20%, ${gift.background.center} 0%, ${gift.background.edge} 100%)` } : undefined"
+                    class="group/gift relative flex aspect-square items-center justify-center overflow-hidden rounded-[14px] border border-white/[0.12] bg-white/[0.06] shadow-[0_2px_10px_rgba(0,0,0,0.22)] transition-transform duration-150 hover:scale-[1.04] hover:border-white/25 active:scale-[0.98]"
+                  >
+                    <span
+                      v-if="gift.background"
+                      class="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/15 via-transparent to-black/20"
+                    />
+                    <span
+                      v-if="gift.isUpgraded && gift.number"
+                      class="absolute right-1 top-1 z-10 rounded-full bg-black/55 px-1.5 py-[2px] text-[8.5px] font-semibold leading-none tabular-nums text-white/95 ring-1 ring-white/15"
+                    >
+                      #{{ gift.number }}
+                    </span>
+                    <span
+                      v-else-if="gift.senderUserId"
+                      class="absolute left-1 top-1 z-10 flex h-4.5 w-4.5 items-center justify-center overflow-hidden rounded-full bg-white/15 text-[8px] font-semibold text-white ring-1 ring-black/30"
+                    >
+                      <img v-if="tg.userAvatars[gift.senderUserId]" :src="tg.userAvatars[gift.senderUserId]" alt="" loading="lazy" decoding="async" class="h-full w-full object-cover" />
+                      <span v-else>{{ getInitials(tg.users[gift.senderUserId] || '?') }}</span>
+                    </span>
+                    <span class="relative z-[1] h-12 w-12 transition-transform duration-150 group-hover/gift:scale-105">
+                      <TgsPlayer v-if="hoveredGiftId === gift.id && giftImage(gift.animFileId)" :src="giftImage(gift.animFileId)!" />
+                      <img v-else-if="giftImage(gift.thumbFileId)" :src="giftImage(gift.thumbFileId)" :alt="gift.emoji" loading="lazy" decoding="async" class="h-full w-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]" />
+                      <span v-else class="text-2xl">{{ gift.emoji }}</span>
+                    </span>
+                  </button>
+                </div>
                 <button
-                  v-for="gift in tg.profileGifts"
-                  :key="gift.id"
+                  v-if="hasMoreGifts"
                   type="button"
-                  @click="viewingGift = gift"
-                  :style="gift.background ? { background: `radial-gradient(circle at 32% 20%, ${gift.background.center} 0%, ${gift.background.edge} 100%)` } : undefined"
-                  class="group/gift relative flex aspect-square items-center justify-center overflow-hidden rounded-[14px] border border-white/[0.12] bg-white/[0.06] shadow-[0_2px_10px_rgba(0,0,0,0.22)] transition duration-150 hover:scale-[1.04] hover:border-white/25 hover:brightness-110 active:scale-[0.98]"
+                  @click="giftRenderLimit += 24"
+                  class="mt-2.5 w-full rounded-xl bg-white/[0.06] py-2 text-xs font-medium text-white/75 transition hover:bg-white/[0.1] hover:text-white"
                 >
-                  <span
-                    v-if="gift.background"
-                    class="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/15 via-transparent to-black/20"
-                  />
-                  <span
-                    v-if="gift.isUpgraded && gift.number"
-                    class="absolute right-1 top-1 z-10 rounded-full bg-black/45 px-1.5 py-[2px] text-[8.5px] font-semibold leading-none tabular-nums text-white/95 ring-1 ring-white/15 backdrop-blur-sm"
-                  >
-                    #{{ gift.number }}
-                  </span>
-                  <span
-                    v-else-if="gift.senderUserId"
-                    class="absolute left-1 top-1 z-10 flex h-4.5 w-4.5 items-center justify-center overflow-hidden rounded-full bg-white/15 text-[8px] font-semibold text-white ring-1 ring-black/30"
-                  >
-                    <img v-if="tg.userAvatars[gift.senderUserId]" :src="tg.userAvatars[gift.senderUserId]" alt="" class="h-full w-full object-cover" />
-                    <span v-else>{{ getInitials(tg.users[gift.senderUserId] || '?') }}</span>
-                  </span>
-                  <span class="relative z-[1] h-12 w-12 transition-transform duration-150 group-hover/gift:scale-105">
-                    <TgsPlayer v-if="giftImage(gift.animFileId)" :src="giftImage(gift.animFileId)!" />
-                    <img v-else-if="giftImage(gift.thumbFileId)" :src="giftImage(gift.thumbFileId)" :alt="gift.emoji" class="h-full w-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]" />
-                    <span v-else class="text-2xl">{{ gift.emoji }}</span>
-                  </span>
+                  Показать ещё ({{ tg.profileGifts.length - giftRenderLimit }})
                 </button>
-              </div>
+              </template>
             </template>
 
             <template v-else-if="profileTab === 'media'">

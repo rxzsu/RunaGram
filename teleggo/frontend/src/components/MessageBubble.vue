@@ -899,7 +899,7 @@ onBeforeUnmount(() => {
         :key="r.emoji"
         @click="emit('react', r.emoji)"
         :class="[
-          'flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] backdrop-blur-md transition',
+          'flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] transition',
           r.isChosen ? 'bg-[#0a84ff]/45 text-white' : 'bg-black/30 text-white/80 hover:bg-black/45',
         ]"
       >

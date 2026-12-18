@@ -1196,11 +1196,8 @@ export const useTelegramStore = defineStore('telegram', () => {
         for (const gift of list) {
           requestGiftSender(gift)
           const raw = unwrapGiftObj(gift?.gift)
-          const sticker = giftSticker(raw)
-          const file = sticker?.thumbnail?.file
+          const file = giftSticker(raw)?.thumbnail?.file
           if (file) ensureGiftImage(file)
-          const anim = sticker?.sticker
-          if (anim?.id) ensureGiftImage(anim)
         }
         break
       }
@@ -2288,11 +2285,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       id,
       emoji: sticker?.emoji || '🎁',
       thumbFileId: sticker?.thumbnail?.file?.id,
-      animFileId: (() => {
-        const f = sticker?.sticker
-        if (f) ensureGiftImage(f)
-        return f?.id
-      })(),
+      animFileId: sticker?.sticker?.id,
       isPremium: !!raw?.is_premium,
       isUpgraded,
       title: raw?.title || undefined,
@@ -2361,6 +2354,11 @@ export const useTelegramStore = defineStore('telegram', () => {
       .catch(() => {
         if (profileUserId.value === userId) profileGiftsLoading.value = false
       })
+  }
+
+  function ensureGiftAnimation(fileId?: number) {
+    if (!fileId || giftImages.value[fileId]) return
+    ensureGiftImage({ id: fileId })
   }
 
   function loadAvailableGifts(force = false) {
@@ -3368,6 +3366,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     clearStorage,
     loadProfileGifts,
     loadAvailableGifts,
+    ensureGiftAnimation,
     sendProfileGift,
     notifyError,
     logout,
