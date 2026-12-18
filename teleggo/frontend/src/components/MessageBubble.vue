@@ -860,16 +860,20 @@ onBeforeUnmount(() => {
     </div>
 
     <div
-      v-if="props.msg.text"
+      v-if="props.msg.text || (props.msg.isVoiceNote && !props.feed)"
       :class="[
         'flex min-w-0 max-w-full items-end gap-2',
         props.msg.photoUrl || props.msg.isAnimation ? 'px-1 pb-0.5 pt-1.5 text-white' : '',
         props.msg.isSticker ? 'px-0.5 pt-1' : '',
-        props.msg.isVoiceNote ? 'mt-1' : '',
+        props.msg.isVoiceNote ? 'mt-0.5 justify-end' : '',
         props.feed ? 'text-white/95' : '',
       ]"
     >
-      <span class="message-text rich-text min-w-0 whitespace-pre-wrap break-words" v-html="bodyHtml" />
+      <span
+        v-if="props.msg.text && !(props.msg.isVoiceNote && props.msg.text === '[VoiceNote]')"
+        class="message-text rich-text min-w-0 flex-1 whitespace-pre-wrap break-words"
+        v-html="bodyHtml"
+      />
       <span
         v-if="!props.feed && !props.msg.isAnimatedEmoji && !props.msg.isSticker"
         :class="[

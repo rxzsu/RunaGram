@@ -108,6 +108,7 @@ export function extractText(content: any): string {
     return '🎁 Коллекционный подарок'
   }
   if (content['@type'] === 'messageRefundedUpgradedGift') return '🎁 Подарок'
+  if (content['@type'] === 'messageVoiceNote') return content.caption?.text || ''
   if (content['@type'] === 'messageDocument') {
     const fileName = content.document?.file_name || ''
     const caption = content.caption?.text || ''

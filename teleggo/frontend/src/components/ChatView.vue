@@ -381,10 +381,67 @@ watch(() => tg.activeChatId, () => {
 
 const isRecordingVoice = ref(false)
 const recordingSeconds = ref(0)
+const WAVE_BARS = 28
+const recordingWave = ref<number[]>(Array.from({ length: WAVE_BARS }, () => 18))
 let mediaRecorder: MediaRecorder | null = null
 let recordingStream: MediaStream | null = null
 let recordingChunks: BlobPart[] = []
 let recordingTimer: ReturnType<typeof setInterval> | undefined
+let waveAudioCtx: AudioContext | null = null
+let waveAnalyser: AnalyserNode | null = null
+let waveRaf: number | undefined
+let waveLastTick = 0
+
+function formatRecTime(sec: number): string {
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+function startWaveform(stream: MediaStream) {
+  stopWaveform()
+  recordingWave.value = Array.from({ length: WAVE_BARS }, () => 18)
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext
+    if (!AudioCtx) return
+    waveAudioCtx = new AudioCtx()
+    const source = waveAudioCtx.createMediaStreamSource(stream)
+    waveAnalyser = waveAudioCtx.createAnalyser()
+    waveAnalyser.fftSize = 64
+    source.connect(waveAnalyser)
+    const data = new Uint8Array(waveAnalyser.frequencyBinCount)
+    const tick = (now: number) => {
+      if (!waveAnalyser || !isRecordingVoice.value) return
+      if (now - waveLastTick >= 85) {
+        waveLastTick = now
+        waveAnalyser.getByteFrequencyData(data)
+        let sum = 0
+        for (let i = 0; i < data.length; i++) sum += data[i]
+        const avg = data.length ? sum / data.length : 0
+        const level = Math.max(16, Math.min(100, Math.round(16 + (avg / 140) * 84)))
+        recordingWave.value = [...recordingWave.value.slice(1), level]
+      }
+      waveRaf = requestAnimationFrame(tick)
+    }
+    waveRaf = requestAnimationFrame(tick)
+  } catch {
+    // ignore Web Audio errors
+  }
+}
+
+function stopWaveform() {
+  if (waveRaf !== undefined) cancelAnimationFrame(waveRaf)
+  waveRaf = undefined
+  waveAnalyser = null
+  if (waveAudioCtx) {
+    try {
+      void waveAudioCtx.close()
+    } catch {
+      // already closed
+    }
+    waveAudioCtx = null
+  }
+}
 
 // Chromium-based WebViews cannot record OGG/Opus; pick whatever the engine
 // supports and fall back to a regular file when it is not a voice-note format.
@@ -396,6 +453,7 @@ function pickRecordingMime(): string {
 }
 
 function stopRecordingTracks() {
+  stopWaveform()
   recordingStream?.getTracks().forEach((t) => t.stop())
   recordingStream = null
 }
@@ -473,6 +531,7 @@ async function toggleVoiceRecording() {
     recorder.start()
     isRecordingVoice.value = true
     recordingSeconds.value = 0
+    startWaveform(stream)
     recordingTimer = setInterval(() => { recordingSeconds.value++ }, 1000)
   } catch {
     stopRecordingTracks()
@@ -1270,50 +1329,85 @@ const activeStatusText = computed(() => {
           class="glass-island pointer-events-auto flex items-end gap-1.5 rounded-[26px] bg-transparent px-2.5 py-2"
         >
           <input ref="fileInputRef" type="file" multiple class="hidden" @change="handleFileSelect" />
-          <button
-            type="button"
-            @click="fileInputRef?.click()"
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white/60 transition hover:bg-white/[0.12] hover:text-white active:scale-95"
-            title="Прикрепить файл"
-          >
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </button>
-          <textarea
-            ref="messageInputRef"
-            v-model="messageInput"
-            rows="1"
-            :placeholder="tg.activeChat?.isChannel ? 'Публикация...' : 'Сообщение...'"
-            @keydown.enter.exact.prevent="handleSend"
-            class="max-h-32 flex-1 resize-none bg-transparent px-1 py-2 text-[14.5px] leading-5 text-white outline-none placeholder:text-white/35"
-          />
-          <button
-            type="button"
-            @click="toggleVoiceRecording"
-            :class="[
-              'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-90',
-              isRecordingVoice
-                ? 'animate-pulse bg-[#ff453a] text-white'
-                : 'bg-white/[0.06] text-white/60 hover:bg-white/[0.12] hover:text-white',
-            ]"
-            :title="isRecordingVoice ? `Остановить (${recordingSeconds}с)` : 'Записать голосовое'"
-          >
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="9" y="2" width="6" height="12" rx="3" />
-              <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
-              <path d="M12 19v3" />
-            </svg>
-          </button>
-          <button
-            type="submit"
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0a84ff] text-white transition hover:bg-[#0a84ff]/90 active:scale-90"
-            title="Отправить"
-          >
-            <svg class="h-4 w-4 translate-x-[0.5px]" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
-            </svg>
-          </button>
+          <template v-if="isRecordingVoice">
+            <button
+              type="button"
+              @click="cancelVoiceRecording"
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#ff453a]/15 text-[#ff5b52] transition hover:bg-[#ff453a]/25 active:scale-95"
+              title="Отменить запись"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 6h18" />
+                <path d="M8 6V4h8v2" />
+                <path d="M19 6l-1 14H6L5 6" />
+              </svg>
+            </button>
+            <div class="flex h-9 flex-1 items-center gap-2.5 overflow-hidden px-1">
+              <span class="flex shrink-0 items-center gap-1.5 text-[13px] font-semibold tabular-nums text-white">
+                <span class="h-2.5 w-2.5 animate-pulse rounded-full bg-[#ff453a]" />
+                {{ formatRecTime(recordingSeconds) }}
+              </span>
+              <div class="flex h-7 flex-1 items-center justify-end gap-[2.5px] overflow-hidden">
+                <span
+                  v-for="(bar, i) in recordingWave"
+                  :key="i"
+                  class="w-[3px] shrink-0 rounded-full bg-gradient-to-t from-[#0a84ff] to-[#64d2ff] transition-[height] duration-75"
+                  :style="{ height: `${Math.max(4, Math.round((bar / 100) * 24))}px` }"
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              @click="toggleVoiceRecording"
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0a84ff] text-white transition hover:bg-[#0a84ff]/90 active:scale-90"
+              title="Остановить и отправить"
+            >
+              <svg class="h-4 w-4 translate-x-[0.5px]" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
+              </svg>
+            </button>
+          </template>
+          <template v-else>
+            <button
+              type="button"
+              @click="fileInputRef?.click()"
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white/60 transition hover:bg-white/[0.12] hover:text-white active:scale-95"
+              title="Прикрепить файл"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <textarea
+              ref="messageInputRef"
+              v-model="messageInput"
+              rows="1"
+              :placeholder="tg.activeChat?.isChannel ? 'Публикация...' : 'Сообщение...'"
+              @keydown.enter.exact.prevent="handleSend"
+              class="max-h-32 flex-1 resize-none bg-transparent px-1 py-2 text-[14.5px] leading-5 text-white outline-none placeholder:text-white/35"
+            />
+            <button
+              type="button"
+              @click="toggleVoiceRecording"
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white/60 transition hover:bg-white/[0.12] hover:text-white active:scale-90"
+              title="Записать голосовое"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="2" width="6" height="12" rx="3" />
+                <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
+                <path d="M12 19v3" />
+              </svg>
+            </button>
+            <button
+              type="submit"
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0a84ff] text-white transition hover:bg-[#0a84ff]/90 active:scale-90"
+              title="Отправить"
+            >
+              <svg class="h-4 w-4 translate-x-[0.5px]" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
+              </svg>
+            </button>
+          </template>
         </div>
         </div>
       </form>
