@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useTelegramStore, type ChatItem } from '../stores/telegram'
 import { formatTime, getInitials } from '../utils/format'
 import ChatActionLabel from './ChatActionLabel.vue'
@@ -100,6 +100,27 @@ function onDeleteClick() {
   void tg.deleteChat(id)
 }
 
+function formatChatListDate(ts?: number): string {
+  if (!ts) return ''
+  const d = new Date(ts * 1000)
+  const now = new Date()
+  if (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  ) {
+    return formatTime(ts)
+  }
+  const dd = String(d.getDate()).padStart(2, '0')
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  return `${dd}.${mm}.${d.getFullYear()}`
+}
+
+const lastMessageIsRead = computed(() => {
+  if (!props.chat.lastMessageOutgoing || !props.chat.lastMessageId) return false
+  return props.chat.lastReadOutboxMessageId >= props.chat.lastMessageId
+})
+
 const menuItemClass =
   'flex w-full items-center gap-2.5 rounded-[15px] px-2.5 py-2 text-left text-white/85 transition hover:bg-white/[0.07] hover:text-white'
 </script>
@@ -167,8 +188,29 @@ const menuItemClass =
             <path d="M1 1l22 22" />
           </svg>
         </span>
-        <span v-if="chat.lastMessageDate" class="shrink-0 text-[11px] text-white/40">
-          {{ formatTime(chat.lastMessageDate) }}
+        <span v-if="chat.lastMessageDate" class="flex shrink-0 items-center gap-1 tabular-nums text-[11px] text-white/40">
+          <svg
+            v-if="chat.lastMessageOutgoing && lastMessageIsRead"
+            class="h-3.5 w-3.5 text-[#5eb5f7]"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+          >
+            <path d="M2 13l4 4L15 7" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M9 13l4 4L22 7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <svg
+            v-else-if="chat.lastMessageOutgoing"
+            class="h-3.5 w-3.5 text-[#5eb5f7]"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+          >
+            <path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>{{ formatChatListDate(chat.lastMessageDate) }}</span>
         </span>
       </span>
       <span class="mt-0.5 flex min-w-0 items-center justify-between gap-2 text-xs text-white/45">

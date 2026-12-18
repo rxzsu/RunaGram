@@ -39,6 +39,8 @@ export interface ChatItem {
   title: string
   lastMessage?: string
   lastMessageDate?: number
+  lastMessageId?: number
+  lastMessageOutgoing?: boolean
   unreadCount: number
   order: string
   isPinned: boolean
@@ -72,6 +74,8 @@ export interface ForumTopicItem {
   isPinned: boolean
   lastMessage?: string
   lastMessageDate?: number
+  lastMessageId?: number
+  lastMessageOutgoing?: boolean
   lastMessagePhotoUrl?: string
   order: string
   lastReadOutboxMessageId: number
@@ -109,6 +113,17 @@ export interface UserProfile {
   commonChats?: number
   giftCount?: number
   canBeCalled?: boolean
+}
+
+export interface ProfileAudio {
+  fileId: number
+  title: string
+  performer: string
+  duration: number
+  size: number
+  thumbFileId?: number
+  audioUrl?: string
+  downloading?: boolean
 }
 
 export interface GiftBackground {
@@ -285,6 +300,9 @@ export const useTelegramStore = defineStore('telegram', () => {
   const profileLoading = ref(false)
   const profileGifts = ref<ProfileGift[]>([])
   const profileGiftsLoading = ref(false)
+  const profileAudios = ref<ProfileAudio[]>([])
+  const profileAudiosLoading = ref(false)
+  const pendingAudioOwners: { userId: number; at: number }[] = []
   const availableGifts = ref<CatalogGift[]>([])
   const availableGiftsLoading = ref(false)
   const giftImages = ref<Record<number, string>>({})
@@ -1054,12 +1072,14 @@ export const useTelegramStore = defineStore('telegram', () => {
       case 'updateFile': {
         media.handleFileUpdate(u.file)
         handleCustomEmojiFile(u.file)
+        handleProfileAudioFile(u.file)
         break
       }
 
       case 'file': {
         media.handleFileUpdate(u)
         handleCustomEmojiFile(u)
+        handleProfileAudioFile(u)
         break
       }
 
@@ -1142,6 +1162,8 @@ export const useTelegramStore = defineStore('telegram', () => {
           const preview = lastMessageInfo(u.last_message?.content)
           chat.lastMessage = preview.text
           chat.lastMessageDate = u.last_message?.date || chat.lastMessageDate
+          chat.lastMessageId = u.last_message?.id || chat.lastMessageId
+          chat.lastMessageOutgoing = typeof u.last_message?.is_outgoing === 'boolean' ? u.last_message.is_outgoing : chat.lastMessageOutgoing
           chat.lastMessagePhotoUrl = preview.photoUrl
         }
         // positions here are ordering only; list membership is unchanged.
@@ -1181,6 +1203,38 @@ export const useTelegramStore = defineStore('telegram', () => {
           const file = giftThumb(gift?.gift)
           if (file) ensureGiftImage(file)
         }
+        break
+      }
+
+      case 'audios': {
+        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        let owner = 0
+        if (extra.startsWith('audios:')) {
+          owner = Number(extra.slice(7))
+        } else {
+          owner = pendingAudioOwners.shift()?.userId || 0
+        }
+        if (owner && profileUserId.value !== owner) break
+        const arr = Array.isArray(u.audios) ? u.audios : []
+        profileAudios.value = arr
+          .filter((a: any) => a?.audio?.id)
+          .map((a: any): ProfileAudio => {
+            const file = a.audio
+            const localPath = file?.local?.is_downloading_completed ? file.local.path : ''
+            const thumb = a.album_cover_thumbnail?.file
+            if (thumb) ensureGiftImage(thumb)
+            return {
+              fileId: file.id,
+              title: a.title || a.file_name || 'Без названия',
+              performer: a.performer || 'Неизвестный исполнитель',
+              duration: Number(a.duration || 0),
+              size: Number(file.size || file.expected_size || 0),
+              thumbFileId: thumb?.id,
+              audioUrl: localPath ? `/tdmedia/?path=${encodeURIComponent(localPath)}` : undefined,
+              downloading: false,
+            }
+          })
+        profileAudiosLoading.value = false
         break
       }
 
@@ -2079,6 +2133,8 @@ export const useTelegramStore = defineStore('telegram', () => {
       isDirectoryOnly: directoryOnly || !!chats.value[id]?.isDirectoryOnly,
       ...lastMessageInfo(c.last_message?.content),
       lastMessageDate: c.last_message?.date || undefined,
+      lastMessageId: c.last_message?.id || undefined,
+      lastMessageOutgoing: typeof c.last_message?.is_outgoing === 'boolean' ? c.last_message.is_outgoing : undefined,
     }
     if (small) {
       // Remember the photo file, but decode it lazily when the row scrolls
@@ -2244,6 +2300,52 @@ export const useTelegramStore = defineStore('telegram', () => {
     void tdlib.getUser({ user_id: userId })
     void tdlib.getUserFullInfo({ user_id: userId })
     loadProfileGifts(userId)
+    loadProfileAudios(userId)
+  }
+
+  function handleProfileAudioFile(file: any) {
+    if (!file?.id) return
+    const item = profileAudios.value.find((a) => a.fileId === file.id)
+    if (!item) return
+    if (file.local?.is_downloading_completed && file.local?.path) {
+      item.audioUrl = `/tdmedia/?path=${encodeURIComponent(file.local.path)}`
+      item.downloading = false
+    } else if (file.local?.is_downloading_active) {
+      item.downloading = true
+    }
+  }
+
+  function loadProfileAudios(userId = profileUserId.value) {
+    if (!userId) return
+    profileAudios.value = []
+    profileAudiosLoading.value = true
+    pendingAudioOwners.push({ userId, at: Date.now() })
+    void TeleggoService.SendRaw(
+      JSON.stringify({
+        '@type': 'getUserProfileAudios',
+        user_id: userId,
+        offset: 0,
+        limit: 50,
+        '@extra': `audios:${userId}`,
+      })
+    )
+    setTimeout(() => {
+      if (profileUserId.value === userId) profileAudiosLoading.value = false
+    }, 5000)
+  }
+
+  function downloadProfileAudio(item: ProfileAudio) {
+    if (!item?.fileId || item.audioUrl || item.downloading) return
+    item.downloading = true
+    void tdlib.downloadFile({
+      file_id: item.fileId,
+      priority: 32,
+      offset: 0,
+      limit: 0,
+      synchronous: false,
+    }).catch(() => {
+      item.downloading = false
+    })
   }
 
   function cssColor(value: number | undefined): string {
@@ -3376,6 +3478,8 @@ export const useTelegramStore = defineStore('telegram', () => {
     profileHasChat,
     profileGifts,
     profileGiftsLoading,
+    profileAudios,
+    profileAudiosLoading,
     availableGifts,
     availableGiftsLoading,
     giftImages,
@@ -3430,6 +3534,8 @@ export const useTelegramStore = defineStore('telegram', () => {
     loadStorageStats,
     clearStorage,
     loadProfileGifts,
+    loadProfileAudios,
+    downloadProfileAudio,
     loadAvailableGifts,
     ensureGiftAnimation,
     sendProfileGift,

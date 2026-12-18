@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Motion, AnimatePresence } from 'motion-v'
-import { useTelegramStore, type CatalogGift, type CollectibleInfo, type ProfileGift } from '../stores/telegram'
+import { useTelegramStore, type CatalogGift, type CollectibleInfo, type ProfileAudio, type ProfileGift } from '../stores/telegram'
 import { getInitials } from '../utils/format'
 import TgsPlayer from './TgsPlayer.vue'
 
@@ -16,6 +16,73 @@ const viewingGift = ref<ProfileGift | null>(null)
 const hoveredGiftId = ref<string | null>(null)
 const giftRenderLimit = ref(24)
 const profileTab = ref<'gifts' | 'media' | 'links' | 'voice' | 'gifs'>('gifts')
+const showPlaylist = ref(false)
+const playingFileId = ref<number | null>(null)
+const pendingPlayFileId = ref<number | null>(null)
+let audioEl: HTMLAudioElement | null = null
+
+const primaryAudio = computed(() => tg.profileAudios[0] || null)
+
+function formatAudioDuration(sec: number): string {
+  const s = Math.max(0, Math.floor(sec || 0))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+}
+
+function formatAudioSize(bytes: number): string {
+  if (!bytes) return ''
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1).replace('.', ',')} МБ`
+  return `${Math.max(1, Math.round(bytes / 1024))} КБ`
+}
+
+function stopAudio() {
+  if (audioEl) {
+    audioEl.pause()
+    audioEl.src = ''
+  }
+  playingFileId.value = null
+  pendingPlayFileId.value = null
+}
+
+function startAudioPlayback(item: ProfileAudio) {
+  if (!item.audioUrl) return
+  if (!audioEl) {
+    audioEl = new Audio()
+    audioEl.addEventListener('ended', () => {
+      playingFileId.value = null
+    })
+  }
+  audioEl.src = item.audioUrl
+  void audioEl.play().catch(() => {
+    playingFileId.value = null
+  })
+  playingFileId.value = item.fileId
+  pendingPlayFileId.value = null
+}
+
+function togglePlayAudio(item: ProfileAudio) {
+  if (playingFileId.value === item.fileId) {
+    stopAudio()
+    return
+  }
+  if (item.audioUrl) {
+    startAudioPlayback(item)
+    return
+  }
+  pendingPlayFileId.value = item.fileId
+  tg.downloadProfileAudio(item)
+}
+
+watch(
+  () => tg.profileAudios.map((a) => `${a.fileId}:${a.audioUrl || ''}`).join('|'),
+  () => {
+    const waitId = pendingPlayFileId.value
+    if (!waitId) return
+    const ready = tg.profileAudios.find((a) => a.fileId === waitId && a.audioUrl)
+    if (ready) startAudioPlayback(ready)
+  }
+)
 
 const visibleGifts = computed(() => tg.profileGifts.slice(0, giftRenderLimit.value))
 const hasMoreGifts = computed(() => tg.profileGifts.length > giftRenderLimit.value)
@@ -35,6 +102,8 @@ watch(
   () => {
     giftRenderLimit.value = 24
     hoveredGiftId.value = null
+    showPlaylist.value = false
+    stopAudio()
   }
 )
 
@@ -148,7 +217,20 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
       >
         <!-- Top bar -->
         <div class="flex shrink-0 items-center justify-between px-5 pb-2 pt-4">
-          <span class="text-xs font-medium text-white/45">Профиль</span>
+          <div class="flex items-center gap-2">
+            <button
+              v-if="showPlaylist"
+              type="button"
+              @click="showPlaylist = false"
+              class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.08] text-white/75 transition hover:bg-white/15 hover:text-white"
+              title="Назад"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <span class="text-[13px] font-medium text-white/85">{{ showPlaylist ? 'Плейлист' : 'Профиль' }}</span>
+          </div>
           <div class="flex items-center gap-2">
             <span v-if="copied" class="rounded-full bg-[#30d158]/20 px-2.5 py-0.5 text-[10px] font-medium text-[#30d158]">
               Скопировано
@@ -164,8 +246,67 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
           </div>
         </div>
 
+        <!-- Playlist view -->
+        <div v-if="showPlaylist" class="flex-1 overflow-y-auto px-3 pb-5 pt-1">
+          <div v-if="tg.profileAudios.length === 0" class="py-10 text-center text-xs text-white/45">
+            Аудиозаписей пока нет
+          </div>
+          <div v-else class="space-y-1">
+            <button
+              v-for="track in tg.profileAudios"
+              :key="track.fileId"
+              type="button"
+              @click="togglePlayAudio(track)"
+              class="flex w-full items-center gap-3 rounded-2xl px-2.5 py-2 text-left transition hover:bg-white/[0.06]"
+            >
+              <div class="relative h-10 w-10 shrink-0">
+                <img
+                  v-if="giftImage(track.thumbFileId)"
+                  :src="giftImage(track.thumbFileId)"
+                  alt=""
+                  class="h-10 w-10 rounded-full object-cover"
+                />
+                <div
+                  v-else
+                  class="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[#5e5ce6] to-[#0a84ff] text-white/90"
+                />
+                <span class="absolute inset-0 flex items-center justify-center rounded-full bg-black/35 text-white transition hover:bg-black/45">
+                  <svg v-if="track.downloading" class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.4" stroke-opacity="0.3" />
+                    <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                  </svg>
+                  <svg v-else-if="playingFileId === track.fileId" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="6" y="5" width="4" height="14" rx="1" />
+                    <rect x="14" y="5" width="4" height="14" rx="1" />
+                  </svg>
+                  <svg v-else class="ml-0.5 h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M8 5l11 7-11 7z" />
+                  </svg>
+                </span>
+                <span
+                  v-if="!track.audioUrl && !track.downloading"
+                  class="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#3390ec] text-white ring-2 ring-[#141418]"
+                >
+                  <svg class="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 4v12M7 11l5 5 5-5" />
+                  </svg>
+                </span>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-[13px] text-white">
+                  <span class="font-semibold">{{ track.performer }}</span>
+                  <span class="text-white/60"> – {{ track.title }}</span>
+                </div>
+                <div class="mt-0.5 tabular-nums text-[11px] text-white/45">
+                  {{ formatAudioDuration(track.duration) }}<template v-if="track.size">, {{ formatAudioSize(track.size) }}</template>
+                </div>
+              </div>
+            </button>
+          </div>
+        </div>
+
         <!-- Scrollable body -->
-        <div class="flex-1 space-y-4 overflow-y-auto px-4 pb-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div v-else class="flex-1 space-y-4 overflow-y-auto px-4 pb-5">
           <!-- Avatar & Name -->
           <div class="flex flex-col items-center pt-2 text-center">
             <div class="relative">
@@ -209,6 +350,29 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
               <span>Подарить</span>
             </button>
           </div>
+
+          <!-- Profile music bar pill -->
+          <button
+            v-if="primaryAudio"
+            type="button"
+            @click="showPlaylist = true"
+            class="flex w-full items-center justify-between gap-2 rounded-full border border-white/[0.06] bg-white/[0.06] px-3 py-1.5 text-left transition hover:bg-white/[0.1]"
+          >
+            <span class="flex min-w-0 items-center gap-1.5 truncate text-[12px]">
+              <svg class="h-3.5 w-3.5 shrink-0 text-white/60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 18V5l12-2v13" />
+                <circle cx="6" cy="18" r="3" />
+                <circle cx="18" cy="16" r="3" />
+              </svg>
+              <span class="truncate">
+                <span class="font-semibold text-white">{{ primaryAudio.performer }}</span>
+                <span class="text-white/65"> – {{ primaryAudio.title }}</span>
+              </span>
+            </span>
+            <svg class="h-3.5 w-3.5 shrink-0 text-white/45" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
 
           <!-- iOS Grouped Info -->
           <div class="divide-y divide-white/[0.06] rounded-2xl bg-white/[0.05]">
