@@ -301,6 +301,7 @@ export const useTelegramStore = defineStore('telegram', () => {
   const profileGifts = ref<ProfileGift[]>([])
   const profileGiftsLoading = ref(false)
   const profileAudios = ref<ProfileAudio[]>([])
+  const profileAudioUrls = ref<Record<number, string>>({})
   const profileAudiosLoading = ref(false)
   const pendingAudioOwners: { userId: number; at: number }[] = []
   const availableGifts = ref<CatalogGift[]>([])
@@ -2305,12 +2306,18 @@ export const useTelegramStore = defineStore('telegram', () => {
 
   function handleProfileAudioFile(file: any) {
     if (!file?.id) return
-    const item = profileAudios.value.find((a) => a.fileId === file.id)
-    if (!item) return
     if (file.local?.is_downloading_completed && file.local?.path) {
-      item.audioUrl = `/tdmedia/?path=${encodeURIComponent(file.local.path)}`
-      item.downloading = false
-    } else if (file.local?.is_downloading_active) {
+      const url = `/tdmedia/?path=${encodeURIComponent(file.local.path)}`
+      profileAudioUrls.value[file.id] = url
+      const item = profileAudios.value.find((a) => a.fileId === file.id)
+      if (item) {
+        item.audioUrl = url
+        item.downloading = false
+      }
+      return
+    }
+    const item = profileAudios.value.find((a) => a.fileId === file.id)
+    if (item && file.local?.is_downloading_active) {
       item.downloading = true
     }
   }
@@ -3479,6 +3486,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     profileGifts,
     profileGiftsLoading,
     profileAudios,
+    profileAudioUrls,
     profileAudiosLoading,
     availableGifts,
     availableGiftsLoading,

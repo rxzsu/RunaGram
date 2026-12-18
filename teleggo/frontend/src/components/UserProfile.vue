@@ -2,10 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import { Motion, AnimatePresence } from 'motion-v'
 import { useTelegramStore, type CatalogGift, type CollectibleInfo, type ProfileAudio, type ProfileGift } from '../stores/telegram'
+import { usePlayerStore } from '../stores/player'
 import { getInitials } from '../utils/format'
 import TgsPlayer from './TgsPlayer.vue'
 
 const tg = useTelegramStore()
+const player = usePlayerStore()
 const copied = ref('')
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -17,9 +19,6 @@ const hoveredGiftId = ref<string | null>(null)
 const giftRenderLimit = ref(24)
 const profileTab = ref<'gifts' | 'media' | 'links' | 'voice' | 'gifs'>('gifts')
 const showPlaylist = ref(false)
-const playingFileId = ref<number | null>(null)
-const pendingPlayFileId = ref<number | null>(null)
-let audioEl: HTMLAudioElement | null = null
 
 const primaryAudio = computed(() => tg.profileAudios[0] || null)
 
@@ -36,53 +35,10 @@ function formatAudioSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} КБ`
 }
 
-function stopAudio() {
-  if (audioEl) {
-    audioEl.pause()
-    audioEl.src = ''
-  }
-  playingFileId.value = null
-  pendingPlayFileId.value = null
+function onTrackClick(track: ProfileAudio, idx: number) {
+  player.playQueue(tg.profileAudios, idx)
+  if (!track.audioUrl && !track.downloading) tg.downloadProfileAudio(track)
 }
-
-function startAudioPlayback(item: ProfileAudio) {
-  if (!item.audioUrl) return
-  if (!audioEl) {
-    audioEl = new Audio()
-    audioEl.addEventListener('ended', () => {
-      playingFileId.value = null
-    })
-  }
-  audioEl.src = item.audioUrl
-  void audioEl.play().catch(() => {
-    playingFileId.value = null
-  })
-  playingFileId.value = item.fileId
-  pendingPlayFileId.value = null
-}
-
-function togglePlayAudio(item: ProfileAudio) {
-  if (playingFileId.value === item.fileId) {
-    stopAudio()
-    return
-  }
-  if (item.audioUrl) {
-    startAudioPlayback(item)
-    return
-  }
-  pendingPlayFileId.value = item.fileId
-  tg.downloadProfileAudio(item)
-}
-
-watch(
-  () => tg.profileAudios.map((a) => `${a.fileId}:${a.audioUrl || ''}`).join('|'),
-  () => {
-    const waitId = pendingPlayFileId.value
-    if (!waitId) return
-    const ready = tg.profileAudios.find((a) => a.fileId === waitId && a.audioUrl)
-    if (ready) startAudioPlayback(ready)
-  }
-)
 
 const visibleGifts = computed(() => tg.profileGifts.slice(0, giftRenderLimit.value))
 const hasMoreGifts = computed(() => tg.profileGifts.length > giftRenderLimit.value)
@@ -103,7 +59,6 @@ watch(
     giftRenderLimit.value = 24
     hoveredGiftId.value = null
     showPlaylist.value = false
-    stopAudio()
   }
 )
 
@@ -253,11 +208,14 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
           </div>
           <div v-else class="space-y-1">
             <button
-              v-for="track in tg.profileAudios"
+              v-for="(track, idx) in tg.profileAudios"
               :key="track.fileId"
               type="button"
-              @click="togglePlayAudio(track)"
-              class="flex w-full items-center gap-3 rounded-2xl px-2.5 py-2 text-left transition hover:bg-white/[0.06]"
+              @click="onTrackClick(track, idx)"
+              :class="[
+                'flex w-full items-center gap-3 rounded-2xl px-2.5 py-2 text-left transition',
+                player.currentTrack?.fileId === track.fileId ? 'bg-[#0a84ff]/15' : 'hover:bg-white/[0.06]',
+              ]"
             >
               <div class="relative h-10 w-10 shrink-0">
                 <img
@@ -275,7 +233,7 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
                     <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.4" stroke-opacity="0.3" />
                     <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
                   </svg>
-                  <svg v-else-if="playingFileId === track.fileId" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+                  <svg v-else-if="player.currentTrack?.fileId === track.fileId && player.isPlaying" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
                     <rect x="6" y="5" width="4" height="14" rx="1" />
                     <rect x="14" y="5" width="4" height="14" rx="1" />
                   </svg>
