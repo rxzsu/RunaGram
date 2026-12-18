@@ -5,7 +5,6 @@ import TitleBar from './components/TitleBar.vue'
 import AuthView from './components/AuthView.vue'
 import ChatSidebar from './components/ChatSidebar.vue'
 import ChatView from './components/ChatView.vue'
-import AudioPlayerBar from './components/AudioPlayerBar.vue'
 
 const tg = useTelegramStore()
 
@@ -17,7 +16,6 @@ onMounted(() => {
 <template>
   <div class="relative flex h-screen w-screen flex-col overflow-hidden bg-[#0b0b0d] text-[#f5f5f7]">
     <TitleBar />
-    <AudioPlayerBar />
 
     <div
       v-if="tg.lastError"

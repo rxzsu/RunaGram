@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
+import { usePlayerStore } from '../stores/player'
+import AudioPlayerBar from './AudioPlayerBar.vue'
 import { TeleggoService } from '../../bindings/teleggo'
 import { formatDateLabel, formatTime, getInitials } from '../utils/format'
 import MessageBubble from './MessageBubble.vue'
@@ -10,6 +12,7 @@ import UserProfile from './UserProfile.vue'
 import ChatActionLabel from './ChatActionLabel.vue'
 
 const tg = useTelegramStore()
+const player = usePlayerStore()
 
 interface PendingAttachment {
   id: number
@@ -909,7 +912,10 @@ const activeStatusText = computed(() => {
       {{ tg.authError }}
     </div>
 
-    <div v-if="!tg.activeChatId" class="flex flex-1 flex-col items-center justify-center gap-3">
+    <div v-if="!tg.activeChatId" class="relative flex flex-1 flex-col items-center justify-center gap-3">
+      <div v-if="player.currentTrack" class="absolute inset-x-3 top-3 z-20">
+        <AudioPlayerBar />
+      </div>
       <div
         data-glass="panel"
         class="glass-island flex flex-col items-center gap-3 rounded-[32px] bg-[#1c1c22]/60 px-8 py-7 text-white/40"
@@ -1037,11 +1043,22 @@ const activeStatusText = computed(() => {
         </div>
       </header>
 
-      <!-- Pinned message: slim full-width Liquid Glass bar under the header -->
+      <!-- Stacked player bar directly under the header -->
+      <div
+        v-if="player.currentTrack"
+        class="pointer-events-auto absolute inset-x-3 top-[74px] z-20"
+      >
+        <AudioPlayerBar />
+      </div>
+
+      <!-- Pinned message: slim full-width Liquid Glass bar under the header / player -->
       <div
         v-if="pinnedBarMessage && !chatSearchOpen"
         data-glass="panel"
-        class="glass-island glass-island-thin absolute inset-x-3 top-[74px] z-20 flex items-center gap-2.5 rounded-[18px] bg-transparent px-3 py-1.5"
+        :class="[
+          'glass-island glass-island-thin absolute inset-x-3 z-20 flex items-center gap-2.5 rounded-[18px] bg-transparent px-3 py-1.5',
+          player.currentTrack ? 'top-[124px]' : 'top-[74px]',
+        ]"
       >
         <span class="h-7 w-[3px] shrink-0 rounded-full bg-[#0a84ff]" />
         <img
@@ -1085,7 +1102,10 @@ const activeStatusText = computed(() => {
       <div
         v-if="chatSearchOpen"
         data-glass="panel"
-        class="glass-island glass-island-thin absolute inset-x-3 top-[72px] z-30 flex items-center gap-2 rounded-full bg-[#1c1c22]/75 px-3.5 py-2"
+        :class="[
+          'glass-island glass-island-thin absolute inset-x-3 z-30 flex items-center gap-2 rounded-full bg-[#1c1c22]/75 px-3.5 py-2',
+          player.currentTrack ? 'top-[124px]' : 'top-[74px]',
+        ]"
       >
         <svg class="h-4 w-4 shrink-0 text-white/45" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="11" cy="11" r="7" />
@@ -1172,7 +1192,13 @@ const activeStatusText = computed(() => {
         @scroll="onMessagesScroll"
         :class="[
           'mx-auto flex w-full max-w-[760px] flex-1 flex-col gap-1.5 overflow-y-auto px-4 pb-28',
-          pinnedBarMessage && !chatSearchOpen ? 'pt-[134px]' : 'pt-[88px]',
+          player.currentTrack && pinnedBarMessage && !chatSearchOpen
+            ? 'pt-[186px]'
+            : pinnedBarMessage && !chatSearchOpen
+              ? 'pt-[134px]'
+              : player.currentTrack
+                ? 'pt-[132px]'
+                : 'pt-[88px]',
         ]"
       >
         <div class="mt-auto" />
