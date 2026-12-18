@@ -97,7 +97,8 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
         :animate="{ x: 0, opacity: 1 }"
         :exit="{ x: 24, opacity: 0 }"
         :transition="{ type: 'spring', stiffness: 380, damping: 34 }"
-        class="fixed bottom-3 right-3 top-14 z-[45] flex w-[360px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[28px] border border-white/15 bg-[#16161a]/75 shadow-2xl backdrop-blur-2xl"
+        data-glass="panel"
+        class="glass-island glass-menu fixed bottom-3 right-3 top-14 z-[45] flex w-[360px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[28px] border border-white/15 bg-transparent shadow-2xl"
       >
         <!-- Top bar -->
         <div class="flex shrink-0 items-center justify-between px-5 pb-2 pt-4">

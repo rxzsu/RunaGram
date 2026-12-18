@@ -13,6 +13,17 @@ const props = defineProps<{
 }>()
 
 const noteExpanded = ref(false)
+const actionsRef = ref<{ openAt: (x: number, y: number) => void } | null>(null)
+
+function onContextMenu(e: MouseEvent) {
+  actionsRef.value?.openAt(e.clientX, e.clientY)
+}
+
+function onDoubleClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null
+  if (target?.closest('button, a, input, textarea, video')) return
+  emit('reply')
+}
 const spoilerRevealed = ref(false)
 watch(() => props.msg.id, () => { spoilerRevealed.value = false })
 const isSpoilerHidden = computed(() => !!props.msg.hasSpoiler && !spoilerRevealed.value)
@@ -149,7 +160,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="noteRoot" class="msg-bubble group relative w-full min-w-0 max-w-[560px] self-start">
+  <div
+    ref="noteRoot"
+    @contextmenu.prevent="onContextMenu"
+    @dblclick="onDoubleClick"
+    class="msg-bubble group relative w-full min-w-0 max-w-[560px] self-start"
+  >
     <div class="overflow-hidden rounded-[22px] border border-white/[0.06] bg-[#1c1c22]/90 shadow-[0_2px_14px_rgba(0,0,0,0.22)]">
       <div v-if="props.msg.forward" class="px-3 pt-2">
         <ForwardHeader :forward="props.msg.forward" tone="feed" />
@@ -313,6 +329,7 @@ onBeforeUnmount(() => {
     </button>
 
     <MessageActions
+      ref="actionsRef"
       :msg="props.msg"
       :outgoing="true"
       @reply="emit('reply')"

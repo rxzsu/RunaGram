@@ -224,7 +224,8 @@ const menuItemClass =
     <div
       v-if="menu"
       ref="menuEl"
-      class="fixed z-[100] w-[232px] overflow-hidden rounded-[22px] border border-white/10 bg-[#1c1c22]/85 p-1.5 text-[13px] text-white shadow-2xl shadow-black/60 backdrop-blur-2xl"
+      data-glass="panel"
+      class="glass-island glass-menu fixed z-[100] w-[232px] overflow-hidden rounded-[22px] border border-white/10 bg-transparent p-1.5 text-[13px] text-white shadow-2xl shadow-black/60"
       :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
       @contextmenu.prevent
     >

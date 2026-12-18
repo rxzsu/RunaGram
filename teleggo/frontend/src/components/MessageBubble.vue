@@ -9,6 +9,17 @@ import ForwardHeader from './ForwardHeader.vue'
 import MessageActions from './MessageActions.vue'
 
 const tg = useTelegramStore()
+const actionsRef = ref<{ openAt: (x: number, y: number) => void } | null>(null)
+
+function onContextMenu(e: MouseEvent) {
+  actionsRef.value?.openAt(e.clientX, e.clientY)
+}
+
+function onDoubleClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null
+  if (target?.closest('button, a, input, textarea, video')) return
+  emit('reply')
+}
 
 const props = defineProps<{
   msg: MessageItem
@@ -375,6 +386,8 @@ onBeforeUnmount(() => {
 <template>
   <div
     ref="noteRoot"
+    @contextmenu.prevent="onContextMenu"
+    @dblclick="onDoubleClick"
     :class="[
       'msg-bubble overflow-visible',
       props.feed ? 'feed' : '',
@@ -906,6 +919,7 @@ onBeforeUnmount(() => {
     </div>
 
     <MessageActions
+      ref="actionsRef"
       :msg="props.msg"
       :outgoing="props.msg.isOutgoing"
       @reply="emit('reply')"

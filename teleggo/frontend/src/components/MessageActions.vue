@@ -20,22 +20,38 @@ const emit = defineEmits<{
 }>()
 
 const quickReactions = ['👍', '❤️', '🔥', '😂']
+const moreReactions = ['😁', '🤩', '😱', '😢', '🤔', '👏', '🎉', '🙏', '💯', '😍', '👎', '🤝']
+const moreReactionsOpen = ref(false)
 const open = ref(false)
 const triggerRef = ref<HTMLElement | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
 const menuPos = ref({ top: 0, left: 0 })
 
+function openAt(x: number, y: number) {
+  const width = 196
+  const height = 286
+  const left = Math.max(8, Math.min(window.innerWidth - width - 8, x))
+  let top = y
+  if (top + height > window.innerHeight - 8) {
+    top = Math.max(8, window.innerHeight - height - 8)
+  }
+  moreReactionsOpen.value = false
+  menuPos.value = { top, left }
+  open.value = true
+}
+
 function toggleMenu(e: MouseEvent) {
   e.stopPropagation()
   if (open.value) {
     open.value = false
+    moreReactionsOpen.value = false
     return
   }
   const trigger = triggerRef.value
   if (!trigger) return
   const rect = trigger.getBoundingClientRect()
-  const width = 184
-  const height = 238
+  const width = 196
+  const height = 286
   // Outgoing messages keep the trigger on the left; incoming ones on the right.
   // Anchor the menu to that same side and clamp it inside the window.
   let left = props.outgoing ? rect.left : rect.right - width
@@ -44,16 +60,32 @@ function toggleMenu(e: MouseEvent) {
   if (top + height > window.innerHeight - 8) {
     top = Math.max(8, rect.top - height - 6)
   }
+  moreReactionsOpen.value = false
   menuPos.value = { top, left }
   open.value = true
 }
 
+defineExpose({ openAt })
+
 function closeMenu() {
   open.value = false
+  moreReactionsOpen.value = false
+}
+
+async function copyText() {
+  const text = props.msg.text
+  closeMenu()
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    // ignore clipboard errors
+  }
 }
 
 function runAction(action: 'reply' | 'forward' | 'pin' | 'edit' | 'remove' | 'react', emoji?: string) {
   open.value = false
+  moreReactionsOpen.value = false
   switch (action) {
     case 'react':
       if (emoji) emit('react', emoji)
@@ -129,7 +161,8 @@ onBeforeUnmount(() => {
       v-if="open"
       ref="menuRef"
       :style="{ top: `${menuPos.top}px`, left: `${menuPos.left}px` }"
-      class="fixed z-[90] w-[184px] overflow-hidden rounded-2xl border border-white/10 bg-[#1c1c20]/95 p-1.5 text-white shadow-2xl backdrop-blur-xl"
+      data-glass="panel"
+      class="glass-island glass-menu fixed z-[90] w-[196px] overflow-hidden rounded-2xl border border-white/10 bg-transparent p-1.5 text-white shadow-2xl"
       @click.stop
     >
       <div class="flex items-center justify-between gap-0.5 px-0.5 pb-1">
@@ -138,6 +171,33 @@ onBeforeUnmount(() => {
           :key="em"
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded-xl text-[16px] leading-none transition hover:scale-110 hover:bg-white/10"
+          @click="runAction('react', em)"
+        >
+          {{ em }}
+        </button>
+        <button
+          type="button"
+          class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.08] text-xs text-white/70 transition hover:bg-white/[0.15] hover:text-white"
+          title="Ещё реакции"
+          @click="moreReactionsOpen = !moreReactionsOpen"
+        >
+          <svg
+            :class="['h-3.5 w-3.5 transition-transform', moreReactionsOpen ? 'rotate-180' : '']"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+          >
+            <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+      <div v-if="moreReactionsOpen" class="mb-1 grid grid-cols-4 gap-0.5 rounded-xl bg-black/25 p-1">
+        <button
+          v-for="em in moreReactions"
+          :key="em"
+          type="button"
+          class="flex h-8 w-full items-center justify-center rounded-lg text-[16px] leading-none transition hover:scale-110 hover:bg-white/10"
           @click="runAction('react', em)"
         >
           {{ em }}
@@ -155,6 +215,18 @@ onBeforeUnmount(() => {
           <path d="M5 10h9a5 5 0 015 5v2" />
         </svg>
         Ответить
+      </button>
+      <button
+        v-if="props.msg.text"
+        type="button"
+        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-[12px] text-white/85 transition hover:bg-white/[0.08] hover:text-white"
+        @click="copyText"
+      >
+        <svg class="h-3.5 w-3.5 shrink-0 text-white/55" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="9" width="13" height="13" rx="2" />
+          <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
+        </svg>
+        Копировать текст
       </button>
       <button
         type="button"

@@ -181,34 +181,38 @@ onBeforeUnmount(cancelScheduledMore)
 
     <nav
       data-glass="tabs"
-      class="glass-island glass-tabs mb-2.5 flex items-center gap-0.5 overflow-x-auto rounded-full p-1 text-[11px] font-medium"
+      class="glass-island glass-tabs mb-2.5 grid grid-cols-2 gap-1 rounded-full p-1 text-xs font-medium"
       role="tablist"
     >
       <button
-        v-for="tab in ([
-          { id: 'all', label: 'Все' },
-          { id: 'private', label: 'Личные' },
-          { id: 'groups', label: 'Группы' },
-          { id: 'channels', label: 'Каналы' },
-          { id: 'unread', label: 'Новые' },
-        ] as const)"
-        :key="tab.id"
         type="button"
         role="tab"
-        :aria-selected="tg.activeTab === tab.id"
-        @click="tg.activeTab = tab.id"
+        :aria-selected="tg.activeTab === 'all'"
+        @click="tg.activeTab = 'all'"
         :class="[
-          'flex flex-1 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-1.5 transition',
-          tg.activeTab === tab.id ? 'active text-white' : 'text-white/55 hover:text-white/85',
+          'flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full py-1.5 transition',
+          tg.activeTab === 'all' ? 'active text-white' : 'text-white/55 hover:text-white/85',
         ]"
       >
-        <span>{{ tab.label }}</span>
+        <span>Все чаты</span>
         <span
-          v-if="tab.id === 'unread' && tg.totalUnread > 0"
-          class="rounded-full bg-[#0a84ff]/80 px-1 py-px text-[9px] font-semibold leading-none tabular-nums text-white"
+          v-if="tg.totalUnread > 0"
+          class="rounded-full bg-white/[0.14] px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-white/85"
         >
-          {{ tg.totalUnread > 99 ? '99+' : tg.totalUnread }}
+          {{ tg.totalUnread }}
         </span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="tg.activeTab === 'private'"
+        @click="tg.activeTab = 'private'"
+        :class="[
+          'flex items-center justify-center whitespace-nowrap rounded-full py-1.5 transition',
+          tg.activeTab === 'private' ? 'active text-white' : 'text-white/55 hover:text-white/85',
+        ]"
+      >
+        Личные
       </button>
     </nav>
 
