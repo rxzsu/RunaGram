@@ -77,12 +77,24 @@ export interface ForumTopicItem {
   lastReadOutboxMessageId: number
 }
 
+export interface CollectibleInfo {
+  username: string
+  purchaseDate?: number
+  currency?: string
+  amount?: number
+  cryptocurrency?: string
+  cryptocurrencyAmount?: string
+  url?: string
+}
+
 export interface UserProfile {
   id: number
   name: string
   firstName?: string
   lastName?: string
   username?: string
+  activeUsernames?: string[]
+  collectibleUsernames?: string[]
   phone?: string
   bio?: string
   birthdate?: string
@@ -259,6 +271,8 @@ export const useTelegramStore = defineStore('telegram', () => {
   const replyPreviews = ref<Record<string, MessageItem>>({})
   const me = ref<{ id: number; name: string; username?: string; phone?: string } | null>(null)
   const profiles = ref<Record<number, UserProfile>>({})
+  const collectibleInfos = ref<Record<string, CollectibleInfo>>({})
+  const collectibleRequested = new Set<string>()
   // Avatars of users that are shown outside a full profile (forwards, gift
   // senders, own account). Kept apart from `profiles` so startup does not
   // create a profile object for every user in the account.
@@ -1310,6 +1324,25 @@ export const useTelegramStore = defineStore('telegram', () => {
         break
       }
 
+      case 'collectibleItemInfo': {
+        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        if (extra.startsWith('collectible:')) {
+          const uname = extra.slice(12).toLowerCase()
+          if (uname) {
+            collectibleInfos.value[uname] = {
+              username: uname,
+              purchaseDate: u.purchase_date || undefined,
+              currency: u.currency || undefined,
+              amount: typeof u.amount === 'number' ? u.amount : undefined,
+              cryptocurrency: u.cryptocurrency || undefined,
+              cryptocurrencyAmount: u.cryptocurrency_amount ? String(u.cryptocurrency_amount) : undefined,
+              url: u.url || undefined,
+            }
+          }
+        }
+        break
+      }
+
       case 'sessions': {
         activeSessions.value = Array.isArray(u.sessions) ? u.sessions : []
         break
@@ -2072,13 +2105,20 @@ export const useTelegramStore = defineStore('telegram', () => {
     const profileWanted =
       !!existing || profileUserId.value === usr.id || giftSenderUsers.has(usr.id)
     if (profileWanted) {
+      const activeUsernames: string[] = Array.isArray(usr.usernames?.active_usernames)
+        ? usr.usernames.active_usernames.filter((u: any) => typeof u === 'string' && u.length > 0)
+        : []
+      const editableUsername = typeof usr.usernames?.editable_username === 'string' ? usr.usernames.editable_username.toLowerCase() : ''
+      const collectibleUsernames = activeUsernames.filter((u) => u.toLowerCase() !== editableUsername)
       profiles.value[usr.id] = {
         ...existing,
         id: usr.id,
         name,
         firstName: usr.first_name || '',
         lastName: usr.last_name || '',
-        username: usr.usernames?.active_usernames?.[0] || usr.username || undefined,
+        username: activeUsernames[0] || usr.username || undefined,
+        activeUsernames: activeUsernames.length ? activeUsernames : existing?.activeUsernames,
+        collectibleUsernames: collectibleUsernames.length ? collectibleUsernames : existing?.collectibleUsernames,
         phone: usr.phone_number ? `+${usr.phone_number}` : existing?.phone,
         isBot: usr.type?.['@type'] === 'userTypeBot',
         isPremium: !!usr.is_premium,
@@ -2086,6 +2126,9 @@ export const useTelegramStore = defineStore('telegram', () => {
         isContact: !!usr.is_contact,
         isMutualContact: !!usr.is_mutual_contact,
         photoFileId: small?.id ?? existing?.photoFileId,
+      }
+      if (profileUserId.value === usr.id && collectibleUsernames.length > 0) {
+        loadCollectibleUsernames(collectibleUsernames)
       }
     }
     // Avatars are also shown without a profile: forwards, gift senders and the
@@ -2136,6 +2179,21 @@ export const useTelegramStore = defineStore('telegram', () => {
     if (profileLoadingTimer) {
       clearTimeout(profileLoadingTimer)
       profileLoadingTimer = undefined
+    }
+  }
+
+  function loadCollectibleUsernames(list: string[]) {
+    for (const raw of list) {
+      const uname = raw.trim().replace(/^@/, '').toLowerCase()
+      if (!uname || collectibleRequested.has(uname)) continue
+      collectibleRequested.add(uname)
+      void TeleggoService.SendRaw(
+        JSON.stringify({
+          '@type': 'getCollectibleItemInfo',
+          type: { '@type': 'collectibleItemTypeUsername', username: uname },
+          '@extra': `collectible:${uname}`,
+        })
+      )
     }
   }
 
@@ -3222,6 +3280,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     chats,
     users,
     profiles,
+    collectibleInfos,
     userAvatars,
     sortedChats,
     allChats,

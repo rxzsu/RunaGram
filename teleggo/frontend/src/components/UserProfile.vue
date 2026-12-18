@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Motion, AnimatePresence } from 'motion-v'
-import { useTelegramStore, type CatalogGift, type ProfileGift } from '../stores/telegram'
+import { useTelegramStore, type CatalogGift, type CollectibleInfo, type ProfileGift } from '../stores/telegram'
 import { getInitials } from '../utils/format'
 import TgsPlayer from './TgsPlayer.vue'
 
@@ -33,6 +33,30 @@ const statusText = computed(() => {
   if (tg.profileLoading) return 'загрузка…'
   return 'был(а) недавно'
 })
+
+function collectiblePriceLabel(info?: CollectibleInfo): string {
+  if (!info) return ''
+  const parts: string[] = []
+  if (info.cryptocurrency && info.cryptocurrencyAmount) {
+    const raw = Number(info.cryptocurrencyAmount)
+    if (Number.isFinite(raw) && raw > 0) {
+      const value = info.cryptocurrency.toUpperCase() === 'TON' ? raw / 1e9 : raw
+      const formatted = value >= 100 ? Math.round(value).toLocaleString('ru-RU') : value.toFixed(value % 1 === 0 ? 0 : 2)
+      parts.push(`${formatted} ${info.cryptocurrency.toUpperCase()}`)
+    }
+  }
+  if (info.currency && typeof info.amount === 'number' && info.amount > 0) {
+    const fiat = info.amount / 100
+    const symbol = info.currency.toUpperCase() === 'USD' ? '$' : `${info.currency} `
+    parts.push(`${symbol}${fiat >= 100 ? Math.round(fiat).toLocaleString('ru-RU') : fiat.toFixed(2)}`)
+  }
+  return parts.join(' · ')
+}
+
+function formatCollectibleDate(ts?: number): string {
+  if (!ts) return ''
+  return new Date(ts * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })
+}
 
 const sharedMedia = computed(() =>
   tg.activeMessages.filter((m) => (m.photoUrl || m.isVideo) && !m.isAnimation && !m.isVideoNote)
@@ -184,6 +208,34 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
               <span class="text-[11px] text-white/45">Имя пользователя</span>
               <span class="text-[13px] text-[#64d2ff]">@{{ tg.profile.username }}</span>
             </button>
+            <div v-if="tg.profile.collectibleUsernames?.length" class="px-4 py-2.5">
+              <span class="mb-1.5 flex items-center gap-1 text-[11px] text-white/45">
+                <span class="inline-block h-1.5 w-1.5 rounded-full bg-[#0a84ff]" />
+                Коллекционные юзернеймы
+              </span>
+              <div class="space-y-1.5">
+                <button
+                  v-for="uname in tg.profile.collectibleUsernames"
+                  :key="uname"
+                  type="button"
+                  :title="tg.collectibleInfos[uname.toLowerCase()]?.purchaseDate ? `Куплен: ${formatCollectibleDate(tg.collectibleInfos[uname.toLowerCase()]?.purchaseDate)}` : 'Нажми, чтобы скопировать'"
+                  @click="copyValue(`nft:${uname}`, `@${uname}`)"
+                  class="flex w-full items-center justify-between gap-2 rounded-xl border border-[#0a84ff]/20 bg-[#0a84ff]/[0.08] px-2.5 py-1.5 text-left transition hover:border-[#0a84ff]/40 hover:bg-[#0a84ff]/[0.14]"
+                >
+                  <div class="flex min-w-0 items-center gap-1.5">
+                    <span class="flex h-4 w-4 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#0a84ff] to-[#64d2ff] text-[9px] font-bold text-white">◆</span>
+                    <span class="truncate text-[12.5px] font-medium text-[#7dd3fc]">@{{ uname }}</span>
+                  </div>
+                  <span
+                    v-if="collectiblePriceLabel(tg.collectibleInfos[uname.toLowerCase()])"
+                    class="shrink-0 rounded-md bg-black/35 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white/90"
+                  >
+                    {{ collectiblePriceLabel(tg.collectibleInfos[uname.toLowerCase()]) }}
+                  </span>
+                  <span v-else class="shrink-0 text-[9.5px] font-medium uppercase tracking-wide text-[#64d2ff]/70">NFT</span>
+                </button>
+              </div>
+            </div>
             <div v-if="tg.profile.bio" class="px-4 py-2.5">
               <span class="block text-[11px] text-white/45">О себе</span>
               <span class="mt-0.5 block whitespace-pre-wrap text-[13px] leading-snug text-white/85">{{ tg.profile.bio }}</span>
@@ -215,31 +267,35 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
               <div v-if="tg.profileGifts.length === 0" class="py-6 text-center text-xs text-white/40">
                 Подарков пока нет
               </div>
-              <div v-else class="grid grid-cols-4 gap-2">
+              <div v-else class="grid grid-cols-4 gap-1.5">
                 <button
                   v-for="gift in tg.profileGifts"
                   :key="gift.id"
                   type="button"
                   @click="viewingGift = gift"
-                  :style="gift.background ? { background: `radial-gradient(circle at 30% 22%, ${gift.background.center} 0%, ${gift.background.edge} 100%)` } : undefined"
-                  class="relative flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-white/[0.06] transition hover:scale-[1.03] hover:brightness-110"
+                  :style="gift.background ? { background: `radial-gradient(circle at 32% 20%, ${gift.background.center} 0%, ${gift.background.edge} 100%)` } : undefined"
+                  class="group/gift relative flex aspect-square items-center justify-center overflow-hidden rounded-[14px] border border-white/[0.12] bg-white/[0.06] shadow-[0_2px_10px_rgba(0,0,0,0.22)] transition duration-150 hover:scale-[1.04] hover:border-white/25 hover:brightness-110 active:scale-[0.98]"
                 >
                   <span
+                    v-if="gift.background"
+                    class="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/15 via-transparent to-black/20"
+                  />
+                  <span
                     v-if="gift.isUpgraded && gift.number"
-                    class="absolute right-1 top-1 rounded-full bg-black/45 px-1.5 py-0.5 text-[8px] font-semibold leading-none tabular-nums text-white/95 backdrop-blur-sm"
+                    class="absolute right-1 top-1 z-10 rounded-full bg-black/45 px-1.5 py-[2px] text-[8.5px] font-semibold leading-none tabular-nums text-white/95 ring-1 ring-white/15 backdrop-blur-sm"
                   >
                     #{{ gift.number }}
                   </span>
                   <span
-                    v-if="gift.senderUserId"
-                    class="absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center overflow-hidden rounded-full bg-white/15 text-[9px] font-semibold text-white ring-1 ring-black/30"
+                    v-else-if="gift.senderUserId"
+                    class="absolute left-1 top-1 z-10 flex h-4.5 w-4.5 items-center justify-center overflow-hidden rounded-full bg-white/15 text-[8px] font-semibold text-white ring-1 ring-black/30"
                   >
                     <img v-if="tg.userAvatars[gift.senderUserId]" :src="tg.userAvatars[gift.senderUserId]" alt="" class="h-full w-full object-cover" />
                     <span v-else>{{ getInitials(tg.users[gift.senderUserId] || '?') }}</span>
                   </span>
-                  <span class="h-11 w-11">
+                  <span class="relative z-[1] h-12 w-12 transition-transform duration-150 group-hover/gift:scale-105">
                     <TgsPlayer v-if="giftImage(gift.animFileId)" :src="giftImage(gift.animFileId)!" />
-                    <img v-else-if="giftImage(gift.thumbFileId)" :src="giftImage(gift.thumbFileId)" :alt="gift.emoji" class="h-full w-full object-contain drop-shadow" />
+                    <img v-else-if="giftImage(gift.thumbFileId)" :src="giftImage(gift.thumbFileId)" :alt="gift.emoji" class="h-full w-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]" />
                     <span v-else class="text-2xl">{{ gift.emoji }}</span>
                   </span>
                 </button>
