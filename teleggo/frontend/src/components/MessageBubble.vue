@@ -450,8 +450,13 @@ onBeforeUnmount(() => {
         <span v-else class="text-2xl">{{ props.msg.giftInfo.emoji }}</span>
       </span>
       <span class="min-w-0">
-        <span class="block text-[12px] font-semibold text-white/90">Подарок</span>
-        <span class="block text-[10px] text-white/45">Telegram Stars</span>
+        <span class="block truncate text-[12px] font-semibold text-white/95">
+          {{ props.msg.giftInfo.title || 'Подарок' }}
+          <span v-if="props.msg.giftInfo.number" class="ml-0.5 tabular-nums text-[#64d2ff]">#{{ props.msg.giftInfo.number }}</span>
+        </span>
+        <span class="block truncate text-[10px] text-white/55">
+          {{ props.msg.giftInfo.isUpgraded ? (props.msg.giftInfo.modelName || 'Коллекционный подарок') : 'Telegram Stars' }}
+        </span>
       </span>
     </div>
 

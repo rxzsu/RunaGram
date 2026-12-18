@@ -109,6 +109,12 @@ export interface ProfileGift {
   thumbFileId?: number
   animFileId?: number
   isPremium?: boolean
+  isUpgraded?: boolean
+  title?: string
+  number?: number
+  modelName?: string
+  backdropName?: string
+  symbolName?: string
   date?: number
   senderUserId?: number
   senderChatId?: number
@@ -146,6 +152,11 @@ export interface GiftMessageInfo {
   thumbFileId?: number
   animFileId?: number
   background?: GiftBackground
+  isUpgraded?: boolean
+  title?: string
+  number?: number
+  modelName?: string
+  backdropName?: string
 }
 
 export interface MessageItem {
@@ -918,19 +929,9 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
 
       case 'updateMessageContent': {
-        const list = messages.value[u.chat_id]
         const msg = findMessage(u.chat_id, u.message_id)
         if (msg) {
-          if (isUpgradedGiftMessage(u.new_content)) {
-            // A regular gift was upgraded/converted/refunded — NFT features are
-            // hidden, so drop the message instead of leaving an empty bubble.
-            messages.value[u.chat_id] = list!.filter((m) => m.id !== u.message_id)
-            if (pinnedMessages.value[u.chat_id]?.id === u.message_id) {
-              pinnedMessages.value[u.chat_id] = null
-            }
-          } else {
-            applyMessageContent(msg, u.new_content)
-          }
+          applyMessageContent(msg, u.new_content)
         }
         break
       }
@@ -1168,15 +1169,7 @@ export const useTelegramStore = defineStore('telegram', () => {
         const owner = pending.userId
         // Response for a profile the user already closed/switched away from.
         if (profileUserId.value !== owner) break
-        // Only regular gifts are shown. Upgraded (unique / NFT), refunded and
-        // hosted gifts are skipped, and upgradable limited gifts are filtered
-        // out by isRegularGift just like in the picker.
-        const list = (Array.isArray(u.gifts) ? u.gifts : []).filter((g: any) => {
-          const sent = g?.gift
-          if (sent?.['@type'] === 'sentGiftRegular') return isRegularGift(sent.gift)
-          // Tolerate schemas that put a Gift object directly into receivedGift.gift.
-          return sent?.['@type'] === 'gift' && isRegularGift(sent)
-        })
+        const list = (Array.isArray(u.gifts) ? u.gifts : []).filter((g: any) => !!g?.gift)
         profileGifts.value = list.map(mapProfileGift).filter((g: ProfileGift) => !!g.id)
         profileGiftsLoading.value = false
         if (giftsLoadingTimer) {
@@ -1185,9 +1178,12 @@ export const useTelegramStore = defineStore('telegram', () => {
         }
         for (const gift of list) {
           requestGiftSender(gift)
-          const regular = gift.gift?.['@type'] === 'sentGiftRegular' ? gift.gift.gift : gift.gift
-          const file = giftThumb(regular)
+          const raw = unwrapGiftObj(gift?.gift)
+          const sticker = giftSticker(raw)
+          const file = sticker?.thumbnail?.file
           if (file) ensureGiftImage(file)
+          const anim = sticker?.sticker
+          if (anim?.id) ensureGiftImage(anim)
         }
         break
       }
@@ -1220,8 +1216,6 @@ export const useTelegramStore = defineStore('telegram', () => {
       case 'updateNewMessage': {
         const m = u.message
         if (!m) return
-        // Hide upgraded/unique (NFT) gift messages entirely.
-        if (isUpgradedGiftMessage(m.content)) return
         let item: MessageItem
         try {
           item = mapMessage(m)
@@ -1359,7 +1353,7 @@ export const useTelegramStore = defineStore('telegram', () => {
         state.pages += 1
         state.total = Math.max(state.total, Number(u.total_count) || arr.length)
         const mapped = arr
-          .filter((m: any) => m && !isUpgradedGiftMessage(m?.content))
+          .filter((m: any) => !!m)
           .map((m: any) => {
             try {
               return mapMessage(m)
@@ -1406,7 +1400,7 @@ export const useTelegramStore = defineStore('telegram', () => {
           const jumpSeqValue = Number(rawSeq)
           if (jumpChatId && jumpRequestSeq.get(jumpChatId) === jumpSeqValue) {
             const mappedJump = (arr ?? [])
-              .filter((m: any) => m && !isUpgradedGiftMessage(m?.content))
+              .filter((m: any) => !!m)
               .map((m: any) => {
                 try {
                   return mapMessage(m)
@@ -1448,7 +1442,7 @@ export const useTelegramStore = defineStore('telegram', () => {
         if (pendingIndex >= 0) pendingHistory.splice(pendingIndex, 1)
 
         const mapped = arr
-          .filter((m) => !isUpgradedGiftMessage(m?.content))
+          .filter((m) => !!m)
           .map((m) => {
             try {
               return mapMessage(m)
@@ -1503,21 +1497,29 @@ export const useTelegramStore = defineStore('telegram', () => {
         fullRichTarget = { chatId: msg.chatId, messageId: msg.id }
         void tdlib.getFullRichMessage({ chat_id: msg.chatId, message_id: msg.id })
       }
-    } else if (type === 'messageGift') {
+    } else if (type === 'messageGift' || type === 'messageUpgradedGift' || type === 'messageRefundedUpgradedGift') {
       text = content.text?.text || ''
       html = formatTextHtml(text, content.text?.entities)
       const gift = messageGiftCard(content)
       if (gift) {
-        const sticker = gift.sticker
+        const isUpgraded = type === 'messageUpgradedGift' || isUpgradedGiftMessage(content) || !!gift.model
+        const sticker = giftSticker(gift)
         const file = sticker?.thumbnail?.file
         if (file) ensureGiftImage(file)
+        const anim = sticker?.sticker
+        if (anim?.id) ensureGiftImage(anim)
         msg.giftInfo = {
           emoji: sticker?.emoji || '🎁',
           thumbFileId: file?.id,
+          animFileId: anim?.id,
           background: giftBackground(gift),
+          isUpgraded,
+          title: gift.title || undefined,
+          number: typeof gift.number === 'number' ? gift.number : (typeof content.unique_gift_number === 'number' && content.unique_gift_number > 0 ? content.unique_gift_number : undefined),
+          modelName: gift.model?.name || undefined,
+          backdropName: gift.backdrop?.name || undefined,
         }
       } else {
-        // Upgraded / collectible gifts are intentionally hidden.
         msg.giftInfo = undefined
       }
     } else if (type === 'messageAnimatedEmoji') {
@@ -2139,8 +2141,18 @@ export const useTelegramStore = defineStore('telegram', () => {
     return `#${n.toString(16).padStart(6, '0')}`
   }
 
+  function unwrapGiftObj(sent: any): any {
+    if (!sent) return {}
+    if (sent['@type'] === 'sentGiftRegular' || sent['@type'] === 'sentGiftUpgraded') return sent.gift || {}
+    return sent
+  }
+
+  function giftSticker(gift: any): any {
+    return gift?.model?.sticker || gift?.sticker
+  }
+
   function giftBackground(gift: any): GiftBackground | undefined {
-    const bg = gift?.background
+    const bg = gift?.backdrop?.colors || gift?.background
     if (!bg) return undefined
     return {
       center: cssColor(bg.center_color),
@@ -2150,7 +2162,7 @@ export const useTelegramStore = defineStore('telegram', () => {
   }
 
   function giftThumb(gift: any): any {
-    return gift?.sticker?.thumbnail?.file
+    return giftSticker(gift)?.thumbnail?.file
   }
 
   function requestGiftSender(g: any) {
@@ -2170,32 +2182,40 @@ export const useTelegramStore = defineStore('telegram', () => {
 
   function mapProfileGift(g: any): ProfileGift {
     const sent = g?.gift || {}
-    const regular = sent['@type'] === 'sentGiftRegular' ? sent.gift : sent
+    const isUpgraded = sent['@type'] === 'sentGiftUpgraded' || sent['@type'] === 'upgradedGift' || !!sent?.model
+    const raw = unwrapGiftObj(sent)
+    const sticker = giftSticker(raw)
     const sender = g?.sender_id
     const senderUserId = sender?.['@type'] === 'messageSenderUser' ? sender.user_id : undefined
     const senderChatId = sender?.['@type'] === 'messageSenderChat' ? sender.chat_id : undefined
     // TDLib returns received_gift_id === "" for gifts on other users' profiles
     // (it is only filled for the receiver). Build a stable synthetic key so
     // those gifts are not dropped.
-    const giftId = String(regular?.id || sent?.id || '')
+    const giftId = String(raw?.id || sent?.id || '')
     const id =
       String(g?.received_gift_id || '') ||
       `g:${giftId}:${senderUserId ?? senderChatId ?? 0}:${g?.date || 0}`
     return {
       id,
-      emoji: regular?.sticker?.emoji || '🎁',
-      thumbFileId: giftThumb(regular)?.id,
+      emoji: sticker?.emoji || '🎁',
+      thumbFileId: sticker?.thumbnail?.file?.id,
       animFileId: (() => {
-        const f = regular?.sticker?.sticker
+        const f = sticker?.sticker
         if (f) ensureGiftImage(f)
         return f?.id
       })(),
-      isPremium: !!regular?.is_premium,
+      isPremium: !!raw?.is_premium,
+      isUpgraded,
+      title: raw?.title || undefined,
+      number: typeof raw?.number === 'number' ? raw.number : undefined,
+      modelName: raw?.model?.name || undefined,
+      backdropName: raw?.backdrop?.name || undefined,
+      symbolName: raw?.symbol?.name || undefined,
       date: g?.date || undefined,
       senderUserId,
       senderChatId,
       text: g?.text?.text || undefined,
-      background: giftBackground(regular),
+      background: giftBackground(raw),
     }
   }
 

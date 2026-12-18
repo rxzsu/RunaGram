@@ -221,8 +221,15 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
                   :key="gift.id"
                   type="button"
                   @click="viewingGift = gift"
-                  class="relative flex aspect-square items-center justify-center rounded-2xl bg-white/[0.06] transition hover:bg-white/[0.1]"
+                  :style="gift.background ? { background: `radial-gradient(circle at 30% 22%, ${gift.background.center} 0%, ${gift.background.edge} 100%)` } : undefined"
+                  class="relative flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-white/[0.06] transition hover:scale-[1.03] hover:brightness-110"
                 >
+                  <span
+                    v-if="gift.isUpgraded && gift.number"
+                    class="absolute right-1 top-1 rounded-full bg-black/45 px-1.5 py-0.5 text-[8px] font-semibold leading-none tabular-nums text-white/95 backdrop-blur-sm"
+                  >
+                    #{{ gift.number }}
+                  </span>
                   <span
                     v-if="gift.senderUserId"
                     class="absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center overflow-hidden rounded-full bg-white/15 text-[9px] font-semibold text-white ring-1 ring-black/30"
@@ -232,7 +239,7 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
                   </span>
                   <span class="h-11 w-11">
                     <TgsPlayer v-if="giftImage(gift.animFileId)" :src="giftImage(gift.animFileId)!" />
-                    <img v-else-if="giftImage(gift.thumbFileId)" :src="giftImage(gift.thumbFileId)" :alt="gift.emoji" class="h-full w-full object-contain" />
+                    <img v-else-if="giftImage(gift.thumbFileId)" :src="giftImage(gift.thumbFileId)" :alt="gift.emoji" class="h-full w-full object-contain drop-shadow" />
                     <span v-else class="text-2xl">{{ gift.emoji }}</span>
                   </span>
                 </button>
@@ -327,15 +334,38 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
         @click="viewingGift = null"
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
       >
-        <div @click.stop class="w-full max-w-[320px] rounded-3xl border border-white/15 bg-[#16161a]/95 p-5 shadow-2xl backdrop-blur-2xl">
-          <div class="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-white/[0.06] p-2">
+        <div @click.stop class="w-full max-w-[320px] overflow-hidden rounded-3xl border border-white/15 bg-[#16161a]/95 p-5 shadow-2xl backdrop-blur-2xl">
+          <div
+            :style="viewingGift.background ? { background: `radial-gradient(circle at 30% 22%, ${viewingGift.background.center} 0%, ${viewingGift.background.edge} 100%)` } : undefined"
+            class="mx-auto flex h-24 w-24 items-center justify-center rounded-3xl border border-white/10 bg-white/[0.06] p-2 shadow-lg"
+          >
             <TgsPlayer v-if="giftImage(viewingGift.animFileId)" :src="giftImage(viewingGift.animFileId)!" />
-            <img v-else-if="giftImage(viewingGift.thumbFileId)" :src="giftImage(viewingGift.thumbFileId)" :alt="viewingGift.emoji" class="h-14 w-14 object-contain" />
-            <span v-else class="text-4xl">{{ viewingGift.emoji }}</span>
+            <img v-else-if="giftImage(viewingGift.thumbFileId)" :src="giftImage(viewingGift.thumbFileId)" :alt="viewingGift.emoji" class="h-16 w-16 object-contain drop-shadow" />
+            <span v-else class="text-5xl">{{ viewingGift.emoji }}</span>
           </div>
-          <div class="mt-3 text-center text-sm font-semibold text-white">Подарок</div>
+          <div class="mt-3 text-center">
+            <div class="text-sm font-semibold text-white">
+              {{ viewingGift.title || 'Подарок' }}
+              <span v-if="viewingGift.number" class="ml-1 text-[#64d2ff] tabular-nums">#{{ viewingGift.number }}</span>
+            </div>
+            <div v-if="viewingGift.isUpgraded" class="mt-1 inline-block rounded-full bg-[#0a84ff]/20 px-2.5 py-0.5 text-[10px] font-medium text-[#64d2ff]">
+              Коллекционный подарок
+            </div>
+          </div>
 
           <div class="mt-4 divide-y divide-white/[0.07] rounded-2xl border border-white/[0.07] bg-white/[0.03] text-xs">
+            <div v-if="viewingGift.modelName" class="flex items-center justify-between px-3.5 py-2.5">
+              <span class="text-white/45">Модель</span>
+              <span class="font-medium text-white/90">{{ viewingGift.modelName }}</span>
+            </div>
+            <div v-if="viewingGift.backdropName" class="flex items-center justify-between px-3.5 py-2.5">
+              <span class="text-white/45">Фон</span>
+              <span class="font-medium text-white/90">{{ viewingGift.backdropName }}</span>
+            </div>
+            <div v-if="viewingGift.symbolName" class="flex items-center justify-between px-3.5 py-2.5">
+              <span class="text-white/45">Узор</span>
+              <span class="font-medium text-white/90">{{ viewingGift.symbolName }}</span>
+            </div>
             <div class="flex items-center justify-between px-3.5 py-2.5">
               <span class="text-white/45">От</span>
               <span class="flex items-center gap-1.5 font-medium text-[#64d2ff]">

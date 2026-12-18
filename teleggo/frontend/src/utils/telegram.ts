@@ -64,14 +64,17 @@ export function isUpgradedGiftMessage(content: any): boolean {
   return type.startsWith('messageUpgradedGift') || type === 'messageRefundedUpgradedGift'
 }
 
-// messageGift.gift is a Gift object in current TDLib; older schemas wrapped it
-// in sentGiftRegular. Support both shapes and ignore NFT variants.
+// Unwraps regular and upgraded (NFT/collectible) gift message cards.
 export function messageGiftCard(content: any): any | undefined {
-  if (content?.['@type'] !== 'messageGift' || isUpgradedGiftMessage(content)) return undefined
+  const type = content?.['@type']
+  if (type === 'messageUpgradedGift' || type === 'messageRefundedUpgradedGift') {
+    return content.gift || undefined
+  }
+  if (type !== 'messageGift') return undefined
   const raw = content.gift
   if (!raw) return undefined
-  if (raw['@type'] === 'sentGiftRegular') return raw.gift
-  if (raw['@type'] === 'gift' || raw['@type'] === undefined) return raw
+  if (raw['@type'] === 'sentGiftRegular' || raw['@type'] === 'sentGiftUpgraded') return raw.gift
+  if (raw['@type'] === 'gift' || raw['@type'] === 'upgradedGift' || raw['@type'] === undefined) return raw
   return undefined
 }
 
@@ -97,7 +100,14 @@ export function extractText(content: any): string {
   if (content['@type'] === 'messageText') {
     return content.text?.text || ''
   }
-  if (isUpgradedGiftMessage(content)) return ''
+  if (content['@type'] === 'messageUpgradedGift') {
+    const title = content.gift?.title
+    const num = content.gift?.number
+    if (title && num) return `🎁 ${title} #${num}`
+    if (title) return `🎁 ${title}`
+    return '🎁 Коллекционный подарок'
+  }
+  if (content['@type'] === 'messageRefundedUpgradedGift') return '🎁 Подарок'
   if (content['@type'] === 'messageDocument') {
     const fileName = content.document?.file_name || ''
     const caption = content.caption?.text || ''

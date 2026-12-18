@@ -201,12 +201,16 @@ describe('gifts', () => {
     ).toBe(regularGift)
     expect(
       messageGiftCard({ '@type': 'messageGift', gift: regularGift, was_upgraded: true })
-    ).toBeUndefined()
+    ).toBe(regularGift)
+    expect(
+      messageGiftCard({ '@type': 'messageUpgradedGift', gift: { title: 'Plush Pepe', number: 42 } })
+    ).toEqual({ title: 'Plush Pepe', number: 42 })
     expect(messageGiftCard({ '@type': 'messageText' })).toBeUndefined()
   })
 
-  test('extractText hides upgraded gifts and labels regular ones', () => {
+  test('extractText labels regular and upgraded gifts', () => {
     expect(extractText({ '@type': 'messageGift', gift: regularGift })).toBe('🎁 Подарок')
-    expect(extractText({ '@type': 'messageUpgradedGift' })).toBe('')
+    expect(extractText({ '@type': 'messageUpgradedGift' })).toBe('🎁 Коллекционный подарок')
+    expect(extractText({ '@type': 'messageUpgradedGift', gift: { title: 'Plush Pepe', number: 42 } })).toBe('🎁 Plush Pepe #42')
   })
 })

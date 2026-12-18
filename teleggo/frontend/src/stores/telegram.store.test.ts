@@ -224,7 +224,7 @@ describe('gifts in store', () => {
     await wait(100)
 
     expect(tg.profile?.giftCount).toBe(2)
-    expect(tg.profileGifts.length).toBe(1)
+    expect(tg.profileGifts.length).toBe(2)
     expect(tg.profileGifts[0].emoji).toBe('🎁')
     expect(tg.profileGifts[0].id).toBeTruthy()
     expect(tg.profileGifts[0].text).toBe('Happy!')
