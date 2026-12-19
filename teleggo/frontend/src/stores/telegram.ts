@@ -4,26 +4,17 @@ import { Events } from '@wailsio/runtime'
 import { TeleggoService } from '../../bindings/teleggo'
 import { tdlib } from '../tdlib/api'
 import { useSettingsStore } from './settings'
-import { giftSticker } from './telegram/helpers'
 import {
   documentMessageContent,
-  extractText,
   formatChatAction,
   formatUserStatus,
   historyKey,
-  isUpgradedGiftMessage,
   lastMessageInfo,
-  messageGiftCard,
-  minithumbnailUrl,
   parseReactions,
-  pickPhotoSize,
-  pickPhotoSizeEntry,
   toTopicId,
   voiceNoteMessageContent,
-  type ReactionItem,
 } from '../utils/telegram'
 import {
-  emojiSpan,
   formatTextHtml,
   renderRichBlocks,
   richMessagePlainText,
@@ -34,6 +25,9 @@ import { createCustomEmojiController } from './telegram/customEmoji'
 import { createStickersController } from './telegram/stickers'
 import { createSettingsPrivacyController } from './telegram/settingsPrivacy'
 import { createProfileController } from './telegram/profile'
+import { createSearchController } from './telegram/search'
+import { createPinnedController } from './telegram/pinned'
+import { createMessageMapper } from './telegram/messageMapper'
 import type {
   AuthState,
   CatalogGift,
@@ -41,12 +35,11 @@ import type {
   CollectibleInfo,
   ForumTopicItem,
   ForwardInfo,
-  ForwardKind,
   GiftBackground,
-  GiftMessageInfo,
   MessageItem,
   ProfileAudio,
   ProfileGift,
+  ReactionItem,
   SavedAnimationItem,
   StickerItem,
   StickerSetSummary,
@@ -60,9 +53,7 @@ export type {
   CollectibleInfo,
   ForumTopicItem,
   ForwardInfo,
-  ForwardKind,
   GiftBackground,
-  GiftMessageInfo,
   MessageItem,
   ProfileAudio,
   ProfileGift,
@@ -73,10 +64,7 @@ export type {
   UserProfile,
 } from './telegram/types'
 
-// TDLib thumbnail size used in the chat flow. Big enough to look sharp at the
-// displayed size without downloading the original for every message; the
-// original is only fetched when the fullscreen preview is opened.
-const PHOTO_MAX_SIDE = 800
+// History page sizes.
 const HISTORY_PAGE = 80
 const HISTORY_MORE = 50
 
@@ -105,7 +93,6 @@ export const useTelegramStore = defineStore('telegram', () => {
   const chatSearchResults = ref<MessageItem[]>([])
   const chatSearchLoading = ref(false)
   const chatSearchTotal = ref(0)
-  let chatSearchSeq = 0
   const privacyRules = ref<Record<string, 'all' | 'contacts' | 'nobody'>>({})
   const privacyLoading = ref(false)
   const privacySaving = ref<Record<string, boolean>>({})
@@ -267,6 +254,39 @@ export const useTelegramStore = defineStore('telegram', () => {
     errorMessage: (e) => errorMessage(e),
   })
 
+  // ---- In-chat search ----------------------------------------------------
+  const { searchChatMessages, clearChatSearch, applySearchResponse } = createSearchController({
+    activeChatId,
+    activeTopicId,
+    chatSearchResults,
+    chatSearchLoading,
+    chatSearchTotal,
+    mapMessage: (m) => mapMessage(m),
+  })
+
+  // ---- Pinned archive & jump-to-message ----------------------------------
+  const {
+    loadHistoryAround,
+    handleJumpError,
+    handleJumpMessages,
+    loadPinnedMessages,
+    handlePinnedListError,
+    handlePinnedListResponse,
+    refreshChatPinned,
+    togglePin,
+    clearChatPinnedState,
+    resetPinnedAndJumpState,
+  } = createPinnedController({
+    messages,
+    pinnedMessages,
+    allPinnedMessages,
+    pinnedMessagesLoading,
+    pinnedMessagesError,
+    mapMessage: (m) => mapMessage(m),
+    notifyError: (msg) => notifyError(msg),
+    errorMessage: (e) => errorMessage(e),
+  })
+
   // History loading state, per chat or per forum topic ("<chatId>:<topicId>").
   const loadingHistory = new Set<string>()
   // Reactive mirror used by the UI to show that history is being fetched.
@@ -314,15 +334,6 @@ export const useTelegramStore = defineStore('telegram', () => {
   let meRequested = false
   let profileChatTarget: number | null = null
   let profileChatTimer: ReturnType<typeof setTimeout> | undefined
-  let pinnedSeq = 0
-  const pinnedRequestSeq = new Map<number, number>()
-  const pinnedPageState = new Map<number, { seq: number; items: MessageItem[]; total: number; pages: number }>()
-  // Jump-to-message state: one in-flight context request per chat.
-  let jumpSeq = 0
-  const jumpRequestSeq = new Map<number, number>()
-  const jumpWaiters = new Map<number, { seq: number; resolve: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }>()
-  const JUMP_CONTEXT = 20
-  const JUMP_TIMEOUT = 6000
   const forwardUserIds = new Set<number>()
   const forwardChatIds = new Set<number>()
   const typingTimers = new Map<number, ReturnType<typeof setTimeout>>()
@@ -337,6 +348,31 @@ export const useTelegramStore = defineStore('telegram', () => {
   const chatAvatarFiles = new Map<number, any>()
   // Full notification settings per chat, needed for valid setChatNotificationSettings.
   const chatNotifSettings = new Map<number, any>()
+
+  // ---- Message mapping ---------------------------------------------------
+  const { applyMessageContent, mapMessage } = createMessageMapper({
+    chats,
+    users,
+    messages,
+    replyPreviews,
+    profileAudioUrls,
+    forwardUserIds,
+    forwardChatIds,
+    fullRichRequested,
+    setFullRichTarget: (t) => {
+      fullRichTarget = t
+    },
+    getCachedMedia,
+    cacheMedia,
+    localMediaUrl,
+    trackMessagePhoto,
+    trackFileField,
+    ensureGiftImage,
+    giftBackground,
+    customEmojiIdOf,
+    registerCustomEmojiSticker,
+    registerCustomEmojis,
+  })
 
   const sortedChats = computed(() => {
     const q = searchQuery.value.trim().toLowerCase()
@@ -598,31 +634,11 @@ export const useTelegramStore = defineStore('telegram', () => {
           break
         }
         if (pinnedExtra.startsWith('jump:')) {
-          const [, rawChatId, rawSeq] = pinnedExtra.split(':')
-          const chatId = Number(rawChatId)
-          const seq = Number(rawSeq)
-          if (chatId && jumpRequestSeq.get(chatId) === seq) {
-            settleJump(chatId, false)
-          }
-          console.debug('[TDLib jump error]', chatId, u.message)
+          handleJumpError(pinnedExtra, u)
           break
         }
         if (pinnedExtra.startsWith('pinned-list:')) {
-          const [, rawChatId, rawSeq] = pinnedExtra.split(':')
-          const chatId = Number(rawChatId)
-          const seq = Number(rawSeq)
-          if (chatId && pinnedRequestSeq.get(chatId) === seq) {
-            const state = pinnedPageState.get(chatId)
-            pinnedPageState.delete(chatId)
-            allPinnedMessages.value[chatId] = state?.items.length
-              ? state.items
-              : pinnedMessages.value[chatId]
-                ? [pinnedMessages.value[chatId]!]
-                : []
-            pinnedMessagesLoading.value[chatId] = false
-            pinnedMessagesError.value[chatId] = 'Не удалось загрузить закреплённые сообщения'
-            console.debug('[TDLib pinned list error]', chatId, u.message)
-          }
+          handlePinnedListError(pinnedExtra, u)
           break
         }
         const historyExtra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
@@ -1209,80 +1225,11 @@ export const useTelegramStore = defineStore('telegram', () => {
 
       case 'foundChatMessages': {
         const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
-        const arr = Array.isArray(u.messages) ? u.messages : []
         if (extra.startsWith('search:')) {
-          const [, rawChatId, rawSeq] = extra.split(':')
-          const seq = Number(rawSeq)
-          const chatId = Number(rawChatId)
-          if (chatId === activeChatId.value && seq === chatSearchSeq) {
-            chatSearchResults.value = arr
-              .filter((m: any) => !!m)
-              .map((m: any) => {
-                try {
-                  return mapMessage(m)
-                } catch {
-                  return null
-                }
-              })
-              .filter((m: MessageItem | null): m is MessageItem => m !== null)
-            chatSearchTotal.value = typeof u.total_count === 'number' ? u.total_count : chatSearchResults.value.length
-            chatSearchLoading.value = false
-          }
+          applySearchResponse(extra, u)
           break
         }
-        let chatId = 0
-        let seq = 0
-        if (extra.startsWith('pinned-list:')) {
-          const [, rawChatId, rawSeq] = extra.split(':')
-          chatId = Number(rawChatId)
-          seq = Number(rawSeq)
-        } else if (arr[0]?.chat_id && pinnedMessagesLoading.value[arr[0].chat_id]) {
-          chatId = arr[0].chat_id
-          seq = pinnedRequestSeq.get(chatId) || 0
-        }
-        if (!chatId || pinnedRequestSeq.get(chatId) !== seq) break
-        const state = pinnedPageState.get(chatId) ?? {
-          seq,
-          items: [],
-          total: Math.max(0, Number(u.total_count) || 0),
-          pages: 0,
-        }
-        if (state.seq !== seq) break
-        state.pages += 1
-        state.total = Math.max(state.total, Number(u.total_count) || arr.length)
-        const mapped = arr
-          .filter((m: any) => !!m)
-          .map((m: any) => {
-            try {
-              return mapMessage(m)
-            } catch (e) {
-              console.error('[mapMessage]', e, m)
-              return null
-            }
-          })
-          .filter((m: MessageItem | null): m is MessageItem => m !== null)
-        const seen = new Set(state.items.map((item) => item.id))
-        for (const item of mapped) {
-          if (!seen.has(item.id)) {
-            seen.add(item.id)
-            state.items.push(item)
-          }
-        }
-        pinnedPageState.set(chatId, state)
-        const nextFrom = Number(u.next_from_message_id) || 0
-        const canLoadMore =
-          state.pages < 10 &&
-          arr.length > 0 &&
-          nextFrom > 0 &&
-          state.items.length < state.total
-        if (canLoadMore) {
-          requestPinnedPage(chatId, seq, nextFrom, 0)
-          break
-        }
-        pinnedPageState.delete(chatId)
-        allPinnedMessages.value[chatId] = state.items
-        pinnedMessagesLoading.value[chatId] = false
-        pinnedMessagesError.value[chatId] = ''
+        handlePinnedListResponse(extra, u)
         break
       }
 
@@ -1290,27 +1237,7 @@ export const useTelegramStore = defineStore('telegram', () => {
         const arr = u.messages as any[] | undefined
         const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
         if (extra.startsWith('jump:')) {
-          // A context window fetched around a pinned message. It is merged into
-          // the loaded list instead of replacing it, so nothing already on
-          // screen is lost.
-          const [, rawChatId, rawSeq] = extra.split(':')
-          const jumpChatId = Number(rawChatId)
-          const jumpSeqValue = Number(rawSeq)
-          if (jumpChatId && jumpRequestSeq.get(jumpChatId) === jumpSeqValue) {
-            const mappedJump = (arr ?? [])
-              .filter((m: any) => !!m)
-              .map((m: any) => {
-                try {
-                  return mapMessage(m)
-                } catch (e) {
-                  console.error('[mapMessage]', e, m)
-                  return null
-                }
-              })
-              .filter((m: MessageItem | null): m is MessageItem => m !== null)
-            mergeJumpMessages(jumpChatId, mappedJump)
-            settleJump(jumpChatId, true)
-          }
+          handleJumpMessages(extra, arr)
           return
         }
         if (!arr || arr.length === 0) {
@@ -1370,444 +1297,6 @@ export const useTelegramStore = defineStore('telegram', () => {
         }
         break
       }
-    }
-  }
-
-  function applyMessageContent(msg: MessageItem, content: any) {
-    const type = content?.['@type']
-    let text = extractText(content)
-    let html: string | undefined
-    if (type === 'messagePhoto' || type === 'messageVideo') {
-      msg.hasSpoiler = !!content.has_spoiler
-      text = content.caption?.text || ''
-      html = formatTextHtml(text, content.caption?.entities)
-    } else if (type === 'messageText') {
-      text = content.text?.text || ''
-      html = formatTextHtml(text, content.text?.entities)
-    } else if (type === 'messageRichMessage') {
-      const rich = content.message || {}
-      text = richMessagePlainText(rich)
-      html = renderRichBlocks(rich.blocks)
-      const key = `${msg.chatId}:${msg.id}`
-      if (rich.is_full === false && !fullRichRequested.has(key)) {
-        fullRichRequested.add(key)
-        fullRichTarget = { chatId: msg.chatId, messageId: msg.id }
-        void tdlib.getFullRichMessage({ chat_id: msg.chatId, message_id: msg.id })
-      }
-    } else if (type === 'messageGift' || type === 'messageUpgradedGift' || type === 'messageRefundedUpgradedGift') {
-      text = content.text?.text || ''
-      html = formatTextHtml(text, content.text?.entities)
-      const gift = messageGiftCard(content)
-      if (gift) {
-        const isUpgraded = type === 'messageUpgradedGift' || isUpgradedGiftMessage(content) || !!gift.model
-        const sticker = giftSticker(gift)
-        const file = sticker?.thumbnail?.file
-        if (file) ensureGiftImage(file)
-        const anim = sticker?.sticker
-        if (anim?.id) ensureGiftImage(anim)
-        msg.giftInfo = {
-          emoji: sticker?.emoji || '🎁',
-          thumbFileId: file?.id,
-          animFileId: anim?.id,
-          background: giftBackground(gift),
-          isUpgraded,
-          title: gift.title || undefined,
-          number: typeof gift.number === 'number' ? gift.number : (typeof content.unique_gift_number === 'number' && content.unique_gift_number > 0 ? content.unique_gift_number : undefined),
-          modelName: gift.model?.name || undefined,
-          backdropName: gift.backdrop?.name || undefined,
-        }
-      } else {
-        msg.giftInfo = undefined
-      }
-    } else if (type === 'messageAnimatedEmoji') {
-      const animated = content.animated_emoji
-      const sticker = animated?.sticker
-      const emoji = content.emoji || sticker?.emoji || ''
-      const emojiId = customEmojiIdOf(sticker)
-      msg.isAnimatedEmoji = true
-      text = emoji
-      html = emojiId ? emojiSpan(emojiId, emoji, true) : undefined
-      if (sticker) registerCustomEmojiSticker(sticker)
-    } else if (type === 'messageVideoNote') {
-      text = ''
-      msg.giftInfo = undefined
-    } else {
-      msg.giftInfo = undefined
-    }
-    msg.text = text
-    msg.html = html
-    registerCustomEmojis(html)
-  }
-
-  function mapMessage(m: any): MessageItem {
-    let photoFileId: number | undefined
-    let photoFile: any
-    let photoUrl: string | undefined
-    let photoWidth: number | undefined
-    let photoHeight: number | undefined
-    let photoFullFile: any
-    let photoFullUrl: string | undefined
-    let hasSpoiler = false
-    let html: string | undefined
-    let isVideo = false
-    let isAnimation = false
-    let isVideoNote = false
-    let videoFile: any
-    let videoUrl: string | undefined
-    let videoNoteDuration: number | undefined
-    let isVoiceNote = false
-    let audioTrack: ProfileAudio | undefined
-    let voiceUrl: string | undefined
-    let voiceDuration: number | undefined
-    let voiceWaveform: number[] | undefined
-    let isSticker = false
-    let isAnimatedEmoji = false
-    let stickerFile: any
-    let stickerUrl: string | undefined
-    let stickerIsVideo = false
-    let documentFile: any
-    let documentName: string | undefined
-    let documentSize: number | undefined
-    let documentUrl: string | undefined
-    let voiceFile: any
-    let giftInfo: GiftMessageInfo | undefined
-    let text = extractText(m.content)
-    if (m.content?.['@type'] === 'messagePhoto') {
-      text = m.content.caption?.text || ''
-      html = formatTextHtml(text, m.content.caption?.entities)
-      hasSpoiler = !!m.content.has_spoiler
-      const photo = m.content.photo
-      const size = pickPhotoSizeEntry(photo, PHOTO_MAX_SIDE)
-      const file = size?.photo
-      if (file?.id) {
-        photoFileId = file.id
-        photoFile = file
-        photoWidth = size.width || undefined
-        photoHeight = size.height || undefined
-        photoUrl = getCachedMedia(file.id) || minithumbnailUrl(photo)
-        // Keep the original only as a reference; it is downloaded on preview.
-        photoFullFile = pickPhotoSize(photo, Number.POSITIVE_INFINITY)
-        if (photoFullFile?.id) photoFullUrl = getCachedMedia(photoFullFile.id)
-      }
-    } else if (m.content?.['@type'] === 'messageVideo') {
-      isVideo = true
-      hasSpoiler = !!m.content.has_spoiler
-      text = m.content.caption?.text || ''
-      html = formatTextHtml(text, m.content.caption?.entities)
-      const video = m.content.video
-      // messageVideo.video is the playable file itself in TDLib 1.8.72.
-      // Older schemas wrapped it as { file }; support both shapes.
-      videoFile = video?.video?.file ?? video?.video
-      if (videoFile?.id) {
-        const cachedVideo = getCachedMedia(videoFile.id)
-        if (cachedVideo) {
-          videoUrl = cachedVideo
-        } else if (videoFile.local?.is_downloading_completed && videoFile.local.path) {
-          videoUrl = media.localMediaUrl(videoFile.local.path)
-          cacheMedia(videoFile.id, videoUrl)
-        }
-      }
-      const file = video?.thumbnail?.file
-      if (file?.id) {
-        photoFileId = file.id
-        photoFile = file
-        photoWidth = video.thumbnail?.width || video.width || undefined
-        photoHeight = video.thumbnail?.height || video.height || undefined
-        photoUrl = getCachedMedia(file.id) || minithumbnailUrl(video)
-        // Download starts only when the message scrolls into view.
-        trackMessagePhoto(m.chat_id, m.id, file)
-      } else {
-        photoUrl = minithumbnailUrl(video)
-      }
-    } else if (m.content?.['@type'] === 'messageVideoNote') {
-      isVideo = true
-      isVideoNote = true
-      text = ''
-      const note = m.content.video_note
-      videoNoteDuration = note?.duration || undefined
-      // In TDLib 1.8.72 videoNote.video is the file itself; older schemas
-      // wrapped it as { file }. Support both shapes.
-      videoFile = note?.video?.file ?? note?.video
-      if (videoFile?.id) {
-        // Already downloaded (or still in the URL cache): show the video
-        // right away instead of the static thumbnail.
-        const cachedVideo = getCachedMedia(videoFile.id)
-        if (cachedVideo) {
-          videoUrl = cachedVideo
-        } else if (videoFile.local?.is_downloading_completed && videoFile.local.path) {
-          videoUrl = media.localMediaUrl(videoFile.local.path)
-          cacheMedia(videoFile.id, videoUrl)
-        }
-      }
-      const file = note?.thumbnail?.file
-      if (file?.id) {
-        photoFileId = file.id
-        photoFile = file
-        photoWidth = note.thumbnail?.width || undefined
-        photoHeight = note.thumbnail?.height || undefined
-        photoUrl = getCachedMedia(file.id) || minithumbnailUrl(note)
-        // Download starts only when the message scrolls into view.
-        trackMessagePhoto(m.chat_id, m.id, file)
-      } else {
-        photoUrl = minithumbnailUrl(note)
-      }
-    } else if (m.content?.['@type'] === 'messageGift') {
-      text = m.content.text?.text || ''
-      html = formatTextHtml(text, m.content.text?.entities)
-      const gift = messageGiftCard(m.content)
-      if (gift) {
-        const sticker = gift.sticker
-        const file = sticker?.thumbnail?.file
-        if (file) ensureGiftImage(file)
-        giftInfo = {
-          emoji: sticker?.emoji || '🎁',
-          thumbFileId: file?.id,
-          background: giftBackground(gift),
-        }
-      }
-    } else if (m.content?.['@type'] === 'messageAudio') {
-      const a = m.content.audio
-      const file = a?.audio
-      if (file?.id) {
-        const localPath = file?.local?.is_downloading_completed ? file.local.path : ''
-        const thumb = a?.album_cover_thumbnail?.file
-        if (thumb) ensureGiftImage(thumb)
-        audioTrack = {
-          fileId: file.id,
-          title: a?.title || a?.file_name || 'Без названия',
-          performer: a?.performer || 'Неизвестный исполнитель',
-          duration: Number(a?.duration || 0),
-          size: Number(file.size || file.expected_size || 0),
-          thumbFileId: thumb?.id,
-          audioUrl: localPath ? media.localMediaUrl(localPath) : profileAudioUrls.value[file.id],
-          downloading: false,
-        }
-        text = m.content.caption?.text || ''
-        html = text ? formatTextHtml(text, m.content.caption?.entities) : undefined
-      }
-    } else if (m.content?.['@type'] === 'messageVoiceNote') {
-      isVoiceNote = true
-      const vn = m.content.voice_note
-      voiceDuration = vn?.duration
-      if (typeof vn?.waveform === 'string' && vn.waveform.length > 0) {
-        try {
-          const bin = atob(vn.waveform)
-          const totalBits = bin.length * 8
-          const count = Math.floor(totalBits / 5)
-          const samples: number[] = []
-          for (let i = 0; i < count; i++) {
-            const bit = i * 5
-            const byteIdx = bit >> 3
-            const offset = bit & 7
-            const lo = bin.charCodeAt(byteIdx)
-            const hi = byteIdx + 1 < bin.length ? bin.charCodeAt(byteIdx + 1) : 0
-            const val = ((lo | (hi << 8)) >> offset) & 0x1f
-            samples.push(Math.round(14 + (val / 31) * 86))
-          }
-          if (samples.length > 0) {
-            voiceWaveform = Array.from({ length: 36 }, (_, i) => {
-              const idx = Math.min(samples.length - 1, Math.floor((i * samples.length) / 36))
-              return samples[idx]
-            })
-          }
-        } catch {
-          // ignore invalid waveform
-        }
-      }
-      const vf = vn?.voice
-      voiceFile = vf
-      if (vf?.local?.is_downloading_completed && vf.local.path) {
-        voiceUrl = media.localMediaUrl(vf.local.path)
-      } else if (vf?.id) {
-        // Tracked here, downloaded only when the voice note scrolls into view.
-        trackFileField(m.chat_id, m.id, vf, 'voiceUrl')
-      }
-      text = m.content.caption?.text || ''
-      html = text ? formatTextHtml(text, m.content.caption?.entities) : ''
-    } else if (m.content?.['@type'] === 'messageSticker') {
-      isSticker = true
-      const st = m.content.sticker
-      const fmt = st?.format?.['@type']
-      stickerIsVideo = fmt === 'stickerFormatWebm'
-      const sf = fmt === 'stickerFormatTgs' ? (st?.thumbnail?.file || st?.sticker) : st?.sticker
-      stickerFile = sf
-      if (sf?.local?.is_downloading_completed && sf.local.path) {
-        stickerUrl = media.localMediaUrl(sf.local.path)
-      } else if (sf?.id) {
-        // Tracked here, downloaded only when the sticker scrolls into view.
-        trackFileField(m.chat_id, m.id, sf, 'stickerUrl')
-      }
-      text = st?.emoji || ''
-    } else if (m.content?.['@type'] === 'messageAnimation') {
-      isAnimation = true
-      isVideo = true
-      const anim = m.content.animation
-      videoFile = anim?.animation
-      if (videoFile?.local?.is_downloading_completed && videoFile.local.path) {
-        videoUrl = media.localMediaUrl(videoFile.local.path)
-      }
-      // GIFs are downloaded on visibility (or on click), not for the whole
-      // history at once — animations are large and most of them are off-screen.
-      if (anim?.minithumbnail?.data) {
-        photoUrl = minithumbnailUrl(anim.minithumbnail.data)
-      }
-      text = m.content.caption?.text || ''
-      html = text ? formatTextHtml(text, m.content.caption?.entities) : ''
-    } else if (m.content?.['@type'] === 'messageDocument') {
-      const doc = m.content.document
-      documentName = doc?.file_name || 'Документ'
-      documentFile = doc?.document
-      documentSize = documentFile?.size || documentFile?.expected_size
-      if (documentFile?.local?.is_downloading_completed && documentFile.local.path) {
-        documentUrl = media.localMediaUrl(documentFile.local.path)
-      }
-      text = m.content.caption?.text || ''
-      html = text ? formatTextHtml(text, m.content.caption?.entities) : ''
-    } else if (m.content?.['@type'] === 'messageText') {
-      text = m.content.text?.text || ''
-      html = formatTextHtml(text, m.content.text?.entities)
-    } else if (m.content?.['@type'] === 'messageRichMessage') {
-      const rich = m.content.message || {}
-      text = richMessagePlainText(rich)
-      html = renderRichBlocks(rich.blocks)
-      const key = `${m.chat_id}:${m.id}`
-      if (rich.is_full === false && !fullRichRequested.has(key)) {
-        fullRichRequested.add(key)
-        fullRichTarget = { chatId: m.chat_id, messageId: m.id }
-        void tdlib.getFullRichMessage({ chat_id: m.chat_id, message_id: m.id })
-      }
-    } else if (m.content?.['@type'] === 'messageAnimatedEmoji') {
-      // A big animated emoji message: the sticker object is embedded, so it can
-      // be downloaded right away without an extra getCustomEmojiStickers call.
-      const animated = m.content.animated_emoji
-      const sticker = animated?.sticker
-      const emoji = m.content.emoji || sticker?.emoji || ''
-      const emojiId = customEmojiIdOf(sticker)
-      isAnimatedEmoji = true
-      text = emoji
-      html = emojiId ? emojiSpan(emojiId, emoji, true) : undefined
-      if (sticker) registerCustomEmojiSticker(sticker)
-    }
-    // Resolve any inline custom emoji referenced by the rendered HTML.
-    registerCustomEmojis(html)
-    if (m.reply_to?.['@type'] === 'messageReplyToMessage' && m.reply_to.message_id) {
-      const rKey = `${m.chat_id}:${m.id}`
-      const inList = messages.value[m.chat_id]?.some((x) => x.id === m.reply_to.message_id)
-      if (!inList && !replyPreviews.value[rKey]) {
-        void tdlib.getRepliedMessage({
-          chat_id: m.chat_id,
-          message_id: m.id,
-          '@extra': `reply:${rKey}`,
-        } as any)
-      }
-    }
-    return {
-      id: m.id,
-      chatId: m.chat_id,
-      topicId: toTopicId(m.topic_id),
-      isOutgoing: !!m.is_outgoing,
-      senderName: resolveSender(m.sender_id),
-      senderUserId: m.sender_id?.['@type'] === 'messageSenderUser' ? m.sender_id.user_id : undefined,
-      forward: mapForward(m),
-      text,
-      html,
-      date: m.date,
-      photoFileId,
-      photoFile,
-      photoUrl,
-      photoWidth,
-      photoHeight,
-      photoFullFile,
-      photoFullUrl,
-      hasSpoiler,
-      isVideo,
-      isAnimation,
-      isVideoNote,
-      videoFile,
-      videoUrl,
-      videoNoteDuration,
-      isVoiceNote,
-      voiceFile,
-      voiceUrl,
-      voiceDuration,
-      voiceWaveform,
-      isSticker,
-      isAnimatedEmoji,
-      stickerFile,
-      stickerUrl,
-      stickerIsVideo,
-      documentFile,
-      documentName,
-      documentSize,
-      documentUrl,
-      audioTrack,
-      giftInfo,
-      commentCount: m.interaction_info?.reply_info?.reply_count || undefined,
-      viewCount: m.interaction_info?.view_count || undefined,
-      authorSignature: m.author_signature || undefined,
-      replyToMessageId: m.reply_to?.message_id,
-      isPinned: !!m.is_pinned,
-      mediaAlbumId: m.media_album_id && String(m.media_album_id) !== '0' ? String(m.media_album_id) : undefined,
-      reactions: parseReactions(m.interaction_info?.reactions?.reactions),
-    }
-  }
-
-  function resolveSender(sender: any): string {
-    if (!sender) return ''
-    if (sender['@type'] === 'messageSenderUser') {
-      return users.value[sender.user_id] || `User ${sender.user_id}`
-    }
-    if (sender['@type'] === 'messageSenderChat') {
-      return chats.value[sender.chat_id]?.title || ''
-    }
-    return ''
-  }
-
-  function requestForwardChat(chatId: number) {
-    if (chats.value[chatId] || forwardChatIds.has(chatId)) return
-    forwardChatIds.add(chatId)
-    void tdlib.getChat({ chat_id: chatId })
-  }
-
-  function mapForward(m: any): ForwardInfo | undefined {
-    const origin = m.forward_info?.origin
-    if (!origin) return undefined
-    switch (origin['@type']) {
-      case 'messageOriginUser': {
-        const userId = origin.sender_user_id
-        if (!forwardUserIds.has(userId)) {
-          forwardUserIds.add(userId)
-          void tdlib.getUser({ user_id: userId })
-        }
-        return { kind: 'user', userId, title: users.value[userId] || 'Пользователь' }
-      }
-      case 'messageOriginHiddenUser':
-        return {
-          kind: 'hidden',
-          title: origin.sender_name || 'Скрытый пользователь',
-        }
-      case 'messageOriginChat': {
-        const chatId = origin.sender_chat_id
-        requestForwardChat(chatId)
-        return {
-          kind: 'chat',
-          chatId,
-          title: chats.value[chatId]?.title || origin.author_signature || 'Чат',
-          authorSignature: origin.author_signature || undefined,
-        }
-      }
-      case 'messageOriginChannel': {
-        const chatId = origin.chat_id
-        requestForwardChat(chatId)
-        return {
-          kind: 'channel',
-          chatId,
-          title: chats.value[chatId]?.title || origin.author_signature || 'Канал',
-          authorSignature: origin.author_signature || undefined,
-        }
-      }
-      default:
-        return undefined
     }
   }
 
@@ -2055,42 +1544,6 @@ export const useTelegramStore = defineStore('telegram', () => {
   function openVideoNote(msg: MessageItem) {
     if (!msg.videoFile?.id) return
     loadVideoNote(msg.chatId, msg.id, msg.videoFile)
-  }
-
-  function searchChatMessages(chatId: number, query: string) {
-    const q = query.trim()
-    const seq = ++chatSearchSeq
-    if (!chatId || !q) {
-      chatSearchResults.value = []
-      chatSearchTotal.value = 0
-      chatSearchLoading.value = false
-      return
-    }
-    chatSearchLoading.value = true
-    void TeleggoService.SendRaw(
-      JSON.stringify({
-        '@type': 'searchChatMessages',
-        chat_id: chatId,
-        topic_id: activeTopicId.value
-          ? { '@type': 'messageTopicForum', forum_topic_id: activeTopicId.value }
-          : undefined,
-        query: q,
-        from_message_id: 0,
-        offset: 0,
-        limit: 50,
-        '@extra': `search:${chatId}:${seq}`,
-      })
-    )
-    setTimeout(() => {
-      if (seq === chatSearchSeq) chatSearchLoading.value = false
-    }, 5000)
-  }
-
-  function clearChatSearch() {
-    chatSearchSeq++
-    chatSearchResults.value = []
-    chatSearchTotal.value = 0
-    chatSearchLoading.value = false
   }
 
   async function sendVoiceNote(chatId: number, path: string, duration: number) {
@@ -2434,116 +1887,6 @@ export const useTelegramStore = defineStore('telegram', () => {
     requestHistory(chatId, topicId, visible[0].id, HISTORY_MORE)
   }
 
-  function settleJump(chatId: number, ok: boolean) {
-    const waiter = jumpWaiters.get(chatId)
-    if (!waiter) return
-    clearTimeout(waiter.timer)
-    jumpWaiters.delete(chatId)
-    waiter.resolve(ok)
-  }
-
-  function mergeJumpMessages(chatId: number, mapped: MessageItem[]) {
-    if (mapped.length === 0) return
-    const existing = messages.value[chatId] ?? []
-    const seen = new Set(existing.map((m) => m.id))
-    const fresh = mapped.filter((m) => !seen.has(m.id))
-    if (fresh.length === 0) return
-    // Message ids grow with time inside a chat, so a sorted merge keeps the
-    // whole list in chronological order even when the window lands far back.
-    const merged = [...existing, ...fresh].sort((a, b) => a.id - b.id)
-    messages.value[chatId] = merged
-    const foundPinned = merged.find((m) => m.isPinned)
-    if (foundPinned) pinnedMessages.value[chatId] = foundPinned
-  }
-
-  // Loads a window of messages around `messageId` in a single TDLib request
-  // instead of paging through the whole history from the top. Resolves true as
-  // soon as the response (or an error) arrives, so the UI never polls.
-  function loadHistoryAround(chatId: number, messageId: number): Promise<boolean> {
-    if (!chatId || !messageId) return Promise.resolve(false)
-    const existing = messages.value[chatId]
-    if (existing?.some((m) => m.id === messageId)) return Promise.resolve(true)
-    // A new click supersedes an unfinished jump in the same chat.
-    const previous = jumpWaiters.get(chatId)
-    if (previous) {
-      clearTimeout(previous.timer)
-      jumpWaiters.delete(chatId)
-      previous.resolve(false)
-    }
-    const seq = ++jumpSeq
-    jumpRequestSeq.set(chatId, seq)
-    return new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => {
-        if (jumpWaiters.get(chatId)?.seq === seq) {
-          console.debug('[TDLib jump timeout]', chatId, messageId)
-          settleJump(chatId, false)
-        }
-      }, JUMP_TIMEOUT)
-      jumpWaiters.set(chatId, { seq, resolve, timer })
-      void tdlib.getChatHistory({
-        chat_id: chatId,
-        from_message_id: messageId,
-        // Negative offset also returns the newer messages around the target,
-        // giving the user context on both sides of the pinned message.
-        offset: -JUMP_CONTEXT,
-        limit: JUMP_CONTEXT * 2,
-        only_local: false,
-        '@extra': `jump:${chatId}:${seq}`,
-      } as any)
-    })
-  }
-
-  function requestPinnedPage(chatId: number, seq: number, fromMessageId = 0, offset = 0) {
-    void tdlib.searchChatMessages({
-      chat_id: chatId,
-      topic_id: null,
-      query: '',
-      sender_id: null,
-      from_message_id: fromMessageId,
-      offset,
-      limit: 100,
-      filter: { '@type': 'searchMessagesFilterPinned' },
-      '@extra': `pinned-list:${chatId}:${seq}`,
-    } as any)
-  }
-
-  function loadPinnedMessages(chatId: number) {
-    if (!chatId || pinnedMessagesLoading.value[chatId]) return
-    const seq = ++pinnedSeq
-    pinnedRequestSeq.set(chatId, seq)
-    pinnedPageState.delete(chatId)
-    pinnedMessagesLoading.value[chatId] = true
-    pinnedMessagesError.value[chatId] = ''
-    // Keep the previous list visible while refreshing so the archive window
-    // doesn't flash empty on every reopen.
-    if (!allPinnedMessages.value[chatId]?.length) allPinnedMessages.value[chatId] = []
-    requestPinnedPage(chatId, seq, 0, 0)
-  }
-
-  // Re-reads the newest pinned message after pin/unpin so the bar either shows
-  // the next pinned message or disappears when the last one was unpinned.
-  function refreshChatPinned(chatId: number) {
-    if (!chatId) return
-    void tdlib.getChatPinnedMessage({ chat_id: chatId, '@extra': `pinned:${chatId}` } as any)
-  }
-
-  async function togglePin(chatId: number, messageId: number, shouldPin: boolean) {
-    try {
-      if (shouldPin) {
-        await tdlib.pinChatMessage({
-          chat_id: chatId,
-          message_id: messageId,
-          disable_notification: true,
-          only_for_self: false,
-        })
-      } else {
-        await tdlib.unpinChatMessage({ chat_id: chatId, message_id: messageId })
-      }
-    } catch (e) {
-      notifyError(errorMessage(e))
-    }
-  }
-
   async function toggleMute(chatId: number) {
     const chat = chats.value[chatId]
     if (!chat) return
@@ -2641,8 +1984,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     delete allPinnedMessages.value[chatId]
     delete pinnedMessagesLoading.value[chatId]
     delete pinnedMessagesError.value[chatId]
-    pinnedRequestSeq.delete(chatId)
-    pinnedPageState.delete(chatId)
+    clearChatPinnedState(chatId)
     if (activeChatId.value === chatId) activeChatId.value = null
     if (activeForumChatId.value === chatId) activeForumChatId.value = null
   }
@@ -2762,8 +2104,6 @@ export const useTelegramStore = defineStore('telegram', () => {
       allPinnedMessages.value = {}
       pinnedMessagesLoading.value = {}
       pinnedMessagesError.value = {}
-      pinnedRequestSeq.clear()
-      pinnedPageState.clear()
       replyPreviews.value = {}
       topics.value = {}
       profiles.value = {}
@@ -2774,12 +2114,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       giftImages.value = {}
       customEmojiAssets.value = {}
       resetCustomEmojiState()
-      for (const waiter of jumpWaiters.values()) {
-        clearTimeout(waiter.timer)
-        waiter.resolve(false)
-      }
-      jumpWaiters.clear()
-      jumpRequestSeq.clear()
+      resetPinnedAndJumpState()
       starBalance.value = 0
       historyLoaded.clear()
       clearHistoryLoading()
