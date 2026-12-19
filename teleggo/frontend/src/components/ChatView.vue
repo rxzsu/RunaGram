@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { usePlayerStore } from '../stores/player'
 import { useI18n } from '../utils/i18n'
@@ -85,6 +86,10 @@ const scrollToBottom = (smooth = true) => {
   nextTick(() => {
     const el = messagesRef.value
     if (!el) return
+    const count = groupedMessages.value.length
+    if (count > 0 && !smooth) {
+      messageVirtualizer.value.scrollToIndex(count - 1, { align: 'end' })
+    }
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
     showScrollDown.value = false
     stickToBottom.value = true
@@ -225,22 +230,26 @@ async function jumpToMessage(
 ) {
   if (!chatId || !target) return
   const token = ++jumpToken
-  const findEl = () =>
-    messagesRef.value?.querySelector<HTMLElement>(`[data-message-id="${target.id}"]`) ?? null
-  let el = findEl()
-  if (!el) {
+  const findIndex = () =>
+    groupedMessages.value.findIndex(
+      (entry) => entry.lead.id === target.id || entry.album.some((m) => m.id === target.id)
+    )
+  let idx = findIndex()
+  if (idx < 0) {
     await tg.loadHistoryAround(chatId, target.id)
     await nextTick()
     // A newer click or a chat switch supersedes this jump.
     if (token !== jumpToken || tg.activeChatId !== chatId) return
-    el = findEl()
+    idx = findIndex()
   }
-  if (!el) {
+  if (idx < 0) {
     tg.notifyError(errorText)
     return
   }
-  el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  flashMessage(target.id, 1400)
+  const leadId = groupedMessages.value[idx].lead.id
+  messageVirtualizer.value.scrollToIndex(idx, { align: 'center', behavior: 'smooth' })
+  await nextTick()
+  flashMessage(leadId, 1400)
 }
 
 const jumpToPinned = () => {
@@ -880,11 +889,38 @@ const groupedMessages = computed(() => {
 })
 
 const shouldShowDate = (idx: number) => {
-  const list = tg.activeMessages
+  const list = groupedMessages.value
   if (idx === 0) return true
-  const prev = new Date(list[idx - 1].date * 1000).toDateString()
-  const curr = new Date(list[idx].date * 1000).toDateString()
+  const prev = new Date(list[idx - 1].lead.date * 1000).toDateString()
+  const curr = new Date(list[idx].lead.date * 1000).toDateString()
   return prev !== curr
+}
+
+const messageVirtualizer = useVirtualizer(
+  computed(() => ({
+    count: groupedMessages.value.length,
+    getScrollElement: () => messagesRef.value,
+    estimateSize: (index: number) => {
+      const entry = groupedMessages.value[index]
+      if (!entry) return 56
+      const m = entry.lead
+      if (m.photoFileId || m.isVideo || m.isVideoNote) return 260
+      if (m.isSticker) return 180
+      if (m.audioTrack) return 76
+      if (m.isVoiceNote) return 68
+      const len = m.text?.length || 0
+      return len > 200 ? 110 : len > 80 ? 78 : 50
+    },
+    overscan: 10,
+    getItemKey: (index: number) => groupedMessages.value[index]?.lead.id ?? index,
+  }))
+)
+const virtualMessages = computed(() => messageVirtualizer.value.getVirtualItems())
+
+function measureMessageRow(el: any) {
+  if (el instanceof HTMLElement) {
+    messageVirtualizer.value.measureElement(el)
+  }
 }
 
 const activeOnline = computed(() => {
@@ -1245,50 +1281,68 @@ const activeStatusText = computed(() => {
         >
           Сообщений пока нет
         </div>
-        <template v-for="(entry, idx) in groupedMessages" :key="entry.lead.id">
-          <div v-if="shouldShowDate(idx)" class="my-2.5 self-center rounded-full border border-white/[0.06] bg-[#1c1c22]/85 px-3 py-1 text-[11px] font-medium text-white/65">
-            {{ formatDateLabel(entry.lead.date) }}
+        <div
+          v-if="groupedMessages.length > 0"
+          class="relative w-full"
+          :style="{ height: `${messageVirtualizer.getTotalSize()}px` }"
+        >
+          <div
+            v-for="virtualRow in virtualMessages"
+            :key="String(virtualRow.key)"
+            :ref="measureMessageRow"
+            :data-index="virtualRow.index"
+            class="absolute left-0 top-0 flex w-full flex-col pb-1.5"
+            :style="{ transform: `translateY(${virtualRow.start}px)` }"
+          >
+            <template v-if="groupedMessages[virtualRow.index]">
+              <div
+                v-if="shouldShowDate(virtualRow.index)"
+                class="my-2.5 self-center rounded-full border border-white/[0.06] bg-[#1c1c22]/85 px-3 py-1 text-[11px] font-medium text-white/65"
+              >
+                {{ formatDateLabel(groupedMessages[virtualRow.index].lead.date) }}
+              </div>
+              <ChannelPost
+                v-if="tg.activeChat?.isChannel"
+                :msg="groupedMessages[virtualRow.index].lead"
+                :data-message-id="groupedMessages[virtualRow.index].lead.id"
+                :class="[
+                  'message-row',
+                  flashMessageId === groupedMessages[virtualRow.index].lead.id ? 'ring-2 ring-[#0a84ff]/70 rounded-[22px]' : '',
+                ]"
+                :is-read="tg.isMessageRead(groupedMessages[virtualRow.index].lead.id)"
+                @preview="onPreview"
+                @reply="onReply(groupedMessages[virtualRow.index].lead.chatId, groupedMessages[virtualRow.index].lead.id)"
+                @remove="tg.deleteMessage(groupedMessages[virtualRow.index].lead.chatId, groupedMessages[virtualRow.index].lead.id)"
+                @react="onReact(groupedMessages[virtualRow.index].lead, $event)"
+                @edit="onEdit(groupedMessages[virtualRow.index].lead)"
+                @forward="onForward(groupedMessages[virtualRow.index].lead)"
+                @pin="tg.togglePin(groupedMessages[virtualRow.index].lead.chatId, groupedMessages[virtualRow.index].lead.id, !groupedMessages[virtualRow.index].lead.isPinned)"
+                @video-note="tg.openVideoNote"
+              />
+              <MessageBubble
+                v-else
+                :msg="groupedMessages[virtualRow.index].lead"
+                :album="groupedMessages[virtualRow.index].album.length > 1 ? groupedMessages[virtualRow.index].album : undefined"
+                :data-message-id="groupedMessages[virtualRow.index].lead.id"
+                :class="[
+                  'message-row',
+                  flashMessageId === groupedMessages[virtualRow.index].lead.id ? 'ring-2 ring-[#0a84ff]/70 rounded-[22px]' : '',
+                ]"
+                :show-sender="!groupedMessages[virtualRow.index].lead.isOutgoing && !tg.activeChat?.isPrivate"
+                :is-read="tg.isMessageRead(groupedMessages[virtualRow.index].lead.id)"
+                @preview="onPreview"
+                @reply="onReply(groupedMessages[virtualRow.index].lead.chatId, groupedMessages[virtualRow.index].lead.id)"
+                @remove="tg.deleteMessage(groupedMessages[virtualRow.index].lead.chatId, groupedMessages[virtualRow.index].lead.id)"
+                @react="onReact(groupedMessages[virtualRow.index].lead, $event)"
+                @edit="onEdit(groupedMessages[virtualRow.index].lead)"
+                @forward="onForward(groupedMessages[virtualRow.index].lead)"
+                @pin="tg.togglePin(groupedMessages[virtualRow.index].lead.chatId, groupedMessages[virtualRow.index].lead.id, !groupedMessages[virtualRow.index].lead.isPinned)"
+                @profile="tg.openUserProfile($event)"
+                @video-note="tg.openVideoNote"
+              />
+            </template>
           </div>
-          <ChannelPost
-            v-if="tg.activeChat?.isChannel"
-            :msg="entry.lead"
-            :data-message-id="entry.lead.id"
-            :class="[
-              'message-row',
-              flashMessageId === entry.lead.id ? 'ring-2 ring-[#0a84ff]/70 rounded-[22px]' : '',
-            ]"
-            :is-read="tg.isMessageRead(entry.lead.id)"
-            @preview="onPreview"
-            @reply="onReply(entry.lead.chatId, entry.lead.id)"
-            @remove="tg.deleteMessage(entry.lead.chatId, entry.lead.id)"
-            @react="onReact(entry.lead, $event)"
-            @edit="onEdit(entry.lead)"
-            @forward="onForward(entry.lead)"
-            @pin="tg.togglePin(entry.lead.chatId, entry.lead.id, !entry.lead.isPinned)"
-            @video-note="tg.openVideoNote"
-          />
-          <MessageBubble
-            v-else
-            :msg="entry.lead"
-            :album="entry.album.length > 1 ? entry.album : undefined"
-            :data-message-id="entry.lead.id"
-            :class="[
-              'message-row',
-              flashMessageId === entry.lead.id ? 'ring-2 ring-[#0a84ff]/70 rounded-[22px]' : '',
-            ]"
-            :show-sender="!entry.lead.isOutgoing && !tg.activeChat?.isPrivate"
-            :is-read="tg.isMessageRead(entry.lead.id)"
-            @preview="onPreview"
-            @reply="onReply(entry.lead.chatId, entry.lead.id)"
-            @remove="tg.deleteMessage(entry.lead.chatId, entry.lead.id)"
-            @react="onReact(entry.lead, $event)"
-            @edit="onEdit(entry.lead)"
-            @forward="onForward(entry.lead)"
-            @pin="tg.togglePin(entry.lead.chatId, entry.lead.id, !entry.lead.isPinned)"
-            @profile="tg.openUserProfile($event)"
-            @video-note="tg.openVideoNote"
-          />
-        </template>
+        </div>
       </div>
 
       <button
