@@ -31,7 +31,7 @@ type TDLibConfig struct {
 
 const (
 	appName    = "TelegGo"
-	appVersion = "0.3.1"
+	appVersion = "0.4.0"
 )
 
 // platformName returns a human-readable OS name for TDLib parameters instead

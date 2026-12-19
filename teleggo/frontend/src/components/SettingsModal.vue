@@ -406,7 +406,7 @@ function formatBytes(bytes: number | null): string {
         </nav>
 
         <div class="mt-2 px-2 text-center text-[10px] text-white/25">
-          TelegGo v0.0.1
+          TelegGo v0.4.0
         </div>
       </div>
 
