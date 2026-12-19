@@ -28,6 +28,8 @@ import { createProfileController } from './telegram/profile'
 import { createSearchController } from './telegram/search'
 import { createPinnedController } from './telegram/pinned'
 import { createMessageMapper } from './telegram/messageMapper'
+import { createChatActionsController } from './telegram/chatActions'
+import { chatListKind, createDirectoryController, userDisplayName } from './telegram/directory'
 import type {
   AuthState,
   CatalogGift,
@@ -372,6 +374,67 @@ export const useTelegramStore = defineStore('telegram', () => {
     customEmojiIdOf,
     registerCustomEmojiSticker,
     registerCustomEmojis,
+  })
+
+  // ---- Chat & user directory ---------------------------------------------
+  const {
+    applyChatPositions,
+    refreshChatListState,
+    applyChat,
+    ensureChatAvatar,
+    applyUser,
+    applyUserFullInfo,
+  } = createDirectoryController({
+    chats,
+    users,
+    userStatuses,
+    botUserIds,
+    profiles,
+    userAvatars,
+    profileUserId,
+    me,
+    mainMembers,
+    archiveMembers,
+    mainPositions,
+    archivePositions,
+    chatAvatarFiles,
+    chatNotifSettings,
+    forwardUserIds,
+    giftSenderUsers,
+    ensureAvatar,
+    ensureUserAvatar,
+    loadCollectibleUsernames,
+    finishProfileLoading,
+  })
+
+  // ---- Chat & message actions --------------------------------------------
+  const {
+    toggleMute,
+    toggleChatPin,
+    toggleChatUnread,
+    removeChatLocally,
+    deleteChat,
+    toggleArchive,
+    deleteMessage,
+  } = createChatActionsController({
+    chats,
+    messages,
+    pinnedMessages,
+    allPinnedMessages,
+    pinnedMessagesLoading,
+    pinnedMessagesError,
+    activeChatId,
+    activeForumChatId,
+    mainMembers,
+    archiveMembers,
+    mainPositions,
+    archivePositions,
+    chatAvatarFiles,
+    chatNotifSettings,
+    refreshChatListState: (id) => refreshChatListState(id),
+    clearChatPinnedState,
+    notifyError: (msg) => notifyError(msg),
+    errorMessage: (e) => errorMessage(e),
   })
 
   const sortedChats = computed(() => {
@@ -1300,229 +1363,6 @@ export const useTelegramStore = defineStore('telegram', () => {
     }
   }
 
-  function chatListKind(list: any): 'main' | 'archive' | null {
-    const type = list?.['@type']
-    if (type === 'chatListMain') return 'main'
-    if (type === 'chatListArchive') return 'archive'
-    return null
-  }
-
-  // Positions describe ordering inside a list only. TDLib can send a non-zero
-  // position for a list the chat does not actually belong to (e.g. stale Main
-  // position of an archived chat), so membership is never derived from here.
-  function applyChatPositions(chatId: number, positions: any[] | undefined): boolean {
-    if (!Array.isArray(positions)) return false
-    if (positions.length === 0) {
-      const had = mainPositions.has(chatId) || archivePositions.has(chatId)
-      mainPositions.delete(chatId)
-      archivePositions.delete(chatId)
-      return had
-    }
-    let touched = false
-    for (const position of positions) {
-      const kind = chatListKind(position?.list)
-      if (!kind) continue
-      touched = true
-      const order = String(position.order ?? '0')
-      const target = kind === 'main' ? mainPositions : archivePositions
-      if (order === '0') {
-        target.delete(chatId)
-      } else {
-        target.set(chatId, { order, isPinned: !!position.is_pinned })
-      }
-    }
-    return touched
-  }
-
-  function refreshChatListState(chatId: number) {
-    const chat = chats.value[chatId]
-    if (!chat) return
-    const inArchive = archiveMembers.has(chatId)
-    const inMain = mainMembers.has(chatId) && !inArchive
-    chat.inArchiveList = inArchive
-    chat.inMainList = inMain
-    chat.isArchived = inArchive
-    const position = inArchive
-      ? archivePositions.get(chatId)
-      : inMain
-        ? mainPositions.get(chatId)
-        : undefined
-    if (position) {
-      chat.order = position.order
-      chat.isPinned = position.isPinned
-    } else {
-      chat.isPinned = false
-    }
-  }
-
-  function applyChat(c: any, directoryOnly = false) {
-    const id = c.id
-    const previous = chats.value[id]
-    // Membership comes only from chat_lists (authoritative) and from
-    // updateChatAddedToList / updateChatRemovedFromList. updateNewChat in
-    // TDLib 1.8.72 always carries empty chat_lists/positions, so an empty
-    // snapshot must not wipe membership that was already reported.
-    if (Array.isArray(c.chat_lists) && c.chat_lists.length > 0) {
-      mainMembers.delete(id)
-      archiveMembers.delete(id)
-      for (const list of c.chat_lists) {
-        const kind = chatListKind(list)
-        if (kind === 'main') mainMembers.add(id)
-        else if (kind === 'archive') archiveMembers.add(id)
-      }
-    }
-    applyChatPositions(id, c.positions)
-    const inArchive = archiveMembers.has(id)
-    const inMain = mainMembers.has(id) && !inArchive
-    const pos = inArchive ? archivePositions.get(id) : inMain ? mainPositions.get(id) : undefined
-    const small = c.photo?.small
-    const isPrivate = c.type?.['@type'] === 'chatTypePrivate'
-    const isChannel = c.type?.['@type'] === 'chatTypeSupergroup' && !!c.type.is_channel
-    const supergroupId = c.type?.['@type'] === 'chatTypeSupergroup' ? c.type.supergroup_id : previous?.supergroupId
-    const privateUserId = isPrivate ? c.type?.user_id : undefined
-    chats.value[id] = {
-      ...(previous ?? {}),
-      id,
-      title: c.title || 'Без названия',
-      unreadCount: c.unread_count || 0,
-      order: pos?.order || previous?.order || '0',
-      isPinned: pos ? pos.isPinned : false,
-      isPrivate,
-      isBot: privateUserId ? botUserIds.value.has(privateUserId) : false,
-      privateUserId,
-      isArchived: inArchive,
-      inMainList: inMain,
-      inArchiveList: inArchive,
-      isMarkedAsUnread: !!c.is_marked_as_unread,
-      canBeDeletedForAllUsers: !!c.can_be_deleted_for_all_users,
-      isForum: !!c.view_as_topics,
-      isChannel,
-      supergroupId,
-      canSendMessages: c.permissions?.can_send_basic_messages !== false,
-      isMuted: (c.notification_settings?.mute_for || 0) > 0,
-      lastReadOutboxMessageId: c.last_read_outbox_message_id || 0,
-      photoFileId: small?.id,
-      isDirectoryOnly: directoryOnly || !!chats.value[id]?.isDirectoryOnly,
-      ...lastMessageInfo(c.last_message?.content),
-      lastMessageDate: c.last_message?.date || undefined,
-      lastMessageId: c.last_message?.id || undefined,
-      lastMessageOutgoing: typeof c.last_message?.is_outgoing === 'boolean' ? c.last_message.is_outgoing : undefined,
-    }
-    if (small) {
-      // Remember the photo file, but decode it lazily when the row scrolls
-      // into view. Decoding ~150 avatars during startup blocked the chat list.
-      chatAvatarFiles.set(id, small)
-    }
-    if (c.notification_settings) chatNotifSettings.set(id, c.notification_settings)
-  }
-
-  function ensureChatAvatar(chatId: number) {
-    const chat = chats.value[chatId]
-    if (!chat || chat.avatarUrl) return
-    const file = chatAvatarFiles.get(chatId)
-    if (file) ensureAvatar(chatId, file)
-  }
-
-  function userDisplayName(usr: any): string {
-    return (
-      [usr.first_name, usr.last_name].filter(Boolean).join(' ') ||
-      usr.usernames?.active_usernames?.[0] ||
-      usr.username ||
-      (usr.id ? `User ${usr.id}` : 'Пользователь')
-    )
-  }
-
-  function applyUser(usr: any) {
-    if (!usr?.id) return
-    const name = userDisplayName(usr)
-    if (users.value[usr.id] !== name) users.value[usr.id] = name
-    if (usr.type?.['@type'] === 'userTypeBot' && !botUserIds.value.has(usr.id)) {
-      botUserIds.value.add(usr.id)
-      // Chats may have arrived before the user type was known.
-      for (const chat of Object.values(chats.value)) {
-        if (chat.privateUserId === usr.id) chat.isBot = true
-      }
-    }
-    const status = formatUserStatus(usr.status)
-    if (userStatuses.value[usr.id] !== status) userStatuses.value[usr.id] = status
-
-    const small = usr.profile_photo?.small ?? usr.photo?.small
-    const existing = profiles.value[usr.id]
-    // Startup sends ~160 users at once. Writing a full profile object for every
-    // one of them caused a storm of reactive updates; only keep profiles that
-    // are actually displayed or already cached.
-    const profileWanted =
-      !!existing || profileUserId.value === usr.id || giftSenderUsers.has(usr.id)
-    if (profileWanted) {
-      const activeUsernames: string[] = Array.isArray(usr.usernames?.active_usernames)
-        ? usr.usernames.active_usernames.filter((u: any) => typeof u === 'string' && u.length > 0)
-        : []
-      const editableUsername = typeof usr.usernames?.editable_username === 'string' ? usr.usernames.editable_username.toLowerCase() : ''
-      const collectibleUsernames = activeUsernames.filter((u) => u.toLowerCase() !== editableUsername)
-      profiles.value[usr.id] = {
-        ...existing,
-        id: usr.id,
-        name,
-        firstName: usr.first_name || '',
-        lastName: usr.last_name || '',
-        username: activeUsernames[0] || usr.username || undefined,
-        activeUsernames: activeUsernames.length ? activeUsernames : existing?.activeUsernames,
-        collectibleUsernames: collectibleUsernames.length ? collectibleUsernames : existing?.collectibleUsernames,
-        phone: usr.phone_number ? `+${usr.phone_number}` : existing?.phone,
-        isBot: usr.type?.['@type'] === 'userTypeBot',
-        isPremium: !!usr.is_premium,
-        isSupport: !!usr.is_support,
-        isContact: !!usr.is_contact,
-        isMutualContact: !!usr.is_mutual_contact,
-        photoFileId: small?.id ?? existing?.photoFileId,
-      }
-      if (profileUserId.value === usr.id && collectibleUsernames.length > 0) {
-        loadCollectibleUsernames(collectibleUsernames)
-      }
-    }
-    // Avatars are also shown without a profile: forwards, gift senders and the
-    // account owner in the sidebar.
-    const avatarWanted =
-      profileWanted ||
-      forwardUserIds.has(usr.id) ||
-      giftSenderUsers.has(usr.id) ||
-      me.value?.id === usr.id
-    if (avatarWanted && small && !userAvatars.value[usr.id] && !existing?.avatarUrl) {
-      ensureUserAvatar(usr.id, small)
-    }
-
-    if (profileUserId.value === usr.id) finishProfileLoading()
-  }
-
-  function formatBirthdate(birthdate: any): string | undefined {
-    if (!birthdate?.day || !birthdate?.month) return undefined
-    const month = new Date(2024, birthdate.month - 1, 1).toLocaleDateString('ru-RU', { month: 'long' })
-    return birthdate.year ? `${birthdate.day} ${month} ${birthdate.year}` : `${birthdate.day} ${month}`
-  }
-
-  function applyUserFullInfo(userId: number, full: any) {
-    if (!userId || !full) return
-    const existing = profiles.value[userId]
-    // Full info is emitted for many users; keep it only for opened profiles.
-    if (!existing && profileUserId.value !== userId) return
-    profiles.value[userId] = {
-      ...existing,
-      id: userId,
-      name: existing?.name || users.value[userId] || 'Пользователь',
-      bio: full.bio?.text || existing?.bio || '',
-      birthdate: formatBirthdate(full.birthdate) || existing?.birthdate,
-      commonChats: full.group_in_common_count ?? existing?.commonChats,
-      giftCount: full.gift_count ?? existing?.giftCount,
-      canBeCalled: full.can_be_called ?? existing?.canBeCalled,
-    }
-    const photo = full.personal_photo?.small ?? full.photo?.small ?? full.public_photo?.small
-    if (photo?.id) {
-      profiles.value[userId].photoFileId = photo.id
-      ensureUserAvatar(userId, photo)
-    }
-    if (profileUserId.value === userId) finishProfileLoading()
-  }
-
   function openProfileChat(userId: number) {
     const existing = Object.values(chats.value).find(
       (c) => c.isPrivate && c.privateUserId === userId && !c.isDirectoryOnly
@@ -1885,203 +1725,6 @@ export const useTelegramStore = defineStore('telegram', () => {
     const visible = topicId ? list.filter((m) => m.topicId === topicId) : list
     if (visible.length === 0) return
     requestHistory(chatId, topicId, visible[0].id, HISTORY_MORE)
-  }
-
-  async function toggleMute(chatId: number) {
-    const chat = chats.value[chatId]
-    if (!chat) return
-    const nextMuted = !chat.isMuted
-    chat.isMuted = nextMuted
-    const stored = chatNotifSettings.get(chatId)
-    const defaults = {
-      '@type': 'chatNotificationSettings',
-      use_default_mute_for: false,
-      mute_for: nextMuted ? 2147483647 : 0,
-      use_default_sound: true,
-      sound_id: '0',
-      use_default_show_preview: true,
-      show_preview: true,
-      use_default_mute_stories: true,
-      mute_stories: false,
-      use_default_story_sound: true,
-      story_sound_id: '0',
-      use_default_show_story_poster: true,
-      show_story_poster: true,
-      use_default_disable_pinned_message_notifications: true,
-      disable_pinned_message_notifications: false,
-      use_default_disable_mention_notifications: true,
-      disable_mention_notifications: false,
-    }
-    // TDLib expects the complete settings object, so merge the last known
-    // server-side values and only override the mute fields.
-    const settings = {
-      ...defaults,
-      ...(stored || {}),
-      '@type': 'chatNotificationSettings',
-      use_default_mute_for: false,
-      mute_for: nextMuted ? 2147483647 : 0,
-    }
-    try {
-      await tdlib.setChatNotificationSettings({
-        chat_id: chatId,
-        notification_settings: settings,
-      })
-    } catch (e) {
-      chat.isMuted = !nextMuted
-      notifyError(errorMessage(e))
-    }
-  }
-
-  async function toggleChatPin(chatId: number) {
-    const chat = chats.value[chatId]
-    if (!chat) return
-    const nextPinned = !chat.isPinned
-    const archive = chat.inArchiveList
-    const positions = archive ? archivePositions : mainPositions
-    const previousPos = positions.get(chatId)
-    chat.isPinned = nextPinned
-    positions.set(chatId, { order: previousPos?.order || chat.order || '0', isPinned: nextPinned })
-    try {
-      await tdlib.toggleChatIsPinned({
-        chat_list: { '@type': archive ? 'chatListArchive' : 'chatListMain' },
-        chat_id: chatId,
-        is_pinned: nextPinned,
-      })
-    } catch (e) {
-      chat.isPinned = !nextPinned
-      if (previousPos) positions.set(chatId, previousPos)
-      else positions.delete(chatId)
-      notifyError(errorMessage(e))
-    }
-  }
-
-  async function toggleChatUnread(chatId: number) {
-    const chat = chats.value[chatId]
-    if (!chat) return
-    const next = !chat.isMarkedAsUnread
-    chat.isMarkedAsUnread = next
-    try {
-      await tdlib.toggleChatIsMarkedAsUnread({
-        chat_id: chatId,
-        is_marked_as_unread: next,
-      })
-    } catch (e) {
-      chat.isMarkedAsUnread = !next
-      notifyError(errorMessage(e))
-    }
-  }
-
-  function removeChatLocally(chatId: number) {
-    mainMembers.delete(chatId)
-    archiveMembers.delete(chatId)
-    mainPositions.delete(chatId)
-    archivePositions.delete(chatId)
-    chatAvatarFiles.delete(chatId)
-    chatNotifSettings.delete(chatId)
-    delete chats.value[chatId]
-    delete messages.value[chatId]
-    delete pinnedMessages.value[chatId]
-    delete allPinnedMessages.value[chatId]
-    delete pinnedMessagesLoading.value[chatId]
-    delete pinnedMessagesError.value[chatId]
-    clearChatPinnedState(chatId)
-    if (activeChatId.value === chatId) activeChatId.value = null
-    if (activeForumChatId.value === chatId) activeForumChatId.value = null
-  }
-
-  async function deleteChat(chatId: number) {
-    const chat = chats.value[chatId]
-    if (!chat) return
-    // Remove locally right away so the row disappears without waiting for
-    // TDLib's list updates; the request below makes it permanent.
-    removeChatLocally(chatId)
-    try {
-      if (chat.canBeDeletedForAllUsers) {
-        await tdlib.deleteChat({ chat_id: chatId })
-      } else {
-        await tdlib.deleteChatHistory({
-          chat_id: chatId,
-          remove_from_chat_list: true,
-          revoke: false,
-        })
-      }
-    } catch (e) {
-      notifyError(errorMessage(e))
-    }
-  }
-
-  function applyArchiveState(chatId: number, archived: boolean) {
-    const chat = chats.value[chatId]
-    if (!chat) return
-    if (archived) {
-      mainMembers.delete(chatId)
-      mainPositions.delete(chatId)
-      archiveMembers.add(chatId)
-      if (!archivePositions.has(chatId)) {
-        archivePositions.set(chatId, { order: chat.order || '0', isPinned: false })
-      }
-    } else {
-      archiveMembers.delete(chatId)
-      archivePositions.delete(chatId)
-      mainMembers.add(chatId)
-      if (!mainPositions.has(chatId)) {
-        mainPositions.set(chatId, { order: chat.order || '0', isPinned: false })
-      }
-    }
-    refreshChatListState(chatId)
-  }
-
-  async function toggleArchive(chatId: number) {
-    const chat = chats.value[chatId]
-    if (!chat) return
-    const previous = {
-      inArchive: archiveMembers.has(chatId),
-      inMain: mainMembers.has(chatId),
-      archivePos: archivePositions.get(chatId),
-      mainPos: mainPositions.get(chatId),
-      order: chat.order,
-    }
-    const targetArchive = !chat.inArchiveList
-    applyArchiveState(chatId, targetArchive)
-    try {
-      await tdlib.addChatToList({
-        chat_id: chatId,
-        chat_list: { '@type': targetArchive ? 'chatListArchive' : 'chatListMain' },
-      })
-    } catch (e) {
-      mainMembers.delete(chatId)
-      archiveMembers.delete(chatId)
-      if (previous.inMain) mainMembers.add(chatId)
-      if (previous.inArchive) archiveMembers.add(chatId)
-      if (previous.mainPos) mainPositions.set(chatId, previous.mainPos)
-      else mainPositions.delete(chatId)
-      if (previous.archivePos) archivePositions.set(chatId, previous.archivePos)
-      else archivePositions.delete(chatId)
-      refreshChatListState(chatId)
-      chat.order = previous.order
-      notifyError(errorMessage(e))
-    }
-  }
-
-  async function deleteMessage(chatId: number, messageId: number) {
-    try {
-      await tdlib.deleteMessages({ chat_id: chatId, message_ids: [messageId], revoke: true })
-      // Remove immediately instead of waiting for updateDeleteMessages; this
-      // avoids deleted messages lingering in the list if the update is late.
-      const list = messages.value[chatId]
-      if (list) {
-        messages.value[chatId] = list.filter((m) => m.id !== messageId)
-      }
-      if (pinnedMessages.value[chatId]?.id === messageId) {
-        pinnedMessages.value[chatId] = null
-      }
-      const pinnedList = allPinnedMessages.value[chatId]
-      if (pinnedList?.some((item) => item.id === messageId)) {
-        allPinnedMessages.value[chatId] = pinnedList.filter((item) => item.id !== messageId)
-      }
-    } catch (e) {
-      notifyError(errorMessage(e))
-    }
   }
 
   function isMessageRead(messageId: number): boolean {
