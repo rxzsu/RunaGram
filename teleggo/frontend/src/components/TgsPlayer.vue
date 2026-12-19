@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import lottie, { type AnimationItem } from 'lottie-web'
+import lottie, { type AnimationItem } from 'lottie-web/build/player/lottie_light'
 import { inflate } from 'pako'
 
 const MAX_CACHE = 32

@@ -1,4 +1,4 @@
-import lottie, { type AnimationItem } from 'lottie-web'
+import lottie, { type AnimationItem } from 'lottie-web/build/player/lottie_light'
 import { inflate } from 'pako'
 
 const tgsDataCache = new Map<string, any>()

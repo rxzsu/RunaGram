@@ -6,8 +6,18 @@ import wails from "@wailsio/runtime/plugins/vite";
 // https://vitejs.dev/config/
 export default defineConfig({
   build: {
-    // KaTeX is bundled for offline LaTeX rendering; ~720 KB is expected.
     chunkSizeWarningLimit: 800,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "katex", test: /node_modules[\\/]katex/ },
+            { name: "lottie", test: /node_modules[\\/]lottie-web/ },
+            { name: "vendor", test: /node_modules[\\/](vue|pinia|@tanstack|motion-v|lucide-vue-next|pako)/ },
+          ],
+        },
+      },
+    },
   },
   server: {
     host: "127.0.0.1",
