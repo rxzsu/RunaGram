@@ -4,20 +4,13 @@ import { Events } from '@wailsio/runtime'
 import { TeleggoService } from '../../bindings/teleggo'
 import { tdlib } from '../tdlib/api'
 import { useSettingsStore } from './settings'
-import {
-  PRIVACY_SETTING_KEYS,
-  cssColor,
-  giftSticker,
-  parsePrivacyMode,
-  unwrapGiftObj,
-} from './telegram/helpers'
+import { giftSticker } from './telegram/helpers'
 import {
   documentMessageContent,
   extractText,
   formatChatAction,
   formatUserStatus,
   historyKey,
-  isRegularGift,
   isUpgradedGiftMessage,
   lastMessageInfo,
   messageGiftCard,
@@ -30,258 +23,55 @@ import {
   type ReactionItem,
 } from '../utils/telegram'
 import {
-  collectCustomEmojiIds,
   emojiSpan,
   formatTextHtml,
   renderRichBlocks,
   richMessagePlainText,
   type CustomEmojiAsset,
-  type CustomEmojiKind,
 } from '../utils/richtext'
 import { createMediaController } from './telegram/media'
+import { createCustomEmojiController } from './telegram/customEmoji'
+import { createStickersController } from './telegram/stickers'
+import { createSettingsPrivacyController } from './telegram/settingsPrivacy'
+import { createProfileController } from './telegram/profile'
+import type {
+  AuthState,
+  CatalogGift,
+  ChatItem,
+  CollectibleInfo,
+  ForumTopicItem,
+  ForwardInfo,
+  ForwardKind,
+  GiftBackground,
+  GiftMessageInfo,
+  MessageItem,
+  ProfileAudio,
+  ProfileGift,
+  SavedAnimationItem,
+  StickerItem,
+  StickerSetSummary,
+  UserProfile,
+} from './telegram/types'
 
-export type { ReactionItem } from '../utils/telegram'
-
-export interface ChatItem {
-  id: number
-  title: string
-  lastMessage?: string
-  lastMessageDate?: number
-  lastMessageId?: number
-  lastMessageOutgoing?: boolean
-  unreadCount: number
-  order: string
-  isPinned: boolean
-  isPrivate: boolean
-  isBot: boolean
-  privateUserId?: number
-  isArchived: boolean
-  inMainList: boolean
-  inArchiveList: boolean
-  isMarkedAsUnread: boolean
-  canBeDeletedForAllUsers: boolean
-  isForum: boolean
-  isChannel: boolean
-  supergroupId?: number
-  memberCount?: number
-  lastMessagePhotoUrl?: string
-  canSendMessages: boolean
-  isMuted: boolean
-  lastReadOutboxMessageId: number
-  photoFileId?: number
-  photoFile?: any
-  avatarUrl?: string
-  // Resolved only to show a forwarded-from avatar/title; not part of any list.
-  isDirectoryOnly?: boolean
-}
-
-export interface ForumTopicItem {
-  id: number
-  name: string
-  unreadCount: number
-  isPinned: boolean
-  lastMessage?: string
-  lastMessageDate?: number
-  lastMessageId?: number
-  lastMessageOutgoing?: boolean
-  lastMessagePhotoUrl?: string
-  order: string
-  lastReadOutboxMessageId: number
-}
-
-export interface CollectibleInfo {
-  username: string
-  purchaseDate?: number
-  currency?: string
-  amount?: number
-  cryptocurrency?: string
-  cryptocurrencyAmount?: string
-  url?: string
-}
-
-export interface UserProfile {
-  id: number
-  name: string
-  firstName?: string
-  lastName?: string
-  username?: string
-  activeUsernames?: string[]
-  collectibleUsernames?: string[]
-  phone?: string
-  bio?: string
-  birthdate?: string
-  photoFileId?: number
-  photoFile?: any
-  avatarUrl?: string
-  isBot?: boolean
-  isPremium?: boolean
-  isSupport?: boolean
-  isContact?: boolean
-  isMutualContact?: boolean
-  commonChats?: number
-  giftCount?: number
-  canBeCalled?: boolean
-}
-
-export interface ProfileAudio {
-  fileId: number
-  title: string
-  performer: string
-  duration: number
-  size: number
-  thumbFileId?: number
-  audioUrl?: string
-  downloading?: boolean
-}
-
-export interface StickerSetSummary {
-  id: string
-  title: string
-  thumbFileId?: number
-}
-
-export interface StickerItem {
-  fileId: number
-  thumbFileId?: number
-  width: number
-  height: number
-  emoji: string
-  isAnimated: boolean
-  isVideo: boolean
-}
-
-export interface SavedAnimationItem {
-  fileId: number
-  thumbFileId?: number
-  width: number
-  height: number
-  duration: number
-}
-
-export interface GiftBackground {
-  center: string
-  edge: string
-  text: string
-}
-
-export interface ProfileGift {
-  id: string
-  emoji: string
-  thumbFileId?: number
-  animFileId?: number
-  isPremium?: boolean
-  isUpgraded?: boolean
-  title?: string
-  number?: number
-  modelName?: string
-  backdropName?: string
-  symbolName?: string
-  date?: number
-  senderUserId?: number
-  senderChatId?: number
-  text?: string
-  background?: GiftBackground
-}
-
-export interface CatalogGift {
-  // TDLib encodes int64 ids as strings; Number() would silently lose precision.
-  id: string
-  title: string
-  emoji: string
-  starCount: number
-  thumbFileId?: number
-  animFileId?: number
-  isPremium?: boolean
-  isNew?: boolean
-  isForBirthday?: boolean
-  remaining?: number
-  background?: GiftBackground
-}
-
-export type ForwardKind = 'user' | 'chat' | 'channel' | 'hidden'
-
-export interface ForwardInfo {
-  kind: ForwardKind
-  title: string
-  userId?: number
-  chatId?: number
-  authorSignature?: string
-}
-
-export interface GiftMessageInfo {
-  emoji: string
-  thumbFileId?: number
-  animFileId?: number
-  background?: GiftBackground
-  isUpgraded?: boolean
-  title?: string
-  number?: number
-  modelName?: string
-  backdropName?: string
-}
-
-export interface MessageItem {
-  mediaAlbumId?: string
-  id: number
-  chatId: number
-  topicId?: number
-  isOutgoing: boolean
-  senderName?: string
-  senderUserId?: number
-  forward?: ForwardInfo
-  giftInfo?: GiftMessageInfo
-  text: string
-  html?: string
-  date: number
-  photoFileId?: number
-  photoFile?: any
-  photoUrl?: string
-  photoWidth?: number
-  photoHeight?: number
-  photoFullFile?: any
-  photoFullUrl?: string
-  hasSpoiler?: boolean
-  isVideo?: boolean
-  isAnimation?: boolean
-  isVideoNote?: boolean
-  videoFile?: any
-  videoUrl?: string
-  videoLoading?: boolean
-  videoProgress?: number
-  videoError?: boolean
-  videoNoteDuration?: number
-  isVoiceNote?: boolean
-  voiceFile?: any
-  voiceUrl?: string
-  voiceDuration?: number
-  voiceWaveform?: number[]
-  isSticker?: boolean
-  isAnimatedEmoji?: boolean
-  stickerFile?: any
-  stickerUrl?: string
-  stickerIsVideo?: boolean
-  documentFile?: any
-  documentName?: string
-  documentSize?: number
-  documentUrl?: string
-  audioTrack?: ProfileAudio
-  commentCount?: number
-  viewCount?: number
-  authorSignature?: string
-  replyToMessageId?: number
-  isPinned?: boolean
-  reactions?: ReactionItem[]
-}
-
-export type AuthState =
-  | 'uninitialized'
-  | 'missing_credentials'
-  | 'wait_phone'
-  | 'wait_qr'
-  | 'qr_success'
-  | 'wait_code'
-  | 'wait_password'
-  | 'ready'
+export type {
+  AuthState,
+  CatalogGift,
+  ChatItem,
+  CollectibleInfo,
+  ForumTopicItem,
+  ForwardInfo,
+  ForwardKind,
+  GiftBackground,
+  GiftMessageInfo,
+  MessageItem,
+  ProfileAudio,
+  ProfileGift,
+  ReactionItem,
+  SavedAnimationItem,
+  StickerItem,
+  StickerSetSummary,
+  UserProfile,
+} from './telegram/types'
 
 // TDLib thumbnail size used in the chat flow. Big enough to look sharp at the
 // displayed size without downloading the original for every message; the
@@ -324,7 +114,6 @@ export const useTelegramStore = defineStore('telegram', () => {
   const me = ref<{ id: number; name: string; username?: string; phone?: string } | null>(null)
   const profiles = ref<Record<number, UserProfile>>({})
   const collectibleInfos = ref<Record<string, CollectibleInfo>>({})
-  const collectibleRequested = new Set<string>()
   // Avatars of users that are shown outside a full profile (forwards, gift
   // senders, own account). Kept apart from `profiles` so startup does not
   // create a profile object for every user in the account.
@@ -341,7 +130,6 @@ export const useTelegramStore = defineStore('telegram', () => {
   const stickerSetsLoading = ref(false)
   const savedAnimations = ref<SavedAnimationItem[]>([])
   const savedAnimationsLoading = ref(false)
-  const pendingAudioOwners: { userId: number; at: number }[] = []
   const availableGifts = ref<CatalogGift[]>([])
   const availableGiftsLoading = ref(false)
   const giftImages = ref<Record<number, string>>({})
@@ -372,109 +160,112 @@ export const useTelegramStore = defineStore('telegram', () => {
   } = media
 
   // ---- Custom / animated emoji -------------------------------------------
-  const requestedCustomEmojis = new Set<string>()
-  const pendingCustomEmojiIds: string[] = []
-  let customEmojiFlushTimer: ReturnType<typeof setTimeout> | undefined
-  // Sticker file id -> emoji id + rendering kind, so updateFile completions can
-  // be routed straight to the inline emoji asset map.
-  const customEmojiFiles = new Map<number, { id: string; kind: CustomEmojiKind }>()
-  const CUSTOM_EMOJI_BATCH = 100
-  const CUSTOM_EMOJI_PRIORITY = 24
+  const {
+    customEmojiIdOf,
+    registerCustomEmojiSticker,
+    registerCustomEmojis,
+    handleCustomEmojiFile,
+    applyCustomEmojiStickers,
+    resetCustomEmojiState,
+  } = createCustomEmojiController({
+    customEmojiAssets,
+    getCachedMedia,
+    cacheMedia,
+    localMediaUrl,
+    requestFileDownload,
+  })
 
-  function customEmojiKind(format: string | undefined): CustomEmojiKind {
-    if (format === 'stickerFormatTgs') return 'tgs'
-    if (format === 'stickerFormatWebm') return 'video'
-    return 'image'
-  }
+  // ---- Stickers & saved GIFs ---------------------------------------------
+  const {
+    loadSavedAnimations,
+    ensurePickerAsset,
+    sendAnimation,
+    loadInstalledStickerSets,
+    loadStickerSet,
+    sendSticker,
+    applyAnimationsUpdate,
+    applyStickerSetsUpdate,
+    applyStickerSetUpdate,
+  } = createStickersController({
+    stickerSets,
+    stickerSetItems,
+    stickerSetsLoading,
+    savedAnimations,
+    savedAnimationsLoading,
+    giftImages,
+    activeTopicId,
+    ensureGiftImage,
+  })
 
-  function customEmojiIdOf(sticker: any): string {
-    const full = sticker?.full_type
-    if (full?.['@type'] === 'stickerFullTypeCustomEmoji' && full.custom_emoji_id != null) {
-      return String(full.custom_emoji_id)
-    }
-    return sticker?.id != null ? String(sticker.id) : ''
-  }
+  // ---- Sessions, privacy rules & storage ---------------------------------
+  const {
+    loadPrivacySettings,
+    setPrivacySetting,
+    applyPrivacyRulesResponse,
+    applyPrivacyRulesUpdate,
+    loadActiveSessions,
+    terminateSession,
+    terminateAllOtherSessions,
+    applySessionsUpdate,
+    loadStorageStats,
+    clearStorage,
+    applyStorageStatsUpdate,
+  } = createSettingsPrivacyController({
+    activeSessions,
+    privacyRules,
+    privacyLoading,
+    privacySaving,
+    storageSizeBytes,
+    notifyError: (msg) => notifyError(msg),
+  })
 
-  function applyCustomEmojiFile(id: string, kind: CustomEmojiKind, file: any) {
-    if (!id || !file?.id) return
-    const cached = getCachedMedia(file.id)
-    if (cached) {
-      if (customEmojiAssets.value[id]?.url !== cached) customEmojiAssets.value[id] = { url: cached, kind }
-      return
-    }
-    customEmojiFiles.set(file.id, { id, kind })
-    if (file.local?.is_downloading_completed && file.local.path) {
-      const url = localMediaUrl(file.local.path)
-      cacheMedia(file.id, url)
-      customEmojiAssets.value[id] = { url, kind }
-      return
-    }
-    requestFileDownload(file.id, CUSTOM_EMOJI_PRIORITY)
-  }
+  const pendingFullInfo: number[] = []
 
-  // Registers a sticker object that is already known (e.g. messageAnimatedEmoji)
-  // without asking TDLib for it again.
-  function registerCustomEmojiSticker(sticker: any) {
-    const id = customEmojiIdOf(sticker)
-    if (!id) return
-    requestedCustomEmojis.add(id)
-    const kind = customEmojiKind(sticker?.format?.['@type'])
-    const file = sticker?.sticker
-    if (file?.id) applyCustomEmojiFile(id, kind, file)
-  }
-
-  function flushCustomEmojiRequests() {
-    customEmojiFlushTimer = undefined
-    if (pendingCustomEmojiIds.length === 0) return
-    const batch = pendingCustomEmojiIds.splice(0, CUSTOM_EMOJI_BATCH)
-    if (pendingCustomEmojiIds.length > 0) {
-      customEmojiFlushTimer = setTimeout(flushCustomEmojiRequests, 0)
-    }
-    void tdlib.getCustomEmojiStickers({
-      custom_emoji_ids: batch,
-      '@extra': 'custom-emoji',
-    } as any)
-  }
-
-  // Scans message HTML for inline custom emoji placeholders and resolves their
-  // sticker files once per emoji id.
-  function registerCustomEmojis(html: string | undefined) {
-    const ids = collectCustomEmojiIds(html)
-    if (ids.length === 0) return
-    let queued = false
-    for (const id of ids) {
-      if (!id || requestedCustomEmojis.has(id)) continue
-      requestedCustomEmojis.add(id)
-      pendingCustomEmojiIds.push(id)
-      queued = true
-    }
-    if (queued && customEmojiFlushTimer === undefined) {
-      customEmojiFlushTimer = setTimeout(flushCustomEmojiRequests, 0)
-    }
-  }
-
-  function handleCustomEmojiFile(file: any) {
-    if (!file?.id) return
-    const ref = customEmojiFiles.get(file.id)
-    if (!ref) return
-    if (!file.local?.is_downloading_completed || !file.local.path) return
-    const url = localMediaUrl(file.local.path)
-    cacheMedia(file.id, url)
-    if (customEmojiAssets.value[ref.id]?.url !== url) {
-      customEmojiAssets.value[ref.id] = { url, kind: ref.kind }
-    }
-  }
-
-  function applyCustomEmojiStickers(stickers: any[]) {
-    for (const sticker of stickers || []) {
-      if (!sticker) continue
-      const id = customEmojiIdOf(sticker)
-      if (!id) continue
-      const kind = customEmojiKind(sticker.format?.['@type'])
-      const file = sticker.sticker?.id ? sticker.sticker : sticker.thumbnail?.file
-      if (file?.id) applyCustomEmojiFile(id, kind, file)
-    }
-  }
+  // ---- Profiles, collectibles, gifts & profile audio ---------------------
+  const {
+    giftSenderUsers,
+    giftSenderChats,
+    finishProfileLoading,
+    loadCollectibleUsernames,
+    applyCollectibleItemInfo,
+    openUserProfile,
+    closeUserProfile,
+    handleProfileAudioFile,
+    loadProfileAudios,
+    applyProfileAudiosUpdate,
+    downloadProfileAudio,
+    giftBackground,
+    loadProfileGifts,
+    applyReceivedGiftsUpdate,
+    ensureGiftAnimation,
+    loadAvailableGifts,
+    applyAvailableGiftsUpdate,
+    sendProfileGift,
+    resetProfileState,
+  } = createProfileController({
+    chats,
+    users,
+    messages,
+    profiles,
+    userAvatars,
+    collectibleInfos,
+    profileUserId,
+    profileLoading,
+    profileGifts,
+    profileGiftsLoading,
+    profileAudios,
+    profileAudioUrls,
+    profileAudiosLoading,
+    availableGifts,
+    availableGiftsLoading,
+    giftImages,
+    pendingGiftSend,
+    pendingFullInfo,
+    ensureChatAvatar: (id) => ensureChatAvatar(id),
+    ensureGiftImage,
+    notifyError: (msg) => notifyError(msg),
+    errorMessage: (e) => errorMessage(e),
+  })
 
   // History loading state, per chat or per forum topic ("<chatId>:<topicId>").
   const loadingHistory = new Set<string>()
@@ -521,12 +312,8 @@ export const useTelegramStore = defineStore('telegram', () => {
   let fullRichTarget: { chatId: number; messageId: number } | null = null
   let channelCheckChat: number | null = null
   let meRequested = false
-  let profileLoadingTimer: ReturnType<typeof setTimeout> | undefined
   let profileChatTarget: number | null = null
   let profileChatTimer: ReturnType<typeof setTimeout> | undefined
-  const pendingGiftOwners: { userId: number; at: number }[] = []
-  let giftsLoadingTimer: ReturnType<typeof setTimeout> | undefined
-  const pendingFullInfo: number[] = []
   let pinnedSeq = 0
   const pinnedRequestSeq = new Map<number, number>()
   const pinnedPageState = new Map<number, { seq: number; items: MessageItem[]; total: number; pages: number }>()
@@ -550,8 +337,6 @@ export const useTelegramStore = defineStore('telegram', () => {
   const chatAvatarFiles = new Map<number, any>()
   // Full notification settings per chat, needed for valid setChatNotificationSettings.
   const chatNotifSettings = new Map<number, any>()
-  const giftSenderUsers = new Set<number>()
-  const giftSenderChats = new Set<number>()
 
   const sortedChats = computed(() => {
     const q = searchQuery.value.trim().toLowerCase()
@@ -1123,59 +908,17 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
 
       case 'animations': {
-        const arr = Array.isArray(u.animations) ? u.animations : []
-        savedAnimations.value = arr
-          .filter((a: any) => a?.animation?.id)
-          .map((a: any): SavedAnimationItem => {
-            const thumb = a.thumbnail?.file
-            if (thumb) ensureGiftImage(thumb)
-            return {
-              fileId: a.animation.id,
-              thumbFileId: thumb?.id,
-              width: a.width || 320,
-              height: a.height || 320,
-              duration: a.duration || 0,
-            }
-          })
-        savedAnimationsLoading.value = false
+        applyAnimationsUpdate(u)
         break
       }
 
       case 'stickerSets': {
-        const sets = Array.isArray(u.sets) ? u.sets : []
-        stickerSets.value = sets.map((s: any) => {
-          const thumb = s.thumbnail?.file
-          if (thumb) ensureGiftImage(thumb)
-          return {
-            id: String(s.id ?? ''),
-            title: s.title || s.name || 'Стикеры',
-            thumbFileId: thumb?.id,
-          }
-        }).filter((s: StickerSetSummary) => !!s.id)
-        stickerSetsLoading.value = false
+        applyStickerSetsUpdate(u)
         break
       }
 
       case 'stickerSet': {
-        const id = String(u.id ?? '')
-        if (!id) break
-        const arr = Array.isArray(u.stickers) ? u.stickers : []
-        stickerSetItems.value[id] = arr
-          .filter((st: any) => st?.sticker?.id)
-          .map((st: any): StickerItem => {
-            const thumb = st.thumbnail?.file
-            if (thumb) ensureGiftImage(thumb)
-            const fmt = st.format?.['@type']
-            return {
-              fileId: st.sticker.id,
-              thumbFileId: thumb?.id ?? st.sticker.id,
-              width: st.width || 512,
-              height: st.height || 512,
-              emoji: st.emoji || '',
-              isAnimated: fmt === 'stickerFormatTgs',
-              isVideo: fmt === 'stickerFormatWebm',
-            }
-          })
+        applyStickerSetUpdate(u)
         break
       }
 
@@ -1288,68 +1031,17 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
 
       case 'availableGifts': {
-        // Collectible / auction / upgradable (NFT-like) gifts are intentionally
-        // hidden: only plain regular gifts can be picked and sent.
-        const list = (Array.isArray(u.gifts) ? u.gifts : []).filter((a: any) => isRegularGift(a?.gift))
-        availableGifts.value = list
-          .map(mapCatalogGift)
-          .filter((g: CatalogGift) => !!g.id && g.id !== '0')
-        availableGiftsLoading.value = false
-        for (const gift of list) {
-          const file = giftThumb(gift?.gift)
-          if (file) ensureGiftImage(file)
-        }
+        applyAvailableGiftsUpdate(u)
         break
       }
 
       case 'audios': {
-        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
-        const owner = extra.startsWith('audios:')
-          ? Number(extra.slice(7))
-          : pendingAudioOwners.shift()?.userId || 0
-        if (owner && profileUserId.value !== owner) break
-        const arr = Array.isArray(u.audios) ? u.audios : []
-        profileAudios.value = arr
-          .filter((a: any) => a?.audio?.id)
-          .map((a: any): ProfileAudio => {
-            const file = a.audio
-            const localPath = file?.local?.is_downloading_completed ? file.local.path : ''
-            const thumb = a.album_cover_thumbnail?.file
-            if (thumb) ensureGiftImage(thumb)
-            return {
-              fileId: file.id,
-              title: a.title || a.file_name || 'Без названия',
-              performer: a.performer || 'Неизвестный исполнитель',
-              duration: Number(a.duration || 0),
-              size: Number(file.size || file.expected_size || 0),
-              thumbFileId: thumb?.id,
-              audioUrl: localPath ? `/tdmedia/?path=${encodeURIComponent(localPath)}` : undefined,
-              downloading: false,
-            }
-          })
-        profileAudiosLoading.value = false
+        applyProfileAudiosUpdate(u)
         break
       }
 
       case 'receivedGifts': {
-        const pending = pendingGiftOwners.shift()
-        if (!pending) break
-        const owner = pending.userId
-        // Response for a profile the user already closed/switched away from.
-        if (profileUserId.value !== owner) break
-        const list = (Array.isArray(u.gifts) ? u.gifts : []).filter((g: any) => !!g?.gift)
-        profileGifts.value = list.map(mapProfileGift).filter((g: ProfileGift) => !!g.id)
-        profileGiftsLoading.value = false
-        if (giftsLoadingTimer) {
-          clearTimeout(giftsLoadingTimer)
-          giftsLoadingTimer = undefined
-        }
-        for (const gift of list) {
-          requestGiftSender(gift)
-          const raw = unwrapGiftObj(gift?.gift)
-          const file = giftSticker(raw)?.thumbnail?.file
-          if (file) ensureGiftImage(file)
-        }
+        applyReceivedGiftsUpdate(u)
         break
       }
 
@@ -1472,49 +1164,27 @@ export const useTelegramStore = defineStore('telegram', () => {
       }
 
       case 'collectibleItemInfo': {
-        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
-        if (extra.startsWith('collectible:')) {
-          const uname = extra.slice(12).toLowerCase()
-          if (uname) {
-            collectibleInfos.value[uname] = {
-              username: uname,
-              purchaseDate: u.purchase_date || undefined,
-              currency: u.currency || undefined,
-              amount: typeof u.amount === 'number' ? u.amount : undefined,
-              cryptocurrency: u.cryptocurrency || undefined,
-              cryptocurrencyAmount: u.cryptocurrency_amount ? String(u.cryptocurrency_amount) : undefined,
-              url: u.url || undefined,
-            }
-          }
-        }
+        applyCollectibleItemInfo(u)
         break
       }
 
       case 'sessions': {
-        activeSessions.value = Array.isArray(u.sessions) ? u.sessions : []
+        applySessionsUpdate(u)
         break
       }
 
       case 'userPrivacySettingRules': {
-        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
-        if (extra.startsWith('privacy:')) {
-          const key = extra.slice(8)
-          privacyRules.value[key] = parsePrivacyMode(u.rules)
-          privacyLoading.value = false
-        }
+        applyPrivacyRulesResponse(u)
         break
       }
 
       case 'updateUserPrivacySettingRules': {
-        const settingType = u.setting?.['@type']
-        if (typeof settingType === 'string' && u.rules) {
-          privacyRules.value[settingType] = parsePrivacyMode(u.rules)
-        }
+        applyPrivacyRulesUpdate(u)
         break
       }
 
       case 'storageStatistics': {
-        storageSizeBytes.value = typeof u.size === 'number' ? u.size : 0
+        applyStorageStatsUpdate(u)
         break
       }
 
@@ -2364,372 +2034,6 @@ export const useTelegramStore = defineStore('telegram', () => {
     if (profileUserId.value === userId) finishProfileLoading()
   }
 
-  function finishProfileLoading() {
-    profileLoading.value = false
-    if (profileLoadingTimer) {
-      clearTimeout(profileLoadingTimer)
-      profileLoadingTimer = undefined
-    }
-  }
-
-  function loadCollectibleUsernames(list: string[]) {
-    for (const raw of list) {
-      const uname = raw.trim().replace(/^@/, '').toLowerCase()
-      if (!uname || collectibleRequested.has(uname)) continue
-      collectibleRequested.add(uname)
-      void TeleggoService.SendRaw(
-        JSON.stringify({
-          '@type': 'getCollectibleItemInfo',
-          type: { '@type': 'collectibleItemTypeUsername', username: uname },
-          '@extra': `collectible:${uname}`,
-        })
-      )
-    }
-  }
-
-  function openUserProfile(userId?: number) {
-    if (!userId) return
-    profileUserId.value = userId
-    const chat = Object.values(chats.value).find(
-      (c) => c.isPrivate && c.privateUserId === userId
-    )
-    const existing = profiles.value[userId]
-    // Show the cached name/avatar immediately while TDLib fetches the rest.
-    profiles.value[userId] = {
-      ...existing,
-      id: userId,
-      name: existing?.name || chat?.title || users.value[userId] || 'Пользователь',
-      avatarUrl: existing?.avatarUrl || userAvatars.value[userId] || chat?.avatarUrl,
-      isBot: existing?.isBot || chat?.isBot,
-    }
-    if (chat) ensureChatAvatar(chat.id)
-    profileLoading.value = true
-    if (profileLoadingTimer) clearTimeout(profileLoadingTimer)
-    profileLoadingTimer = setTimeout(() => {
-      profileLoading.value = false
-      profileLoadingTimer = undefined
-    }, 8000)
-    pendingFullInfo.push(userId)
-    void tdlib.getUser({ user_id: userId })
-    void tdlib.getUserFullInfo({ user_id: userId })
-    loadProfileGifts(userId)
-    loadProfileAudios(userId)
-  }
-
-  function handleProfileAudioFile(file: any) {
-    if (!file?.id) return
-    if (file.local?.is_downloading_completed && file.local?.path) {
-      const url = `/tdmedia/?path=${encodeURIComponent(file.local.path)}`
-      profileAudioUrls.value[file.id] = url
-      const item = profileAudios.value.find((a) => a.fileId === file.id)
-      if (item) {
-        item.audioUrl = url
-        item.downloading = false
-      }
-      for (const list of Object.values(messages.value)) {
-        for (const msg of list) {
-          const track = msg.audioTrack
-          if (track && track.fileId === file.id) {
-            track.audioUrl = url
-            track.downloading = false
-          }
-        }
-      }
-      return
-    }
-    const item = profileAudios.value.find((a) => a.fileId === file.id)
-    if (item && file.local?.is_downloading_active) {
-      item.downloading = true
-    }
-    if (file.local?.is_downloading_active) {
-      for (const list of Object.values(messages.value)) {
-        for (const msg of list) {
-          const track = msg.audioTrack
-          if (track && track.fileId === file.id) {
-            track.downloading = true
-          }
-        }
-      }
-    }
-  }
-
-  function loadProfileAudios(userId = profileUserId.value) {
-    if (!userId) return
-    profileAudios.value = []
-    profileAudiosLoading.value = true
-    pendingAudioOwners.push({ userId, at: Date.now() })
-    void TeleggoService.SendRaw(
-      JSON.stringify({
-        '@type': 'getUserProfileAudios',
-        user_id: userId,
-        offset: 0,
-        limit: 50,
-        '@extra': `audios:${userId}`,
-      })
-    )
-    setTimeout(() => {
-      if (profileUserId.value === userId) profileAudiosLoading.value = false
-    }, 5000)
-  }
-
-  function downloadProfileAudio(item: ProfileAudio) {
-    if (!item?.fileId || item.audioUrl || item.downloading) return
-    item.downloading = true
-    void tdlib.downloadFile({
-      file_id: item.fileId,
-      priority: 32,
-      offset: 0,
-      limit: 0,
-      synchronous: false,
-    }).catch(() => {
-      item.downloading = false
-    })
-  }
-
-  function loadSavedAnimations() {
-    if (savedAnimations.value.length > 0 || savedAnimationsLoading.value) return
-    savedAnimationsLoading.value = true
-    void tdlib.getSavedAnimations()
-    setTimeout(() => {
-      savedAnimationsLoading.value = false
-    }, 5000)
-  }
-
-  function ensurePickerAsset(fileId?: number) {
-    if (!fileId || giftImages.value[fileId]) return
-    ensureGiftImage({ id: fileId })
-  }
-
-  async function sendAnimation(chatId: number, item: SavedAnimationItem) {
-    const topicId = activeTopicId.value
-    await tdlib.sendMessage({
-      chat_id: chatId,
-      ...(topicId
-        ? { topic_id: { '@type': 'messageTopicForum', forum_topic_id: topicId } }
-        : {}),
-      input_message_content: {
-        '@type': 'inputMessageAnimation',
-        animation: { '@type': 'inputFileId', id: item.fileId },
-        width: item.width,
-        height: item.height,
-        duration: item.duration,
-      },
-    } as any)
-  }
-
-  function loadInstalledStickerSets() {
-    if (stickerSets.value.length > 0 || stickerSetsLoading.value) return
-    stickerSetsLoading.value = true
-    void tdlib.getInstalledStickerSets({ sticker_type: { '@type': 'stickerTypeRegular' } })
-    setTimeout(() => {
-      stickerSetsLoading.value = false
-    }, 5000)
-  }
-
-  function loadStickerSet(setId: string) {
-    if (!setId || stickerSetItems.value[setId]) return
-    void tdlib.getStickerSet({ set_id: setId })
-  }
-
-  async function sendSticker(chatId: number, item: StickerItem) {
-    const topicId = activeTopicId.value
-    await tdlib.sendMessage({
-      chat_id: chatId,
-      ...(topicId
-        ? { topic_id: { '@type': 'messageTopicForum', forum_topic_id: topicId } }
-        : {}),
-      input_message_content: {
-        '@type': 'inputMessageSticker',
-        sticker: { '@type': 'inputFileId', id: item.fileId },
-        width: item.width,
-        height: item.height,
-        emoji: item.emoji,
-      },
-    } as any)
-  }
-
-  function giftBackground(gift: any): GiftBackground | undefined {
-    const bg = gift?.backdrop?.colors || gift?.background
-    if (!bg) return undefined
-    return {
-      center: cssColor(bg.center_color),
-      edge: cssColor(bg.edge_color),
-      text: cssColor(bg.text_color),
-    }
-  }
-
-  function giftThumb(gift: any): any {
-    return giftSticker(gift)?.thumbnail?.file
-  }
-
-  function requestGiftSender(g: any) {
-    const sender = g?.sender_id
-    if (sender?.['@type'] === 'messageSenderUser') {
-      const userId = sender.user_id
-      if (!userId || users.value[userId] || giftSenderUsers.has(userId)) return
-      giftSenderUsers.add(userId)
-      void tdlib.getUser({ user_id: userId }).catch(() => giftSenderUsers.delete(userId))
-    } else if (sender?.['@type'] === 'messageSenderChat') {
-      const chatId = sender.chat_id
-      if (!chatId || chats.value[chatId] || giftSenderChats.has(chatId)) return
-      giftSenderChats.add(chatId)
-      void tdlib.getChat({ chat_id: chatId }).catch(() => giftSenderChats.delete(chatId))
-    }
-  }
-
-  function mapProfileGift(g: any): ProfileGift {
-    const sent = g?.gift || {}
-    const isUpgraded = sent['@type'] === 'sentGiftUpgraded' || sent['@type'] === 'upgradedGift' || !!sent?.model
-    const raw = unwrapGiftObj(sent)
-    const sticker = giftSticker(raw)
-    const sender = g?.sender_id
-    const senderUserId = sender?.['@type'] === 'messageSenderUser' ? sender.user_id : undefined
-    const senderChatId = sender?.['@type'] === 'messageSenderChat' ? sender.chat_id : undefined
-    // TDLib returns received_gift_id === "" for gifts on other users' profiles
-    // (it is only filled for the receiver). Build a stable synthetic key so
-    // those gifts are not dropped.
-    const giftId = String(raw?.id || sent?.id || '')
-    const id =
-      String(g?.received_gift_id || '') ||
-      `g:${giftId}:${senderUserId ?? senderChatId ?? 0}:${g?.date || 0}`
-    return {
-      id,
-      emoji: sticker?.emoji || '🎁',
-      thumbFileId: sticker?.thumbnail?.file?.id,
-      animFileId: sticker?.sticker?.id,
-      isPremium: !!raw?.is_premium,
-      isUpgraded,
-      title: raw?.title || undefined,
-      number: typeof raw?.number === 'number' ? raw.number : undefined,
-      modelName: raw?.model?.name || undefined,
-      backdropName: raw?.backdrop?.name || undefined,
-      symbolName: raw?.symbol?.name || undefined,
-      date: g?.date || undefined,
-      senderUserId,
-      senderChatId,
-      text: g?.text?.text || undefined,
-      background: giftBackground(raw),
-    }
-  }
-
-  function mapCatalogGift(a: any): CatalogGift {
-    const gift = a?.gift || {}
-    return {
-      // Keep int64 ids as strings: Number() rounds them and sendGift fails.
-      id: String(gift.id ?? ''),
-      title: a?.title || 'Подарок',
-      emoji: gift.sticker?.emoji || '🎁',
-      starCount: Number(gift.star_count || 0),
-      thumbFileId: giftThumb(gift)?.id,
-      isPremium: !!gift.is_premium,
-      isNew: !!gift.is_new,
-      isForBirthday: !!gift.is_for_birthday,
-      remaining: gift.user_limits?.remaining_count,
-      background: giftBackground(gift),
-    }
-  }
-
-  function loadProfileGifts(userId = profileUserId.value) {
-    if (!userId) return
-    const now = Date.now()
-    // Drop requests that never got a response (e.g. rejected by TDLib) so the
-    // FIFO queue stays aligned with actual responses.
-    while (pendingGiftOwners.length > 0 && now - pendingGiftOwners[0].at > 10000) {
-      pendingGiftOwners.shift()
-    }
-    pendingGiftOwners.push({ userId, at: now })
-    profileGifts.value = []
-    profileGiftsLoading.value = true
-    if (giftsLoadingTimer) clearTimeout(giftsLoadingTimer)
-    giftsLoadingTimer = setTimeout(() => {
-      if (profileUserId.value === userId) profileGiftsLoading.value = false
-      giftsLoadingTimer = undefined
-    }, 8000)
-    void tdlib
-      .getReceivedGifts({
-        business_connection_id: '',
-        owner_id: { '@type': 'messageSenderUser', user_id: userId },
-        collection_id: 0,
-        exclude_unsaved: false,
-        exclude_saved: false,
-        exclude_unlimited: false,
-        exclude_upgradable: false,
-        exclude_non_upgradable: false,
-        exclude_upgraded: false,
-        exclude_without_colors: false,
-        exclude_hosted: false,
-        sort_by_price: false,
-        offset: '',
-        limit: 100,
-      })
-      .catch(() => {
-        if (profileUserId.value === userId) profileGiftsLoading.value = false
-      })
-  }
-
-  function ensureGiftAnimation(fileId?: number) {
-    if (!fileId || giftImages.value[fileId]) return
-    ensureGiftImage({ id: fileId })
-  }
-
-  function loadAvailableGifts(force = false) {
-    if (availableGiftsLoading.value) return
-    if (availableGifts.value.length > 0 && !force) return
-    availableGiftsLoading.value = true
-    void tdlib
-      .getAvailableGifts()
-      .catch(() => {
-        availableGiftsLoading.value = false
-      })
-    setTimeout(() => {
-      availableGiftsLoading.value = false
-    }, 8000)
-  }
-
-  async function sendProfileGift(giftId: string, text = '') {
-    const userId = profileUserId.value
-    if (!userId || pendingGiftSend.value || !giftId) return false
-    const gift = availableGifts.value.find((g) => g.id === giftId)
-    if (!gift) {
-      notifyError('Этот подарок недоступен — можно отправлять только обычные подарки.')
-      return false
-    }
-    pendingGiftSend.value = true
-    try {
-      await tdlib.sendGift({
-        gift_id: giftId,
-        owner_id: { '@type': 'messageSenderUser', user_id: userId },
-        text: { '@type': 'formattedText', text: text.trim(), entities: [] },
-        is_private: false,
-        pay_for_upgrade: false,
-      })
-      setTimeout(() => {
-        if (profileUserId.value === userId) loadProfileGifts(userId)
-      }, 1500)
-      return true
-    } catch (e) {
-      notifyError(errorMessage(e))
-      return false
-    } finally {
-      pendingGiftSend.value = false
-    }
-  }
-
-  function closeUserProfile() {
-    profileUserId.value = null
-    profileLoading.value = false
-    profileGifts.value = []
-    profileGiftsLoading.value = false
-    if (profileLoadingTimer) {
-      clearTimeout(profileLoadingTimer)
-      profileLoadingTimer = undefined
-    }
-    if (giftsLoadingTimer) {
-      clearTimeout(giftsLoadingTimer)
-      giftsLoadingTimer = undefined
-    }
-  }
-
   function openProfileChat(userId: number) {
     const existing = Object.values(chats.value).find(
       (c) => c.isPrivate && c.privateUserId === userId && !c.isDirectoryOnly
@@ -2751,48 +2055,6 @@ export const useTelegramStore = defineStore('telegram', () => {
   function openVideoNote(msg: MessageItem) {
     if (!msg.videoFile?.id) return
     loadVideoNote(msg.chatId, msg.id, msg.videoFile)
-  }
-
-  // Fullscreen preview starts with the already-loaded thumbnail and upgrades
-  // to the original file as soon as it is available locally.
-  function loadPrivacySettings() {
-    privacyLoading.value = true
-    for (const key of PRIVACY_SETTING_KEYS) {
-      void TeleggoService.SendRaw(
-        JSON.stringify({
-          '@type': 'getUserPrivacySettingRules',
-          setting: { '@type': key },
-          '@extra': `privacy:${key}`,
-        })
-      )
-    }
-    // Safety fallback in case a TDLib build omits a response
-    setTimeout(() => {
-      privacyLoading.value = false
-    }, 1500)
-  }
-
-  async function setPrivacySetting(key: string, mode: 'all' | 'contacts' | 'nobody') {
-    const prev = privacyRules.value[key]
-    privacyRules.value[key] = mode
-    privacySaving.value[key] = true
-    const ruleType =
-      mode === 'all'
-        ? 'userPrivacySettingRuleAllowAll'
-        : mode === 'contacts'
-          ? 'userPrivacySettingRuleAllowContacts'
-          : 'userPrivacySettingRuleRestrictAll'
-    try {
-      await tdlib.setUserPrivacySettingRules({
-        setting: { '@type': key },
-        rules: { '@type': 'userPrivacySettingRules', rules: [{ '@type': ruleType }] },
-      })
-    } catch {
-      if (prev) privacyRules.value[key] = prev
-      notifyError('Не удалось сохранить настройку приватности')
-    } finally {
-      privacySaving.value[key] = false
-    }
   }
 
   function searchChatMessages(chatId: number, query: string) {
@@ -2829,39 +2091,6 @@ export const useTelegramStore = defineStore('telegram', () => {
     chatSearchResults.value = []
     chatSearchTotal.value = 0
     chatSearchLoading.value = false
-  }
-
-  function loadActiveSessions() {
-    void tdlib.getActiveSessions()
-  }
-
-  async function terminateSession(sessionId: string) {
-    await tdlib.terminateSession({ session_id: sessionId })
-    activeSessions.value = activeSessions.value.filter((s) => String(s.id) !== String(sessionId))
-  }
-
-  async function terminateAllOtherSessions() {
-    await tdlib.terminateAllOtherSessions()
-    activeSessions.value = activeSessions.value.filter((s) => s.is_current)
-  }
-
-  function loadStorageStats() {
-    void tdlib.getStorageStatistics({ chat_limit: 20 })
-  }
-
-  async function clearStorage() {
-    await tdlib.optimizeStorage({
-      size: 0,
-      ttl: 0,
-      count: 0,
-      immunity_delay: 0,
-      file_types: [],
-      chat_ids: [],
-      exclude_chat_ids: [],
-      return_deleted_file_statistics: false,
-      chat_limit: 20,
-    })
-    loadStorageStats()
   }
 
   async function sendVoiceNote(chatId: number, path: string, duration: number) {
@@ -3544,13 +2773,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       availableGifts.value = []
       giftImages.value = {}
       customEmojiAssets.value = {}
-      requestedCustomEmojis.clear()
-      pendingCustomEmojiIds.length = 0
-      customEmojiFiles.clear()
-      if (customEmojiFlushTimer !== undefined) {
-        clearTimeout(customEmojiFlushTimer)
-        customEmojiFlushTimer = undefined
-      }
+      resetCustomEmojiState()
       for (const waiter of jumpWaiters.values()) {
         clearTimeout(waiter.timer)
         waiter.resolve(false)
@@ -3569,14 +2792,12 @@ export const useTelegramStore = defineStore('telegram', () => {
       archiveMembers.clear()
       chatAvatarFiles.clear()
       chatNotifSettings.clear()
-      pendingGiftOwners.length = 0
+      resetProfileState()
       pendingUpdates.length = 0
       if (flushTimer !== undefined) {
         clearTimeout(flushTimer)
         flushTimer = undefined
       }
-      giftSenderUsers.clear()
-      giftSenderChats.clear()
       activeTab.value = 'all'
       typingChats.value = {}
       for (const timer of typingTimers.values()) clearTimeout(timer)
