@@ -14,6 +14,19 @@ const props = defineProps<{
 const container = ref<HTMLElement | null>(null)
 let anim: AnimationItem | null = null
 let loadSeq = 0
+let isVisible = true
+let observer: IntersectionObserver | null = null
+
+function syncPlayback() {
+  if (!anim) return
+  const shouldPlay = isVisible && (typeof document === 'undefined' || !document.hidden)
+  if (shouldPlay) anim.play()
+  else anim.pause()
+}
+
+function handleVisibilityChange() {
+  syncPlayback()
+}
 
 async function getAnimationJson(src: string): Promise<string> {
   const cached = tgsCache.get(src)
@@ -45,11 +58,12 @@ async function loadAnimation() {
     const jsonStr = await getAnimationJson(props.src)
     if (seq !== loadSeq || !container.value) return
     const animationData = JSON.parse(jsonStr)
+    const shouldPlay = isVisible && (typeof document === 'undefined' || !document.hidden)
     anim = lottie.loadAnimation({
       container: container.value,
       renderer: 'canvas',
       loop: props.loop ?? true,
-      autoplay: true,
+      autoplay: shouldPlay,
       animationData,
     })
   } catch {
@@ -57,10 +71,34 @@ async function loadAnimation() {
   }
 }
 
-onMounted(loadAnimation)
+onMounted(() => {
+  if (typeof IntersectionObserver !== 'undefined' && container.value) {
+    observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0]
+        if (!entry) return
+        isVisible = entry.isIntersecting
+        syncPlayback()
+      },
+      { threshold: 0 }
+    )
+    observer.observe(container.value)
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+  }
+  void loadAnimation()
+})
 watch(() => props.src, loadAnimation)
 onBeforeUnmount(() => {
   loadSeq++
+  if (observer) {
+    observer.disconnect()
+    observer = null
+  }
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }
   if (anim) {
     anim.destroy()
     anim = null

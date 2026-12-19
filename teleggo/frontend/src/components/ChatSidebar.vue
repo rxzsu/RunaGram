@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useTelegramStore } from '../stores/telegram'
 import { useSettingsStore } from '../stores/settings'
 import { useI18n } from '../utils/i18n'
@@ -34,74 +35,22 @@ const listEmpty = computed(
 
 const myAvatar = computed(() => (tg.me ? tg.userAvatars[tg.me.id] || tg.profiles[tg.me.id]?.avatarUrl : undefined))
 
-// Render the chat list in chunks: the first screen appears immediately and
-// the remaining rows mount during idle time instead of blocking the first
-// paint with a hundred components at once.
-const CHAT_CHUNK = 30
-const renderLimit = ref(CHAT_CHUNK)
-const visibleChats = computed(() => tg.sortedChats.slice(0, renderLimit.value))
-const hasMoreChats = computed(() => renderLimit.value < tg.sortedChats.length)
-let idleHandle: number | undefined
-let moreTimer: ReturnType<typeof setTimeout> | undefined
-
-function cancelScheduledMore() {
-  if (idleHandle !== undefined && typeof cancelIdleCallback === 'function') {
-    cancelIdleCallback(idleHandle)
-  }
-  idleHandle = undefined
-  if (moreTimer !== undefined) {
-    clearTimeout(moreTimer)
-    moreTimer = undefined
-  }
-}
-
-function scheduleMore() {
-  if (!hasMoreChats.value) return
-  if (typeof requestIdleCallback === 'function') {
-    idleHandle = requestIdleCallback(
-      () => {
-        idleHandle = undefined
-        renderLimit.value += CHAT_CHUNK
-        scheduleMore()
-      },
-      { timeout: 120 }
-    )
-  } else {
-    moreTimer = setTimeout(() => {
-      moreTimer = undefined
-      renderLimit.value += CHAT_CHUNK
-      scheduleMore()
-    }, 16)
-  }
-}
-
-function onListScroll(e: Event) {
-  if (!hasMoreChats.value) return
-  const el = e.currentTarget as HTMLElement
-  if (el.scrollHeight - el.scrollTop - el.clientHeight < 240) {
-    cancelScheduledMore()
-    renderLimit.value += CHAT_CHUNK
-    scheduleMore()
-  }
-}
-
-watch(
-  () => tg.sortedChats.length,
-  () => {
-    scheduleMore()
-  },
-  { flush: 'post' }
+// Virtualize the chat list so only the visible rows (+ overscan) stay in the DOM.
+const listRef = ref<HTMLElement | null>(null)
+const chatVirtualizer = useVirtualizer(
+  computed(() => ({
+    count: tg.sortedChats.length,
+    getScrollElement: () => listRef.value,
+    estimateSize: () => 64,
+    overscan: 6,
+    getItemKey: (index: number) => tg.sortedChats[index]?.id ?? index,
+  }))
 )
+const virtualChats = computed(() => chatVirtualizer.value.getVirtualItems())
 
 watch([() => tg.activeTab, () => tg.searchQuery], () => {
-  cancelScheduledMore()
-  renderLimit.value = CHAT_CHUNK
-  void nextTick(scheduleMore)
+  if (listRef.value) listRef.value.scrollTop = 0
 })
-
-onMounted(scheduleMore)
-
-onBeforeUnmount(cancelScheduledMore)
 </script>
 
 <template>
@@ -263,7 +212,7 @@ onBeforeUnmount(cancelScheduledMore)
       </div>
     </template>
 
-    <div v-else class="flex-1 space-y-1 overflow-y-auto px-0.5 pr-1" @scroll.passive="onListScroll">
+    <div v-else ref="listRef" class="flex-1 overflow-y-auto px-0.5 pr-1">
       <template v-if="tg.activeTab === 'all' && tg.archivedChats.length > 0 && !tg.searchQuery">
         <button
           type="button"
@@ -331,7 +280,23 @@ onBeforeUnmount(cancelScheduledMore)
         </Transition>
       </template>
 
-      <ChatListItem v-for="chat in visibleChats" :key="chat.id" :chat="chat" />
+      <div
+        v-if="tg.sortedChats.length > 0"
+        class="relative w-full"
+        :style="{ height: `${chatVirtualizer.getTotalSize()}px` }"
+      >
+        <div
+          v-for="virtualRow in virtualChats"
+          :key="String(virtualRow.key)"
+          class="absolute left-0 top-0 w-full pb-1"
+          :style="{ transform: `translateY(${virtualRow.start}px)` }"
+        >
+          <ChatListItem
+            v-if="tg.sortedChats[virtualRow.index]"
+            :chat="tg.sortedChats[virtualRow.index]"
+          />
+        </div>
+      </div>
 
       <div v-if="listEmpty" class="flex flex-col items-center justify-center px-6 py-14 text-center">
         <div class="flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.05] text-white/30">

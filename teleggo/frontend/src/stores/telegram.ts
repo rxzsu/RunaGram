@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, shallowRef, computed } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { TeleggoService } from '../../bindings/teleggo'
 import { tdlib } from '../tdlib/api'
@@ -88,8 +88,8 @@ export const useTelegramStore = defineStore('telegram', () => {
   const pinnedMessagesLoading = ref<Record<number, boolean>>({})
   const pinnedMessagesError = ref<Record<number, string>>({})
   const activeVideoNote = ref<{ msgId: number; senderName: string; currentTime: number; duration: number; progress: number } | null>(null)
-  const activeSessions = ref<any[]>([])
-  const chatSearchResults = ref<MessageItem[]>([])
+  const activeSessions = shallowRef<any[]>([])
+  const chatSearchResults = shallowRef<MessageItem[]>([])
   const chatSearchLoading = ref(false)
   const chatSearchTotal = ref(0)
   const privacyRules = ref<Record<string, 'all' | 'contacts' | 'nobody'>>({})
@@ -106,17 +106,17 @@ export const useTelegramStore = defineStore('telegram', () => {
   const userAvatars = ref<Record<number, string>>({})
   const profileUserId = ref<number | null>(null)
   const profileLoading = ref(false)
-  const profileGifts = ref<ProfileGift[]>([])
+  const profileGifts = shallowRef<ProfileGift[]>([])
   const profileGiftsLoading = ref(false)
   const profileAudios = ref<ProfileAudio[]>([])
   const profileAudioUrls = ref<Record<number, string>>({})
   const profileAudiosLoading = ref(false)
-  const stickerSets = ref<StickerSetSummary[]>([])
+  const stickerSets = shallowRef<StickerSetSummary[]>([])
   const stickerSetItems = ref<Record<string, StickerItem[]>>({})
   const stickerSetsLoading = ref(false)
-  const savedAnimations = ref<SavedAnimationItem[]>([])
+  const savedAnimations = shallowRef<SavedAnimationItem[]>([])
   const savedAnimationsLoading = ref(false)
-  const availableGifts = ref<CatalogGift[]>([])
+  const availableGifts = shallowRef<CatalogGift[]>([])
   const availableGiftsLoading = ref(false)
   const giftImages = ref<Record<number, string>>({})
   // Downloaded custom / animated emoji assets keyed by custom_emoji_id (string,
