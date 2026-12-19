@@ -1304,12 +1304,9 @@ export const useTelegramStore = defineStore('telegram', () => {
 
       case 'audios': {
         const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
-        let owner = 0
-        if (extra.startsWith('audios:')) {
-          owner = Number(extra.slice(7))
-        } else {
-          owner = pendingAudioOwners.shift()?.userId || 0
-        }
+        const owner = extra.startsWith('audios:')
+          ? Number(extra.slice(7))
+          : pendingAudioOwners.shift()?.userId || 0
         if (owner && profileUserId.value !== owner) break
         const arr = Array.isArray(u.audios) ? u.audios : []
         profileAudios.value = arr
@@ -1666,7 +1663,6 @@ export const useTelegramStore = defineStore('telegram', () => {
           ? extra.slice(8)
           : historyKey(chatId, rawTopicId)
         historyRequestLimit.delete(key)
-        const isInitialLoad = !historyLoaded.has(key)
         historyLoaded.add(key)
         setHistoryLoading(key, false)
         const pendingIndex = pendingHistory.indexOf(key)
