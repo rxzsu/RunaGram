@@ -4,7 +4,8 @@ import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { usePlayerStore } from '../stores/player'
 import { TeleggoService } from '../../bindings/teleggo'
 import { formatTime } from '../utils/format'
-import { escapeHtml, resolveEmojiHtml } from '../utils/richtext'
+import { escapeHtml, hydrateLatex, katexVersion, resolveEmojiHtml } from '../utils/richtext'
+import { renderEmojiHtml, renderEmojiText } from '../utils/emoji'
 import { destroyTgsEmojis, hydrateTgsEmojis } from '../utils/customEmoji'
 import ForwardHeader from './ForwardHeader.vue'
 import MessageActions from './MessageActions.vue'
@@ -254,6 +255,17 @@ async function saveDocumentAs(msg: MessageItem) {
   }
 }
 
+function onRichTextClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null
+  const link = target?.closest?.('a') as HTMLAnchorElement | null
+  if (!link) return
+  const href = link.getAttribute('href') || ''
+  if (href && tg.openTelegramLink(href)) {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+}
+
 function scrollToReply() {
   if (!props.msg.replyToMessageId) return
   const el = document.querySelector<HTMLElement>(`[data-message-id="${props.msg.replyToMessageId}"]`)
@@ -261,12 +273,22 @@ function scrollToReply() {
 }
 
 const bodyHtml = computed(() =>
-  resolveEmojiHtml(props.msg.html ?? escapeHtml(props.msg.text), tg.customEmojiAssets)
+  renderEmojiHtml(
+    resolveEmojiHtml(props.msg.html ?? escapeHtml(props.msg.text), tg.customEmojiAssets)
+  )
 )
 
 // A local data: thumbnail is still a blurred placeholder, so keep it inside
 // the normal message plate until the real file URL replaces it.
 const isBlurredPhoto = computed(() => !!props.msg.photoUrl?.startsWith('data:'))
+
+// Animations with a playable URL are rendered by their own <video> branch;
+// the photo/thumbnail branch must not render the minithumbnail a second time.
+const showPhotoBlock = computed(() => {
+  const m = props.msg
+  if (m.isAnimation && m.videoUrl) return false
+  return !!(m.photoUrl || m.photoFile || m.isVideoNote || m.isVideo)
+})
 
 // Stickers, big animated emoji, GIFs, loaded photos and video notes float
 // freely: no bubble background, no border, no message padding.
@@ -302,8 +324,10 @@ function onPhotoClick() {
 async function hydrateEmojis() {
   await nextTick()
   void hydrateTgsEmojis(noteRoot.value)
+  hydrateLatex(noteRoot.value)
 }
 watch(bodyHtml, hydrateEmojis)
+watch(katexVersion, hydrateEmojis)
 onMounted(hydrateEmojis)
 onBeforeUnmount(() => destroyTgsEmojis(noteRoot.value))
 // Reserve the real photo ratio while the file downloads, so a late thumbnail
@@ -372,9 +396,15 @@ async function playNote() {
   }
 }
 
+async function requestNote() {
+  emit('video-note', props.msg)
+  await nextTick()
+  noteRoot.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
 async function toggleNote() {
   if (!props.msg.videoUrl) {
-    emit('video-note', props.msg)
+    await requestNote()
     return
   }
   const el = noteVideoRef.value
@@ -383,6 +413,36 @@ async function toggleNote() {
     await el.play().catch(() => {})
   } else {
     el.pause()
+  }
+}
+
+// A round video without caption, forward or gift: render it without the
+// gradient ring around the circle.
+const onlyNote = computed(
+  () =>
+    !!props.msg.isVideoNote &&
+    !props.msg.text &&
+    !props.msg.forward &&
+    !props.msg.giftInfo
+)
+
+async function onNoteClick() {
+  noteExpanded.value = !noteExpanded.value
+  const el = noteVideoRef.value
+  if (el) {
+    el.muted = !noteExpanded.value
+    el.volume = noteExpanded.value ? 1 : 0
+    if (noteExpanded.value) {
+      el.currentTime = 0
+      void el.play().catch(() => {})
+    }
+  }
+  if (noteExpanded.value) {
+    // Keep the enlarged circle clear of the header and pinned bar.
+    await nextTick()
+    noteRoot.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  } else if (tg.activeVideoNote?.msgId === props.msg.id) {
+    tg.activeVideoNote = null
   }
 }
 
@@ -530,11 +590,18 @@ onBeforeUnmount(() => {
       />
       <span class="min-w-0 flex-1">
         <span :class="['block truncate text-[11px] font-semibold', props.msg.isOutgoing ? 'text-white' : 'text-[#64d2ff]']">
-          {{ replyTarget?.senderName || 'Ответ на сообщение' }}
+          <span
+            v-if="replyTarget?.senderUserId"
+            class="cursor-pointer hover:underline"
+            title="Открыть профиль"
+            @click.stop="emit('profile', replyTarget.senderUserId!)"
+          >{{ replyTarget.senderName || 'Ответ на сообщение' }}</span>
+          <template v-else>{{ replyTarget?.senderName || 'Ответ на сообщение' }}</template>
         </span>
-        <span class="block truncate text-[11.5px] text-white/75">
-          {{ replyTarget?.text || (replyTarget?.photoUrl ? 'Фото' : replyTarget?.isVideo ? 'Видео' : 'Сообщение') }}
-        </span>
+        <span
+          class="block truncate text-[11.5px] text-white/75"
+          v-html="renderEmojiText(replyTarget?.text || (replyTarget?.photoUrl ? 'Фото' : replyTarget?.isVideo ? 'Видео' : 'Сообщение'))"
+        />
       </span>
     </button>
 
@@ -811,11 +878,14 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-else-if="props.msg.photoUrl || props.msg.photoFile || props.msg.isVideoNote || props.msg.isVideo" class="relative min-w-0 max-w-full">
+    <div v-else-if="showPhotoBlock" class="relative min-w-0 max-w-full">
       <div v-if="props.msg.isVideoNote" class="flex flex-col items-center">
         <div
           :class="[
-            'relative rounded-full bg-gradient-to-br from-[#64d2ff]/50 via-[#0a84ff]/35 to-[#bf5af2]/50 p-[2px] shadow-[0_10px_32px_rgba(0,0,0,0.45)] transition-all duration-300 hover:from-[#64d2ff]/70 hover:to-[#bf5af2]/70',
+            'relative rounded-full transition-all duration-300',
+            onlyNote
+              ? 'shadow-[0_10px_32px_rgba(0,0,0,0.45)]'
+              : 'bg-gradient-to-br from-[#64d2ff]/50 via-[#0a84ff]/35 to-[#bf5af2]/50 p-[2px] shadow-[0_10px_32px_rgba(0,0,0,0.45)] hover:from-[#64d2ff]/70 hover:to-[#bf5af2]/70',
             noteExpanded ? 'h-60 w-60' : 'h-44 w-44',
           ]"
         >
@@ -829,7 +899,7 @@ onBeforeUnmount(() => {
               :muted="!noteExpanded"
               loop
               playsinline
-              @click="noteExpanded = !noteExpanded; if (noteVideoRef) { noteVideoRef.muted = !noteExpanded; noteVideoRef.volume = noteExpanded ? 1 : 0; if (noteExpanded) { noteVideoRef.currentTime = 0; void noteVideoRef.play() } else if (tg.activeVideoNote?.msgId === props.msg.id) { tg.activeVideoNote = null } }"
+              @click="onNoteClick"
               @timeupdate="if (noteExpanded && noteVideoRef) { const d = noteVideoRef.duration || props.msg.videoNoteDuration || 1; tg.activeVideoNote = { msgId: props.msg.id, senderName: props.msg.senderName || 'Видеосообщение', currentTime: noteVideoRef.currentTime, duration: d, progress: Math.min(1, noteVideoRef.currentTime / d) } }"
               @play="notePlaying = true"
               @pause="notePlaying = false"
@@ -847,7 +917,7 @@ onBeforeUnmount(() => {
               type="button"
               class="absolute inset-0 flex items-center justify-center bg-black/25 transition hover:bg-black/10"
               title="Загрузить видеосообщение"
-              @click="emit('video-note', props.msg)"
+              @click="requestNote"
             >
               <span v-if="props.msg.videoLoading" class="flex flex-col items-center gap-1.5">
                 <span class="h-9 w-9 animate-spin rounded-full border-2 border-white/25 border-t-white" />
@@ -998,6 +1068,7 @@ onBeforeUnmount(() => {
         v-if="props.msg.text && !(props.msg.isVoiceNote && props.msg.text === '[VoiceNote]')"
         class="message-text rich-text min-w-0 flex-1 whitespace-pre-wrap break-words"
         v-html="bodyHtml"
+        @click="onRichTextClick"
       />
       <span
         v-if="!props.feed && !props.msg.isAnimatedEmoji && !props.msg.isSticker"

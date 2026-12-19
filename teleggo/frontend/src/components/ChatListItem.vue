@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useTelegramStore, type ChatItem } from '../stores/telegram'
 import { formatTime, getInitials } from '../utils/format'
+import { renderEmojiText } from '../utils/emoji'
 import ChatActionLabel from './ChatActionLabel.vue'
 
 const props = defineProps<{ chat: ChatItem }>()
@@ -14,8 +15,15 @@ const menu = ref<{ x: number; y: number } | null>(null)
 const menuEl = ref<HTMLElement | null>(null)
 const deleteArmed = ref(false)
 
+const isSelfChat = computed(
+  () => !!props.chat.privateUserId && props.chat.privateUserId === tg.me?.id
+)
+const canOpenProfile = computed(() => !!props.chat.privateUserId && !isSelfChat.value)
+
 const isOnline = () =>
-  !!props.chat.privateUserId && tg.userStatuses[props.chat.privateUserId] === 'в сети'
+  !isSelfChat.value &&
+  !!props.chat.privateUserId &&
+  tg.userStatuses[props.chat.privateUserId] === 'в сети'
 
 onMounted(() => {
   if (props.chat.avatarUrl) return
@@ -140,10 +148,10 @@ const menuItemClass =
       type="button"
       :class="[
         'relative h-12 w-12 shrink-0 rounded-full transition',
-        chat.isPrivate ? 'hover:ring-2 hover:ring-[#0a84ff]/60' : '',
+        canOpenProfile ? 'hover:ring-2 hover:ring-[#0a84ff]/60' : '',
       ]"
-      :title="chat.isPrivate ? 'Открыть профиль' : chat.title"
-      @click.stop="chat.privateUserId ? tg.openUserProfile(chat.privateUserId) : tg.selectChat(chat.id)"
+      :title="canOpenProfile ? 'Открыть профиль' : chat.title"
+      @click.stop="canOpenProfile ? tg.openUserProfile(chat.privateUserId!) : tg.selectChat(chat.id)"
     >
       <img
         v-if="chat.avatarUrl"
@@ -229,9 +237,12 @@ const menuItemClass =
             >
               <ChatActionLabel :text="tg.typingChats[chat.id] || ''" />
             </span>
-            <span v-else key="preview" class="chat-preview-text truncate">
-              {{ chat.lastMessage || (chat.lastMessagePhotoUrl ? '' : 'Нет сообщений') }}
-            </span>
+            <span
+              v-else
+              key="preview"
+              class="chat-preview-text truncate"
+              v-html="renderEmojiText(chat.lastMessage || (chat.lastMessagePhotoUrl ? '' : 'Нет сообщений'))"
+            />
           </Transition>
         </span>
         <span class="flex shrink-0 items-center gap-1.5">

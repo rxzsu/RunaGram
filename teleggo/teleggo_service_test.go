@@ -406,7 +406,7 @@ func TestServeLocalMediaHeadersAndMissingPath(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rr.Code)
 	}
-	if got := rr.Header().Get("Cache-Control"); got != "private, max-age=3600" {
+	if got := rr.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
 		t.Errorf("Cache-Control = %q", got)
 	}
 	if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "*" {
@@ -590,6 +590,9 @@ func TestMediaServerServesAllowedFile(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
+	if cc := resp.Header.Get("Cache-Control"); !strings.Contains(cc, "immutable") || !strings.Contains(cc, "max-age=31536000") {
+		t.Fatalf("Cache-Control = %q, want long-lived immutable", cc)
+	}
 	body := make([]byte, 6)
 	if _, err := resp.Body.Read(body); err != nil && string(body) != "served" {
 		t.Fatalf("body = %q, %v", body, err)
@@ -603,5 +606,35 @@ func TestMediaServerServesAllowedFile(t *testing.T) {
 	resp2.Body.Close()
 	if resp2.StatusCode != http.StatusNotFound {
 		t.Fatalf("outside status = %d, want 404", resp2.StatusCode)
+	}
+}
+
+func TestSendRawBatchGuards(t *testing.T) {
+	s := &TeleggoService{}
+	if err := s.SendRawBatch([]string{`{"@type":"getMe"}`}); err == nil {
+		t.Fatal("SendRawBatch without a client must fail")
+	}
+}
+
+func TestEmitUpdateWithoutAppIsNoop(t *testing.T) {
+	// Bare struct (no channels, no app): must not panic or block.
+	s := &TeleggoService{}
+	s.emitUpdate(`[{"@type":"updateX"}]`)
+	s.emitUpdate("")
+
+	// Shutdown on a bare struct is idempotent and safe without an emitter.
+	s.Shutdown()
+	s.Shutdown()
+}
+
+func TestShutdownStopsEmitter(t *testing.T) {
+	s := NewTeleggoService()
+	s.Shutdown()
+	// Second shutdown must not close the stop channel twice.
+	s.Shutdown()
+	select {
+	case _, ok := <-s.emitCh:
+		_ = ok
+	case <-time.After(50 * time.Millisecond):
 	}
 }

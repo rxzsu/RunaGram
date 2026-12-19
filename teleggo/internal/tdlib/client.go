@@ -133,6 +133,11 @@ func (c *Client) ReceiveLoopBatched(flush func(batchJSON string), window time.Du
 			return
 		}
 		batch := "[" + strings.Join(parts, ",") + "]"
+		// Drop references so the (potentially large) update strings can be
+		// collected while the backing array is reused.
+		for i := range parts {
+			parts[i] = ""
+		}
 		parts = parts[:0]
 		flush(batch)
 	}

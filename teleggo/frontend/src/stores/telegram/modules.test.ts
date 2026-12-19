@@ -539,3 +539,253 @@ describe('directory controller', () => {
     expect(ctx.profileFinished()).toBe(1)
   })
 })
+
+describe('search pagination', () => {
+  function makeSearch() {
+    const chatSearchResults = ref<MessageItem[]>([])
+    const chatSearchLoading = ref(false)
+    const chatSearchTotal = ref(0)
+    const ctrl = createSearchController({
+      activeChatId: ref(55),
+      activeTopicId: ref(null),
+      chatSearchResults,
+      chatSearchLoading,
+      chatSearchTotal,
+      mapMessage: (m) => ({ id: m.id, chatId: m.chat_id, isOutgoing: false, text: m.text, date: 1 }),
+    })
+    return { ctrl, chatSearchResults, chatSearchLoading, chatSearchTotal }
+  }
+
+  test('loads pages of 20 and appends results without duplicates', () => {
+    const ctx = makeSearch()
+    ctx.ctrl.searchChatMessages(55, 'hi')
+    expect(sentCalls[0]).toMatchObject({
+      '@type': 'searchChatMessages',
+      chat_id: 55,
+      query: 'hi',
+      from_message_id: 0,
+      limit: 20,
+      '@extra': 'search:55:1',
+    })
+
+    ctx.ctrl.applySearchResponse('search:55:1', {
+      messages: [{ id: 10, chat_id: 55, text: 'a' }, { id: 9, chat_id: 55, text: 'b' }],
+      total_count: 4,
+      next_from_message_id: 9,
+    })
+    expect(ctx.chatSearchResults.value.map((m) => m.id)).toEqual([10, 9])
+    expect(ctx.chatSearchTotal.value).toBe(4)
+    expect(ctx.ctrl.chatSearchHasMore.value).toBe(true)
+
+    ctx.ctrl.loadMoreChatSearch()
+    expect(sentCalls[1]).toMatchObject({
+      '@type': 'searchChatMessages',
+      from_message_id: 9,
+      limit: 20,
+      '@extra': 'search:55:1',
+    })
+    expect(ctx.ctrl.chatSearchLoadingMore.value).toBe(true)
+    // A second load while the page is in flight is ignored.
+    ctx.ctrl.loadMoreChatSearch()
+    expect(sentCalls).toHaveLength(2)
+
+    ctx.ctrl.applySearchResponse('search:55:1', {
+      messages: [
+        { id: 9, chat_id: 55, text: 'dup' },
+        { id: 8, chat_id: 55, text: 'c' },
+        { id: 7, chat_id: 55, text: 'd' },
+      ],
+      total_count: 4,
+      next_from_message_id: 0,
+    })
+    expect(ctx.chatSearchResults.value.map((m) => m.id)).toEqual([10, 9, 8, 7])
+    expect(ctx.ctrl.chatSearchHasMore.value).toBe(false)
+    expect(ctx.ctrl.chatSearchLoadingMore.value).toBe(false)
+
+    // Nothing left to load.
+    ctx.ctrl.loadMoreChatSearch()
+    expect(sentCalls).toHaveLength(2)
+  })
+
+  test('hasMore stays true until total_count is reached and resets on clear', () => {
+    const ctx = makeSearch()
+    ctx.ctrl.searchChatMessages(55, 'hi')
+    ctx.ctrl.applySearchResponse('search:55:1', {
+      messages: [{ id: 10, chat_id: 55, text: 'a' }],
+      total_count: 30,
+      next_from_message_id: 10,
+    })
+    expect(ctx.ctrl.chatSearchHasMore.value).toBe(true)
+
+    ctx.ctrl.clearChatSearch()
+    expect(ctx.ctrl.chatSearchHasMore.value).toBe(false)
+    expect(ctx.ctrl.chatSearchLoadingMore.value).toBe(false)
+    expect(ctx.chatSearchResults.value).toEqual([])
+    ctx.ctrl.loadMoreChatSearch()
+    expect(sentCalls).toHaveLength(1)
+
+    // A new query resets pagination and starts from the first page.
+    ctx.ctrl.searchChatMessages(55, 'other')
+    expect(sentCalls[1]).toMatchObject({ query: 'other', from_message_id: 0, limit: 20 })
+  })
+})
+
+describe('giftAnimKind', () => {
+  test('maps sticker formats to animation kinds', async () => {
+    const { giftAnimKind } = await import('./helpers')
+    expect(giftAnimKind({ format: { '@type': 'stickerFormatTgs' }, sticker: { id: 1 } })).toBe('tgs')
+    expect(giftAnimKind({ format: { '@type': 'stickerFormatWebm' }, sticker: { id: 2 } })).toBe('video')
+    expect(giftAnimKind({ format: { '@type': 'stickerFormatWebp' }, sticker: { id: 3 } })).toBe('image')
+    expect(giftAnimKind({ sticker: { id: 4 } })).toBe('image')
+    expect(giftAnimKind({ thumbnail: { file: { id: 5 } } })).toBeUndefined()
+    expect(giftAnimKind(null)).toBeUndefined()
+  })
+})
+
+describe('stickers: sending payloads', () => {
+  function makeStickers(activeTopicId: number | null = null) {
+    return createStickersController({
+      stickerSets: ref<StickerSetSummary[]>([]),
+      stickerSetItems: ref<Record<string, StickerItem[]>>({}),
+      stickerSetsLoading: ref(false),
+      savedAnimations: ref<SavedAnimationItem[]>([]),
+      savedAnimationsLoading: ref(false),
+      giftImages: ref<Record<number, string>>({}),
+      activeTopicId: ref(activeTopicId),
+      ensureGiftImage: () => {},
+    })
+  }
+
+  test('sendSticker wraps the file in inputSticker and keeps the emoji', async () => {
+    const ctrl = makeStickers()
+    await ctrl.sendSticker(10, {
+      fileId: 501,
+      thumbFileId: 501,
+      width: 512,
+      height: 512,
+      emoji: '😺',
+      isAnimated: true,
+      isVideo: false,
+    })
+    expect(sentCalls.at(-1)).toEqual({
+      '@type': 'sendMessage',
+      chat_id: 10,
+      input_message_content: {
+        '@type': 'inputMessageSticker',
+        sticker: {
+          '@type': 'inputSticker',
+          sticker: { '@type': 'inputFileId', id: 501 },
+          thumbnail: null,
+          width: 512,
+          height: 512,
+        },
+        emoji: '😺',
+      },
+    })
+  })
+
+  test('sendAnimation wraps the file in inputAnimation and passes the forum topic', async () => {
+    const ctrl = makeStickers(7)
+    await ctrl.sendAnimation(10, {
+      fileId: 601,
+      thumbFileId: 600,
+      width: 320,
+      height: 240,
+      duration: 3,
+    })
+    expect(sentCalls.at(-1)).toEqual({
+      '@type': 'sendMessage',
+      chat_id: 10,
+      topic_id: { '@type': 'messageTopicForum', forum_topic_id: 7 },
+      input_message_content: {
+        '@type': 'inputMessageAnimation',
+        animation: {
+          '@type': 'inputAnimation',
+          animation: { '@type': 'inputFileId', id: 601 },
+          thumbnail: null,
+          added_sticker_file_ids: [],
+          duration: 3,
+          width: 320,
+          height: 240,
+        },
+        caption: null,
+        show_caption_above_media: false,
+        has_spoiler: false,
+      },
+    })
+  })
+})
+
+describe('stickers: sending payloads', () => {
+  function makeStickers(activeTopicId: number | null = null) {
+    return createStickersController({
+      stickerSets: ref<StickerSetSummary[]>([]),
+      stickerSetItems: ref<Record<string, StickerItem[]>>({}),
+      stickerSetsLoading: ref(false),
+      savedAnimations: ref<SavedAnimationItem[]>([]),
+      savedAnimationsLoading: ref(false),
+      giftImages: ref<Record<number, string>>({}),
+      activeTopicId: ref(activeTopicId),
+      ensureGiftImage: () => {},
+    })
+  }
+
+  test('sendSticker wraps the file in inputSticker and keeps the emoji', async () => {
+    const ctrl = makeStickers()
+    await ctrl.sendSticker(10, {
+      fileId: 501,
+      thumbFileId: 501,
+      width: 512,
+      height: 512,
+      emoji: '😺',
+      isAnimated: true,
+      isVideo: false,
+    })
+    expect(sentCalls.at(-1)).toEqual({
+      '@type': 'sendMessage',
+      chat_id: 10,
+      input_message_content: {
+        '@type': 'inputMessageSticker',
+        sticker: {
+          '@type': 'inputSticker',
+          sticker: { '@type': 'inputFileId', id: 501 },
+          thumbnail: null,
+          width: 512,
+          height: 512,
+        },
+        emoji: '😺',
+      },
+    })
+  })
+
+  test('sendAnimation wraps the file in inputAnimation and passes the forum topic', async () => {
+    const ctrl = makeStickers(7)
+    await ctrl.sendAnimation(10, {
+      fileId: 601,
+      thumbFileId: 600,
+      width: 320,
+      height: 240,
+      duration: 3,
+    })
+    expect(sentCalls.at(-1)).toEqual({
+      '@type': 'sendMessage',
+      chat_id: 10,
+      topic_id: { '@type': 'messageTopicForum', forum_topic_id: 7 },
+      input_message_content: {
+        '@type': 'inputMessageAnimation',
+        animation: {
+          '@type': 'inputAnimation',
+          animation: { '@type': 'inputFileId', id: 601 },
+          thumbnail: null,
+          added_sticker_file_ids: [],
+          duration: 3,
+          width: 320,
+          height: 240,
+        },
+        caption: null,
+        show_caption_above_media: false,
+        has_spoiler: false,
+      },
+    })
+  })
+})

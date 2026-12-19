@@ -56,26 +56,32 @@ for (const line of lines) {
   methods.push({ name, params, ret })
 }
 
+// The 1100+ wrappers are tiny but a plain object literal defeats tree-shaking:
+// every method would be bundled and allocated on startup. A proxy builds each
+// wrapper on first use, keeping the generated module ~30 lines.
 const out: string[] = [
   '// Auto-generated from td_api.tl — do not edit manually',
+  '// Run: bun scripts/gen_tdlib.ts',
   "import { TeleggoService } from '../../bindings/teleggo'",
   '',
-  'export const tdlib = {',
+  `// ${methods.length} TDLib functions from td_api.tl`,
+  'type TdlibMethod = (params?: Record<string, any>) => Promise<any>',
+  '',
+  'const methods = new Map<string, TdlibMethod>()',
+  '',
+  'export const tdlib = new Proxy({} as Record<string, TdlibMethod>, {',
+  '  get(_target, prop) {',
+  "    if (typeof prop !== 'string') return undefined",
+  '    let fn = methods.get(prop)',
+  '    if (!fn) {',
+  '      fn = (params?: Record<string, any>) =>',
+  "        TeleggoService.SendRaw(JSON.stringify({ '@type': prop, ...(params ?? {}) }))",
+  '      methods.set(prop, fn)',
+  '    }',
+  '    return fn',
+  '  },',
+  '})',
+  '',
 ]
 
-for (const m of methods) {
-  if (m.params.length === 0) {
-    out.push(`  ${m.name}: () => TeleggoService.SendRaw(JSON.stringify({ '@type': '${m.name}' })),`)
-  } else {
-    const fields = m.params.map((p) => `${p.name}?: ${p.type}`).join('; ')
-    out.push(
-      `  ${m.name}: (params: { ${fields} }) => TeleggoService.SendRaw(JSON.stringify({ '@type': '${m.name}', ...params })),`
-    )
-  }
-}
-
-out.push('}')
-out.push('')
-
 writeFileSync(join(outDir, 'api.ts'), out.join('\n'), 'utf-8')
-console.log(`Generated ${methods.length} TDLib methods -> frontend/src/tdlib/api.ts`)

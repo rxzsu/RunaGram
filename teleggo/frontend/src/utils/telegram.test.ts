@@ -240,6 +240,28 @@ describe('telegram utils: extra coverage', () => {
     expect(formatUserStatus({ '@type': 'userStatusEmpty' })).toBe('')
   })
 
+  test('lastMessageInfo previews stickers and GIFs without raw labels', () => {
+    expect(lastMessageInfo({ '@type': 'messageSticker', sticker: { emoji: '😺' } })).toEqual({
+      text: '😺',
+    })
+    expect(lastMessageInfo({ '@type': 'messageSticker', sticker: {} })).toEqual({ text: 'Стикер' })
+    expect(
+      lastMessageInfo({ '@type': 'messageAnimation', caption: { text: 'gif cap' }, animation: {} })
+    ).toEqual({ text: 'gif cap' })
+    expect(lastMessageInfo({ '@type': 'messageAnimation', animation: {} })).toEqual({ text: 'GIF' })
+  })
+
+  test('lastMessageInfo previews stickers and GIFs without raw labels', () => {
+    expect(lastMessageInfo({ '@type': 'messageSticker', sticker: { emoji: '😺' } })).toEqual({
+      text: '😺',
+    })
+    expect(lastMessageInfo({ '@type': 'messageSticker', sticker: {} })).toEqual({ text: 'Стикер' })
+    expect(
+      lastMessageInfo({ '@type': 'messageAnimation', caption: { text: 'gif cap' }, animation: {} })
+    ).toEqual({ text: 'gif cap' })
+    expect(lastMessageInfo({ '@type': 'messageAnimation', animation: {} })).toEqual({ text: 'GIF' })
+  })
+
   test('lastMessageInfo flattens rich messages', () => {
     const info = lastMessageInfo({
       '@type': 'messageRichMessage',

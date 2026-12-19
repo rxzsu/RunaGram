@@ -84,7 +84,7 @@ describe('customEmoji TGS hydration', () => {
     expect(animations).toHaveLength(1)
     expect(animations[0].options).toMatchObject({
       container: el,
-      renderer: 'canvas',
+      renderer: 'svg',
       loop: true,
       autoplay: true,
       animationData: { v: '5.7.4', layers: [] },

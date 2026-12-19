@@ -86,6 +86,12 @@ export function lastMessageInfo(content: any): { text: string; photoUrl?: string
   if (content?.['@type'] === 'messageVideoNote') {
     return { text: '', photoUrl: minithumbnailUrl(content.video_note) }
   }
+  if (content?.['@type'] === 'messageSticker') {
+    return { text: content.sticker?.emoji || 'Стикер' }
+  }
+  if (content?.['@type'] === 'messageAnimation') {
+    return { text: content.caption?.text || 'GIF' }
+  }
   if (content?.['@type'] === 'messagePhoto' || content?.['@type'] === 'messageVideo') {
     return {
       text: content.caption?.text || '',

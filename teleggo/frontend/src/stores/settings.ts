@@ -14,6 +14,11 @@ export interface AppSettings {
   blurEnabled: boolean
   language: 'ru' | 'en'
   sidebarWidth: number
+  // Feature: show the animated dog mascot instead of "@" near usernames.
+  dogUsername: boolean
+  // Set once the user toggles the feature; lets us ignore the old default
+  // value that may already be persisted in localStorage.
+  dogUsernameTouched?: boolean
 }
 
 const STORAGE_KEY = 'teleggo:settings:v1'
@@ -31,13 +36,19 @@ const DEFAULTS: AppSettings = {
   blurEnabled: true,
   language: 'ru',
   sidebarWidth: 300,
+  dogUsername: false,
 }
 
 function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return { ...DEFAULTS }
-    return { ...DEFAULTS, ...JSON.parse(raw) }
+    const parsed = JSON.parse(raw) || {}
+    const merged: AppSettings = { ...DEFAULTS, ...parsed }
+    // The dog feature used to default to on. Unless the user actually flipped
+    // the switch, fall back to the plain "@" default.
+    if (!parsed.dogUsernameTouched) merged.dogUsername = DEFAULTS.dogUsername
+    return merged
   } catch {
     return { ...DEFAULTS }
   }

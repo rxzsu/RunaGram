@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
-import { formatCount, formatFeedDate } from '../utils/format'
-import { escapeHtml, resolveEmojiHtml } from '../utils/richtext'
+import { formatCount, formatFeedDateShort } from '../utils/format'
+import { escapeHtml, hydrateLatex, katexVersion, resolveEmojiHtml } from '../utils/richtext'
+import { renderEmojiHtml } from '../utils/emoji'
 import { destroyTgsEmojis, hydrateTgsEmojis } from '../utils/customEmoji'
 import ForwardHeader from './ForwardHeader.vue'
 import MessageActions from './MessageActions.vue'
@@ -40,6 +41,17 @@ const photoExtraClass = computed(() => {
   if (isSpoilerHidden.value) return `${base} blur-2xl scale-110`
   return blurred ? `${base} blur-sm` : ''
 })
+function onRichTextClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null
+  const link = target?.closest?.('a') as HTMLAnchorElement | null
+  if (!link) return
+  const href = link.getAttribute('href') || ''
+  if (href && tg.openTelegramLink(href)) {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+}
+
 function onPhotoClick() {
   if (isSpoilerHidden.value) {
     spoilerRevealed.value = true
@@ -127,14 +139,18 @@ const emit = defineEmits<{
 
 const tg = useTelegramStore()
 const bodyHtml = computed(() =>
-  resolveEmojiHtml(props.msg.html ?? escapeHtml(props.msg.text), tg.customEmojiAssets)
+  renderEmojiHtml(
+    resolveEmojiHtml(props.msg.html ?? escapeHtml(props.msg.text), tg.customEmojiAssets)
+  )
 )
 const noteRoot = ref<HTMLElement | null>(null)
 async function hydrateEmojis() {
   await nextTick()
   void hydrateTgsEmojis(noteRoot.value)
+  hydrateLatex(noteRoot.value)
 }
 watch(bodyHtml, hydrateEmojis)
+watch(katexVersion, hydrateEmojis)
 onMounted(hydrateEmojis)
 onBeforeUnmount(() => destroyTgsEmojis(noteRoot.value))
 const photoStyle = computed(() =>
@@ -145,11 +161,37 @@ const photoStyle = computed(() =>
 const noteVideoRef = ref<HTMLVideoElement | null>(null)
 let noteObserver: IntersectionObserver | null = null
 
-function toggleNoteVideo() {
+// A channel post that consists of a round video only: no caption, forward or
+// gift. Such posts are rendered without the card frame around them.
+const onlyNote = computed(
+  () =>
+    !!props.msg.isVideoNote &&
+    !props.msg.text &&
+    !props.msg.forward &&
+    !props.msg.giftInfo
+)
+
+async function onNoteClick() {
   const el = noteVideoRef.value
-  if (!el) return
-  if (el.paused) void el.play().catch(() => {})
-  else el.pause()
+  if (!el) {
+    emit('video-note', props.msg)
+    await nextTick()
+    noteRoot.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    return
+  }
+  noteExpanded.value = !noteExpanded.value
+  el.muted = !noteExpanded.value
+  el.volume = noteExpanded.value ? 1 : 0
+  if (noteExpanded.value) {
+    el.currentTime = 0
+    void el.play().catch(() => {})
+    // The expanded circle is taller than the collapsed one: center it in the
+    // viewport so it never ends up hidden under the pinned bar or header.
+    await nextTick()
+    noteRoot.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  } else if (tg.activeVideoNote?.msgId === props.msg.id) {
+    tg.activeVideoNote = null
+  }
 }
 
 onMounted(() => {
@@ -184,7 +226,14 @@ onBeforeUnmount(() => {
     @dblclick="onDoubleClick"
     class="msg-bubble group relative flex w-full min-w-0 max-w-[440px] items-end gap-1.5 self-start"
   >
-    <div class="min-w-0 flex-1 overflow-hidden rounded-[16px] border border-white/[0.06] bg-[#18222d]/85 shadow-[0_2px_12px_rgba(0,0,0,0.24)]">
+    <div
+      :class="[
+        'min-w-0 flex-1 overflow-hidden rounded-[16px]',
+        onlyNote
+          ? 'bg-transparent'
+          : 'border border-white/[0.06] bg-[#18222d]/85 shadow-[0_2px_12px_rgba(0,0,0,0.24)]',
+      ]"
+    >
       <div v-if="channelTitle" class="px-3 pt-2 text-[12px] font-semibold leading-tight text-[#64d2ff]">
         {{ channelTitle }}
       </div>
@@ -223,8 +272,26 @@ onBeforeUnmount(() => {
           </span>
         </div>
       </div>
-      <div v-if="props.msg.photoUrl || props.msg.isVideoNote" class="relative">
-        <template v-if="props.msg.isVideoNote">
+      <div v-if="props.msg.photoUrl || props.msg.isVideoNote || props.msg.isAnimation" class="relative">
+        <template v-if="props.msg.isAnimation">
+          <div v-if="props.msg.videoUrl" class="overflow-hidden rounded-[18px]">
+            <video
+              :src="props.msg.videoUrl"
+              autoplay
+              loop
+              muted
+              playsinline
+              class="block max-h-[360px] w-auto max-w-full rounded-[18px] object-contain"
+            />
+          </div>
+          <img
+            v-else-if="props.msg.photoUrl"
+            :src="props.msg.photoUrl"
+            alt="GIF"
+            class="block max-h-[360px] w-auto max-w-full rounded-[18px] object-contain blur-sm"
+          />
+        </template>
+        <template v-else-if="props.msg.isVideoNote">
           <div class="flex justify-center py-3">
             <div
               :class="[
@@ -241,7 +308,7 @@ onBeforeUnmount(() => {
                 loop
                 :muted="!noteExpanded"
                 playsinline
-                @click="noteExpanded = !noteExpanded; if (noteVideoRef) { noteVideoRef.muted = !noteExpanded; noteVideoRef.volume = noteExpanded ? 1 : 0; if (noteExpanded) { noteVideoRef.currentTime = 0; void noteVideoRef.play() } else if (tg.activeVideoNote?.msgId === props.msg.id) { tg.activeVideoNote = null } }"
+                @click="onNoteClick"
                 @timeupdate="if (noteExpanded && noteVideoRef) { const d = noteVideoRef.duration || props.msg.videoNoteDuration || 1; tg.activeVideoNote = { msgId: props.msg.id, senderName: tg.activeChat?.title || 'Канал', currentTime: noteVideoRef.currentTime, duration: d, progress: Math.min(1, noteVideoRef.currentTime / d) } }"
               />
               <img
@@ -249,7 +316,7 @@ onBeforeUnmount(() => {
                 :src="props.msg.photoUrl"
                 alt="Видеосообщение"
                 class="h-full w-full cursor-pointer rounded-full object-cover opacity-90"
-                @click="emit('video-note', props.msg)"
+                @click="onNoteClick"
               />
               <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
                 <span
@@ -308,7 +375,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="props.msg.text" class="min-w-0 px-3 pt-1">
-        <span class="message-text rich-text block min-w-0 whitespace-pre-wrap break-words text-[13.5px] leading-[1.35] text-white/95" v-html="bodyHtml" />
+        <span class="message-text rich-text block min-w-0 whitespace-pre-wrap break-words text-[13.5px] leading-[1.35] text-white/95" v-html="bodyHtml" @click="onRichTextClick" />
       </div>
 
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-1.5 pt-1.5 text-[11px] text-white/45">
@@ -336,6 +403,22 @@ onBeforeUnmount(() => {
           >
             +
           </button>
+          <!-- Circle-only posts show comments right next to the reactions. -->
+          <button
+            v-if="onlyNote && props.msg.commentCount !== undefined && props.msg.commentCount > 0"
+            type="button"
+            :title="formatCommentLabel(props.msg.commentCount)"
+            class="flex h-[22px] items-center gap-1 rounded-full bg-white/[0.08] px-2 text-[11px] font-medium text-[#64d2ff] ring-1 ring-white/[0.07] transition hover:bg-white/[0.14] active:scale-95"
+            @click.stop="emit('comments')"
+          >
+            <svg class="h-3.5 w-3.5 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M21 12a8 8 0 01-8 8H7l-4 3V12a8 8 0 018-8h2a8 8 0 018 8z" stroke-linejoin="round" />
+            </svg>
+            <span class="tabular-nums">{{ props.msg.commentCount }}</span>
+            <svg class="h-3 w-3 text-white/40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
         </div>
 
         <div class="ml-auto flex shrink-0 items-center gap-1.5 tabular-nums text-[10px] text-white/45">
@@ -349,12 +432,12 @@ onBeforeUnmount(() => {
           <span v-if="props.msg.authorSignature" class="max-w-[100px] truncate text-white/50">
             {{ props.msg.authorSignature }},
           </span>
-          <span>{{ formatFeedDate(props.msg.date) }}</span>
+          <span>{{ formatFeedDateShort(props.msg.date) }}</span>
         </div>
       </div>
 
       <button
-        v-if="props.msg.commentCount !== undefined && props.msg.commentCount > 0"
+        v-if="!onlyNote && props.msg.commentCount !== undefined && props.msg.commentCount > 0"
         type="button"
         class="flex w-full items-center justify-between border-t border-white/[0.07] px-3 py-1.5 text-[11.5px] font-medium text-[#64d2ff] transition hover:bg-white/[0.04]"
         @click="emit('comments')"

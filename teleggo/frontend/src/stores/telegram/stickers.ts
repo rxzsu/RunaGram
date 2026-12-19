@@ -48,10 +48,18 @@ export function createStickersController(deps: StickersDeps) {
         : {}),
       input_message_content: {
         '@type': 'inputMessageAnimation',
-        animation: { '@type': 'inputFileId', id: item.fileId },
-        width: item.width,
-        height: item.height,
-        duration: item.duration,
+        animation: {
+          '@type': 'inputAnimation',
+          animation: { '@type': 'inputFileId', id: item.fileId },
+          thumbnail: null,
+          added_sticker_file_ids: [],
+          duration: item.duration,
+          width: item.width,
+          height: item.height,
+        },
+        caption: null,
+        show_caption_above_media: false,
+        has_spoiler: false,
       },
     } as any)
   }
@@ -79,9 +87,13 @@ export function createStickersController(deps: StickersDeps) {
         : {}),
       input_message_content: {
         '@type': 'inputMessageSticker',
-        sticker: { '@type': 'inputFileId', id: item.fileId },
-        width: item.width,
-        height: item.height,
+        sticker: {
+          '@type': 'inputSticker',
+          sticker: { '@type': 'inputFileId', id: item.fileId },
+          thumbnail: null,
+          width: item.width,
+          height: item.height,
+        },
         emoji: item.emoji,
       },
     } as any)

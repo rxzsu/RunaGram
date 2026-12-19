@@ -1,4 +1,27 @@
-import katex from 'katex'
+import { ref } from 'vue'
+
+// KaTeX (~260 KB + fonts) is loaded on first use instead of at startup: most
+// chats never contain a formula. renderLatex reads katexVersion so the message
+// that triggered the load re-renders with real math once the chunk arrives.
+type KatexInstance = typeof import('katex')['default']
+let katexMod: KatexInstance | null = null
+let katexPromise: Promise<void> | null = null
+export const katexVersion = ref(0)
+
+export function ensureKatex(): Promise<void> {
+  if (katexMod) return Promise.resolve()
+  if (!katexPromise) {
+    katexPromise = import('katex')
+      .then((mod) => {
+        katexMod = mod.default
+        katexVersion.value += 1
+      })
+      .catch(() => {
+        katexPromise = null
+      })
+  }
+  return katexPromise
+}
 
 export function escapeHtml(value: string): string {
   return value
@@ -17,11 +40,40 @@ function safeUrl(url: string): string | null {
 }
 
 export function renderLatex(expression: string, displayMode = false): string {
+  void katexVersion.value
+  const katex = katexMod
+  if (!katex) {
+    void ensureKatex()
+    // Placeholder that hydrateLatex() upgrades in place once KaTeX arrives,
+    // so messages mapped before the chunk loaded still get real math.
+    const src = escapeHtml(expression ?? '')
+    return `<span class="rt-math-pending" data-latex="${src}" data-display="${displayMode ? '1' : '0'}">${src}</span>`
+  }
   try {
     return katex.renderToString(expression ?? '', { throwOnError: false, displayMode, trust: false })
   } catch {
     return `<code>${escapeHtml(expression ?? '')}</code>`
   }
+}
+
+// Replaces pending math placeholders inside rendered message HTML with KaTeX
+// markup. Safe to call repeatedly; it is a no-op until KaTeX has loaded.
+export function hydrateLatex(root: HTMLElement | null | undefined): void {
+  if (!root || !katexMod) return
+  const katex = katexMod
+  root.querySelectorAll<HTMLElement>('[data-latex]').forEach((el) => {
+    const expression = el.dataset.latex ?? ''
+    const displayMode = el.dataset.display === '1'
+    try {
+      el.outerHTML = katex.renderToString(expression, {
+        throwOnError: false,
+        displayMode,
+        trust: false,
+      })
+    } catch {
+      // Keep the plain placeholder text on unexpected KaTeX failures.
+    }
+  })
 }
 
 function entityTag(entity: any): { open: string; close: string } | null {

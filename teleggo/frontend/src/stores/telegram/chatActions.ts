@@ -19,6 +19,8 @@ interface ChatActionsDeps {
   chatNotifSettings: Map<number, any>
   refreshChatListState: (chatId: number) => void
   clearChatPinnedState: (chatId: number) => void
+  // Invalidates readers of the shallow `messages` record after structural edits.
+  touchMessages?: () => void
   notifyError: (msg: string) => void
   errorMessage: (e: unknown) => string
 }
@@ -41,6 +43,7 @@ export function createChatActionsController(deps: ChatActionsDeps) {
     chatNotifSettings,
     refreshChatListState,
     clearChatPinnedState,
+    touchMessages,
     notifyError,
     errorMessage,
   } = deps
@@ -138,6 +141,7 @@ export function createChatActionsController(deps: ChatActionsDeps) {
     chatNotifSettings.delete(chatId)
     delete chats.value[chatId]
     delete messages.value[chatId]
+    touchMessages?.()
     delete pinnedMessages.value[chatId]
     delete allPinnedMessages.value[chatId]
     delete pinnedMessagesLoading.value[chatId]
@@ -229,6 +233,7 @@ export function createChatActionsController(deps: ChatActionsDeps) {
       const list = messages.value[chatId]
       if (list) {
         messages.value[chatId] = list.filter((m) => m.id !== messageId)
+        touchMessages?.()
       }
       if (pinnedMessages.value[chatId]?.id === messageId) {
         pinnedMessages.value[chatId] = null

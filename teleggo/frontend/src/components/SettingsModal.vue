@@ -4,6 +4,7 @@ import { TeleggoService } from '../../bindings/teleggo'
 import { useTelegramStore } from '../stores/telegram'
 import { useSettingsStore } from '../stores/settings'
 import { formatDateLabel, formatTime, getInitials } from '../utils/format'
+import DogMascot from './DogMascot.vue'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -48,6 +49,7 @@ const sections = computed<SectionItem[]>(() => [
   { id: 'battery', label: t('Анимации', 'Animations'), badgeBg: '#bf5af2' },
   { id: 'audio', label: t('Звук и камера', 'Audio & Camera'), badgeBg: '#5ac8fa' },
   { id: 'advanced', label: t('Данные и память', 'Data & Storage'), badgeBg: '#007aff' },
+  { id: 'features', label: t('Фичи', 'Features'), badgeBg: '#ffd60a' },
   { id: 'language', label: t('Язык', 'Language'), badgeBg: '#ff375f' },
 ])
 
@@ -388,6 +390,10 @@ function formatBytes(bytes: number | null): string {
                   <ellipse cx="12" cy="5" rx="8" ry="3" />
                   <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
                   <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
+                </template>
+                <template v-else-if="item.id === 'features'">
+                  <path d="M12 3l1.8 4.7L18.5 9l-4.7 1.8L12 15.5l-1.8-4.7L5.5 9l4.7-1.3L12 3z" />
+                  <circle cx="18.5" cy="17.5" r="2" />
                 </template>
                 <template v-else-if="item.id === 'language'">
                   <circle cx="12" cy="12" r="9" />
@@ -1063,6 +1069,37 @@ function formatBytes(bytes: number | null): string {
                   <span :class="['h-4 w-4 rounded-full bg-white transition', settings.state.autoplayVideoNotes ? 'translate-x-4' : 'translate-x-0']" />
                 </span>
               </button>
+            </div>
+          </template>
+
+          <!-- FEATURES -->
+          <template v-else-if="activeSection === 'features'">
+            <div class="space-y-3">
+              <div class="rounded-2xl border border-white/[0.06] bg-white/[0.03] p-4">
+                <div class="flex items-center gap-3">
+                  <div class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#3fa6f5]/20 p-1">
+                    <DogMascot />
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="text-[13px] font-medium text-white">{{ t('Собака вместо @', 'Dog instead of @') }}</div>
+                    <div class="mt-0.5 text-[11px] leading-snug text-white/45">
+                      {{ t('Анимированный пёс рядом с юзернеймом и в карточке коллекционного имени', 'Animated dog next to usernames and in the collectible name card') }}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    :aria-checked="settings.state.dogUsername"
+                    @click="settings.state.dogUsername = !settings.state.dogUsername; settings.state.dogUsernameTouched = true"
+                    :class="['flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition', settings.state.dogUsername ? 'bg-[#0a84ff]' : 'bg-white/15']"
+                  >
+                    <span :class="['h-4 w-4 rounded-full bg-white transition', settings.state.dogUsername ? 'translate-x-4' : 'translate-x-0']" />
+                  </button>
+                </div>
+              </div>
+              <div class="rounded-2xl border border-white/[0.06] bg-white/[0.03] px-4 py-3 text-[11px] leading-relaxed text-white/40">
+                {{ t('Фича меняет только оформление: в профиле и в карточке коллекционного юзернейма символ @ заменяется на анимированную собаку.', 'This feature only changes the look: in the profile and the collectible username card the @ symbol is replaced with the animated dog.') }}
+              </div>
             </div>
           </template>
 

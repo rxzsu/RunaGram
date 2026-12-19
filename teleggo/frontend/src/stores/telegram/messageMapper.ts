@@ -1,3 +1,4 @@
+import { shallowReactive } from 'vue'
 import type { Ref } from 'vue'
 import { tdlib } from '../../tdlib/api'
 import {
@@ -16,7 +17,7 @@ import {
   renderRichBlocks,
   richMessagePlainText,
 } from '../../utils/richtext'
-import { giftSticker } from './helpers'
+import { giftAnimKind, giftSticker } from './helpers'
 import type {
   ChatItem,
   ForwardInfo,
@@ -172,10 +173,12 @@ export function createMessageMapper(deps: MessageMapperDeps) {
         if (file) ensureGiftImage(file)
         const anim = sticker?.sticker
         if (anim?.id) ensureGiftImage(anim)
+        const animKind = giftAnimKind(sticker)
         msg.giftInfo = {
           emoji: sticker?.emoji || '🎁',
           thumbFileId: file?.id,
           animFileId: anim?.id,
+          ...(animKind ? { animKind } : {}),
           background: giftBackground(gift),
           isUpgraded,
           title: gift.title || undefined,
@@ -200,6 +203,20 @@ export function createMessageMapper(deps: MessageMapperDeps) {
       text = emoji
       html = emojiId ? emojiSpan(emojiId, emoji, true) : undefined
       if (sticker) registerCustomEmojiSticker(sticker)
+    } else if (type === 'messageSticker') {
+      // A sticker has no caption text: show its emoji instead of the raw
+      // "[Sticker]" placeholder from extractText().
+      text = content.sticker?.emoji || ''
+      html = undefined
+      msg.giftInfo = undefined
+    } else if (type === 'messageAnimation') {
+      text = content.caption?.text || ''
+      html = text ? formatTextHtml(text, content.caption?.entities) : undefined
+      msg.giftInfo = undefined
+    } else if (type === 'messageDocument' || type === 'messageAudio' || type === 'messageVoiceNote') {
+      text = content.caption?.text || ''
+      html = text ? formatTextHtml(text, content.caption?.entities) : undefined
+      msg.giftInfo = undefined
     } else if (type === 'messageVideoNote') {
       text = ''
       msg.giftInfo = undefined
@@ -331,9 +348,12 @@ export function createMessageMapper(deps: MessageMapperDeps) {
         const sticker = gift.sticker
         const file = sticker?.thumbnail?.file
         if (file) ensureGiftImage(file)
+        const animKind = giftAnimKind(sticker)
         giftInfo = {
           emoji: sticker?.emoji || '🎁',
           thumbFileId: file?.id,
+          ...(sticker?.sticker?.id ? { animFileId: sticker.sticker.id } : {}),
+          ...(animKind ? { animKind } : {}),
           background: giftBackground(gift),
         }
       }
@@ -473,7 +493,7 @@ export function createMessageMapper(deps: MessageMapperDeps) {
         } as any)
       }
     }
-    return {
+    return shallowReactive({
       id: m.id,
       chatId: m.chat_id,
       topicId: toTopicId(m.topic_id),
@@ -525,7 +545,7 @@ export function createMessageMapper(deps: MessageMapperDeps) {
           ? String(m.media_album_id)
           : undefined,
       reactions: parseReactions(m.interaction_info?.reactions?.reactions),
-    }
+    })
   }
 
   return {

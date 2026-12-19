@@ -45,6 +45,18 @@
   background: rgba(10, 132, 255, 0.45);
 }
 
+/* Apple-style emoji sprites (Telegram-like look instead of Windows font) */
+.tg-emoji {
+  display: inline-block;
+  width: 1.3em;
+  height: 1.3em;
+  margin: 0 0.03em;
+  vertical-align: -0.32em;
+  background-repeat: no-repeat;
+  background-size: 41.6em 41.6em;
+  line-height: 1;
+}
+
 /* Inline custom / animated emoji (rendered inside message HTML) */
 .rich-text .rt-emoji {
   display: inline-flex;
@@ -59,7 +71,8 @@
 }
 .rich-text .rt-emoji img,
 .rich-text .rt-emoji video,
-.rich-text .rt-emoji canvas {
+.rich-text .rt-emoji canvas,
+.rich-text .rt-emoji svg {
   display: block;
   width: 100%;
   height: 100%;
@@ -181,6 +194,9 @@
 }
 .rich-text a {
   color: #64d2ff;
+  text-decoration: none;
+}
+.rich-text a:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   collectCustomEmojiIds,
   emojiSpan,
+  ensureKatex,
   escapeHtml,
   formatTextHtml,
   renderLatex,
@@ -33,7 +34,8 @@ describe('formatTextHtml', () => {
   })
 })
 
-test('renderLatex outputs KaTeX markup', () => {
+test('renderLatex outputs KaTeX markup', async () => {
+  await ensureKatex()
   expect(renderLatex('x^2')).toContain('katex')
   expect(renderLatex('\\unknown')).toContain('katex')
 })
@@ -43,7 +45,8 @@ test('renderRichText handles rich text nodes', () => {
   expect(renderRichText({ '@type': 'richTexts', texts: [{ '@type': 'richTextPlain', text: 'a' }, { '@type': 'richTextItalic', text: { '@type': 'richTextPlain', text: 'b' } }] })).toBe('a<em>b</em>')
 })
 
-test('renderRichBlocks renders math and paragraphs', () => {
+test('renderRichBlocks renders math and paragraphs', async () => {
+  await ensureKatex()
   const html = renderRichBlocks([
     { '@type': 'pageBlockParagraph', text: { '@type': 'richTextPlain', text: 'текст' } },
     { '@type': 'pageBlockMathematicalExpression', expression: 'E=mc^2' },
@@ -247,7 +250,8 @@ describe('richtext: extra coverage', () => {
     ).toBe('<a href="https://t.me/x">ref</a>')
   })
 
-  test('renderRichText renders math and diff nodes', () => {
+  test('renderRichText renders math and diff nodes', async () => {
+    await ensureKatex()
     const math = renderRichText({
       '@type': 'richTextMathematicalExpression',
       expression: 'a+b',
@@ -360,7 +364,8 @@ describe('richtext: extra coverage', () => {
     expect(resolveEmojiHtml('', { '1': { url: 'x', kind: 'image' } })).toBe('')
   })
 
-  test('renderLatex supports display mode', () => {
+  test('renderLatex supports display mode', async () => {
+    await ensureKatex()
     expect(renderLatex('x^2', true)).toContain('katex-display')
     expect(renderLatex('', false)).toContain('katex')
   })

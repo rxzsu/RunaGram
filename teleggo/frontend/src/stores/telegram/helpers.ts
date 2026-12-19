@@ -1,3 +1,5 @@
+import type { GiftAnimKind } from './types'
+
 // Pure helper functions extracted from the main Telegram store.
 
 export const PRIVACY_SETTING_KEYS = [
@@ -36,4 +38,15 @@ export function unwrapGiftObj(sent: any): any {
 
 export function giftSticker(gift: any): any {
   return gift?.model?.sticker || gift?.sticker
+}
+
+// Resolves how the animation file of a gift sticker should be rendered. TGS
+// needs Lottie, WebM plays as a muted looping video and everything else is a
+// static image; returns undefined when the sticker has no animation file.
+export function giftAnimKind(sticker: any): GiftAnimKind | undefined {
+  if (!sticker?.sticker?.id) return undefined
+  const format = sticker?.format?.['@type']
+  if (format === 'stickerFormatTgs') return 'tgs'
+  if (format === 'stickerFormatWebm') return 'video'
+  return 'image'
 }

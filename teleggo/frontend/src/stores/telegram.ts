@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, shallowRef, computed } from 'vue'
+import { ref, shallowRef, triggerRef, computed } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { TeleggoService } from '../../bindings/teleggo'
 import { tdlib } from '../tdlib/api'
@@ -82,7 +82,20 @@ export const useTelegramStore = defineStore('telegram', () => {
   const userStatuses = ref<Record<number, string>>({})
   const typingChats = ref<Record<number, string>>({})
   const botUserIds = ref<Set<number>>(new Set())
-  const messages = ref<Record<number, MessageItem[]>>({})
+  // Messages are kept in a shallowRef: every MessageItem is already a
+  // shallowReactive proxy (see messageMapper), so field updates notify on their
+  // own, while the record and its arrays stay raw — no proxies for thousands
+  // of list entries. Structural changes go through the helpers below.
+  const messages = shallowRef<Record<number, MessageItem[]>>({})
+
+  function setChatMessages(chatId: number, list: MessageItem[]) {
+    messages.value[chatId] = list
+    triggerRef(messages)
+  }
+
+  function touchMessages() {
+    triggerRef(messages)
+  }
   const pinnedMessages = ref<Record<number, MessageItem | null>>({})
   const allPinnedMessages = ref<Record<number, MessageItem[]>>({})
   const pinnedMessagesLoading = ref<Record<number, boolean>>({})
@@ -92,6 +105,8 @@ export const useTelegramStore = defineStore('telegram', () => {
   const chatSearchResults = shallowRef<MessageItem[]>([])
   const chatSearchLoading = ref(false)
   const chatSearchTotal = ref(0)
+  // Total number of messages in the active chat/topic, keyed by historyKey().
+  const chatMessageCounts = ref<Record<string, number>>({})
   const privacyRules = ref<Record<string, 'all' | 'contacts' | 'nobody'>>({})
   const privacyLoading = ref(false)
   const privacySaving = ref<Record<string, boolean>>({})
@@ -254,7 +269,14 @@ export const useTelegramStore = defineStore('telegram', () => {
   })
 
   // ---- In-chat search ----------------------------------------------------
-  const { searchChatMessages, clearChatSearch, applySearchResponse } = createSearchController({
+  const {
+    searchChatMessages,
+    loadMoreChatSearch,
+    clearChatSearch,
+    applySearchResponse,
+    chatSearchLoadingMore,
+    chatSearchHasMore,
+  } = createSearchController({
     activeChatId,
     activeTopicId,
     chatSearchResults,
@@ -282,6 +304,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     pinnedMessagesLoading,
     pinnedMessagesError,
     mapMessage: (m) => mapMessage(m),
+    touchMessages,
     notifyError: (msg) => notifyError(msg),
     errorMessage: (e) => errorMessage(e),
   })
@@ -430,6 +453,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     chatNotifSettings,
     refreshChatListState: (id) => refreshChatListState(id),
     clearChatPinnedState,
+    touchMessages,
     notifyError: (msg) => notifyError(msg),
     errorMessage: (e) => errorMessage(e),
   })
@@ -462,13 +486,21 @@ export const useTelegramStore = defineStore('telegram', () => {
         // TDLib also sends updateNewChat for chats that live only in folders
         // or are hidden from all lists; they must never leak into "Все чаты".
         if (!c.inMainList || c.isArchived) return false
-        if (activeTab.value === 'private' && (!c.isPrivate || c.isBot || botUserIds.value.has(c.privateUserId || 0))) return false
+        if (
+          activeTab.value === 'private' &&
+          (!c.isPrivate ||
+            c.isBot ||
+            botUserIds.value.has(c.privateUserId || 0) ||
+            // Saved Messages is a private chat with yourself, not a "person".
+            (!!me.value && c.privateUserId === me.value.id))
+        ) {
+          return false
+        }
         if (activeTab.value === 'groups' && (c.isPrivate || c.isChannel)) return false
         if (activeTab.value === 'channels' && !c.isChannel) return false
         if (activeTab.value === 'unread' && c.unreadCount <= 0) return false
-        return true
+        return !q || c.title.toLowerCase().includes(q)
       })
-      .filter((c) => !q || c.title.toLowerCase().includes(q))
       .sort((a, b) => {
         if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1
         if (a.order === b.order) return 0
@@ -553,6 +585,10 @@ export const useTelegramStore = defineStore('telegram', () => {
   // the chat list hundreds of times, which is what made chat loading feel
   // endless. Parse immediately, then drain in small time-sliced batches.
   const pendingUpdates: any[] = []
+  // Index of the next unprocessed update. shift() is O(n) and startup queues
+  // thousands of updates, so the array is drained by cursor and compacted once
+  // the processed prefix gets large.
+  let pendingHead = 0
   let flushTimer: ReturnType<typeof setTimeout> | undefined
   let flushingUpdates = false
 
@@ -567,8 +603,8 @@ export const useTelegramStore = defineStore('telegram', () => {
   function flushUpdates() {
     flushingUpdates = true
     const started = performance.now()
-    while (pendingUpdates.length > 0) {
-      const update = pendingUpdates.shift()
+    while (pendingHead < pendingUpdates.length) {
+      const update = pendingUpdates[pendingHead++]
       try {
         handleUpdate(update)
       } catch (e) {
@@ -578,13 +614,32 @@ export const useTelegramStore = defineStore('telegram', () => {
       // the first chats appear immediately instead of after the whole burst.
       if (performance.now() - started >= 8) break
     }
+    if (pendingHead >= pendingUpdates.length) {
+      pendingUpdates.length = 0
+      pendingHead = 0
+    } else if (pendingHead > 1024) {
+      pendingUpdates.splice(0, pendingHead)
+      pendingHead = 0
+    }
     flushingUpdates = false
-    if (pendingUpdates.length > 0) scheduleUpdateFlush(0)
+    if (pendingHead < pendingUpdates.length) scheduleUpdateFlush(0)
   }
 
-  function enqueueRawUpdate(raw: string) {
+  function enqueueRawUpdate(raw: unknown) {
+    // Go emits batches as JSON arrays already decoded by the Wails runtime;
+    // plain JSON strings are still accepted (older builds, tests).
+    if (Array.isArray(raw)) {
+      for (const item of raw) pendingUpdates.push(item)
+      scheduleUpdateFlush()
+      return
+    }
+    if (raw && typeof raw === 'object') {
+      pendingUpdates.push(raw)
+      scheduleUpdateFlush()
+      return
+    }
     try {
-      const parsed = JSON.parse(raw)
+      const parsed = JSON.parse(String(raw))
       if (Array.isArray(parsed)) {
         for (const item of parsed) pendingUpdates.push(item)
       } else {
@@ -600,7 +655,7 @@ export const useTelegramStore = defineStore('telegram', () => {
   function bindEvents() {
     if (eventsBound) return
     eventsBound = true
-    Events.On('tdlib:update', (ev: { data: string }) => {
+    Events.On('tdlib:update', (ev: { data: unknown }) => {
       enqueueRawUpdate(ev.data)
     })
   }
@@ -720,6 +775,15 @@ export const useTelegramStore = defineStore('telegram', () => {
           break
         }
         const historyExtra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        if (historyExtra.startsWith('mention:')) {
+          notifyError('Не удалось открыть профиль по этой ссылке')
+          break
+        }
+        if (historyExtra.startsWith('msgcount:')) {
+          // Chat message counters are optional UI sugar; failures stay silent.
+          console.debug('[TDLib msgcount error]', u.message)
+          break
+        }
         if (historyExtra.startsWith('history:')) {
           // A failed history request must release the loading lock, otherwise
           // the chat stays blank forever on the next scroll to the top.
@@ -1030,7 +1094,7 @@ export const useTelegramStore = defineStore('telegram', () => {
         const list = messages.value[u.chat_id]
         if (list && Array.isArray(u.message_ids)) {
           const del = new Set<number>(u.message_ids)
-          messages.value[u.chat_id] = list.filter((m) => !del.has(m.id))
+          setChatMessages(u.chat_id, list.filter((m) => !del.has(m.id)))
           if (del.has(pinnedMessages.value[u.chat_id]?.id ?? -1)) {
             pinnedMessages.value[u.chat_id] = null
           }
@@ -1059,8 +1123,26 @@ export const useTelegramStore = defineStore('telegram', () => {
         const chatType = u.type?.['@type']
         const isCreateTarget =
           !!userId && chatType === 'chatTypePrivate' && u.type?.user_id === userId
-        applyChat(u, !chats.value[u.id] && !isCreateTarget)
+        const chatExtra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        const isMentionTarget = chatExtra.startsWith('mention:')
+        applyChat(u, !chats.value[u.id] && !isCreateTarget && !isMentionTarget)
         if (giftSenderChats.has(u.id) || forwardChatIds.has(u.id)) ensureChatAvatar(u.id)
+        if (isMentionTarget) {
+          // searchPublicChat response for a clicked @username link: open the
+          // user's profile in-app, or select a public chat/channel.
+          const targetUserId = chatType === 'chatTypePrivate' ? u.type?.user_id : undefined
+          if (targetUserId) {
+            if (me.value && targetUserId === me.value.id) {
+              closeUserProfile()
+              void selectChat(u.id)
+            } else {
+              openUserProfile(targetUserId)
+            }
+          } else {
+            void selectChat(u.id)
+          }
+          break
+        }
         if (isCreateTarget) {
           profileChatTarget = null
           if (profileChatTimer) {
@@ -1176,8 +1258,7 @@ export const useTelegramStore = defineStore('telegram', () => {
         }
         const list = messages.value[m.chat_id] ?? []
         if (!list.some((x) => x.id === m.id)) {
-          list.push(item)
-          messages.value[m.chat_id] = list
+          setChatMessages(m.chat_id, [...list, item])
         }
         if (item.isPinned) {
           pinnedMessages.value[m.chat_id] = item
@@ -1282,6 +1363,15 @@ export const useTelegramStore = defineStore('telegram', () => {
         break
       }
 
+      case 'messageCount': {
+        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
+        if (extra.startsWith('msgcount:')) {
+          const key = extra.slice(9)
+          if (key) chatMessageCounts.value[key] = Number(u.message_count) || 0
+        }
+        break
+      }
+
       case 'message': {
         const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
         if (extra.startsWith('pinned:') && u.chat_id) {
@@ -1361,8 +1451,9 @@ export const useTelegramStore = defineStore('telegram', () => {
         const incoming = mapped
           .filter((m) => !seen.has(m.id))
           .reverse()
-        messages.value[chatId] = [...incoming, ...existing]
-        const foundPinned = messages.value[chatId].find((m) => m.isPinned)
+        const next = [...incoming, ...existing]
+        setChatMessages(chatId, next)
+        const foundPinned = next.find((m) => m.isPinned)
         if (foundPinned) pinnedMessages.value[chatId] = foundPinned
 
         const visible = mapped.filter((m) => isMessageInActiveView(m))
@@ -1394,6 +1485,51 @@ export const useTelegramStore = defineStore('telegram', () => {
       profileChatTimer = undefined
     }, 10000)
     void tdlib.createPrivateChat({ user_id: userId, force: false })
+  }
+
+  function openMention(username: string) {
+    const name = (username || '').trim().replace(/^@/, '')
+    if (!name) return
+    void tdlib.searchPublicChat({
+      username: name,
+      '@extra': `mention:${name.toLowerCase()}`,
+    } as any)
+  }
+
+  // Opens Telegram links (t.me/username, tg://resolve?domain=...) inside the
+  // app instead of handing them to the system browser.
+  function openTelegramLink(href: string): boolean {
+    const raw = (href || '').trim()
+    if (!raw) return false
+    let url: URL
+    try {
+      url = new URL(raw.startsWith('http') || raw.startsWith('tg:') ? raw : `https://${raw}`)
+    } catch {
+      return false
+    }
+    if (url.protocol === 'tg:') {
+      const domain = url.searchParams.get('domain') || ''
+      if (domain) {
+        openMention(domain)
+        return true
+      }
+      return false
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
+    const host = url.hostname.toLowerCase().replace(/^(www\.|web\.)/, '')
+    if (host !== 't.me' && host !== 'telegram.me' && host !== 'telegram.dog') return false
+    const parts = url.pathname.split('/').filter(Boolean)
+    const first = parts[0] || ''
+    if (!first) return false
+    const reserved = new Set([
+      'joinchat', 'addstickers', 'addemoji', 'addtheme', 'addlist', 'proxy', 'socks',
+      'share', 'iv', 'login', 'confirmphone', 'giftcode', 'invoice', 'bg',
+      'setlanguage', 'contact', 'boost', 'hashtag', 's',
+    ])
+    if (reserved.has(first.toLowerCase()) || first.startsWith('+')) return false
+    if (!/^[A-Za-z][A-Za-z0-9_]{2,31}$/.test(first)) return false
+    openMention(first)
+    return true
   }
 
   function openVideoNote(msg: MessageItem) {
@@ -1559,6 +1695,18 @@ export const useTelegramStore = defineStore('telegram', () => {
     }, 10000)
   }
 
+  function requestChatMessageCount(chatId: number, topicId: number | null = null) {
+    void tdlib.getChatMessageCount({
+      chat_id: chatId,
+      topic_id: topicId
+        ? { '@type': 'messageTopicForum', forum_topic_id: topicId }
+        : null,
+      filter: { '@type': 'searchMessagesFilterEmpty' },
+      return_local: true,
+      '@extra': `msgcount:${historyKey(chatId, topicId)}`,
+    } as any)
+  }
+
   async function selectChat(chatId: number) {
     if (profileUserId.value) closeUserProfile()
     const chat = chats.value[chatId]
@@ -1589,6 +1737,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     void tdlib.openChat({ chat_id: chatId })
     if (chat?.isChannel || chat?.supergroupId) refreshChannelRights(chatId)
     requestHistory(chatId, null, 0, HISTORY_PAGE)
+    requestChatMessageCount(chatId, null)
     tdlib.getChatPinnedMessage({ chat_id: chatId, '@extra': `pinned:${chatId}` } as any)
   }
 
@@ -1601,6 +1750,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     if (topic) topic.unreadCount = 0
     void tdlib.openChat({ chat_id: chatId })
     requestHistory(chatId, topicId, 0, HISTORY_PAGE)
+    requestChatMessageCount(chatId, topicId)
   }
 
   async function loadMoreHistory(chatId: number) {
@@ -1612,12 +1762,21 @@ export const useTelegramStore = defineStore('telegram', () => {
     requestHistory(chatId, topicId, visible[0].id, HISTORY_MORE)
   }
 
-  function isMessageRead(messageId: number): boolean {
-    if (activeTopicId.value && activeChatId.value) {
-      const topic = topics.value[activeChatId.value]?.find((t) => t.id === activeTopicId.value)
-      return messageId <= (topic?.lastReadOutboxMessageId || 0)
+  // Cached read mark for the active chat/topic: the message list calls
+  // isMessageRead() for every row on each render, and looking up the topic
+  // with .find() per row is wasted work.
+  const activeReadMark = computed(() => {
+    const chatId = activeChatId.value
+    if (!chatId) return 0
+    if (activeTopicId.value) {
+      const topic = topics.value[chatId]?.find((t) => t.id === activeTopicId.value)
+      return topic?.lastReadOutboxMessageId || 0
     }
-    return messageId <= (activeChat.value?.lastReadOutboxMessageId || 0)
+    return chats.value[chatId]?.lastReadOutboxMessageId || 0
+  })
+
+  function isMessageRead(messageId: number): boolean {
+    return messageId <= activeReadMark.value
   }
 
   async function logout() {
@@ -1657,6 +1816,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       chatNotifSettings.clear()
       resetProfileState()
       pendingUpdates.length = 0
+      pendingHead = 0
       if (flushTimer !== undefined) {
         clearTimeout(flushTimer)
         flushTimer = undefined
@@ -1688,6 +1848,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     profiles,
     collectibleInfos,
     userAvatars,
+    loadCollectibleUsernames,
     sortedChats,
     allChats,
     archivedChats,
@@ -1707,6 +1868,9 @@ export const useTelegramStore = defineStore('telegram', () => {
     chatSearchResults,
     chatSearchLoading,
     chatSearchTotal,
+    chatSearchLoadingMore,
+    chatSearchHasMore,
+    chatMessageCounts,
     privacyRules,
     privacyLoading,
     privacySaving,
@@ -1770,6 +1934,8 @@ export const useTelegramStore = defineStore('telegram', () => {
     closeUserProfile,
     openProfileChat,
     openVideoNote,
+    openMention,
+    openTelegramLink,
     openPhotoPreview,
     loadMessagePhoto,
     sendVoiceNote,
@@ -1778,6 +1944,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     downloadDocument,
     loadActiveSessions,
     searchChatMessages,
+    loadMoreChatSearch,
     clearChatSearch,
     loadPrivacySettings,
     setPrivacySetting,

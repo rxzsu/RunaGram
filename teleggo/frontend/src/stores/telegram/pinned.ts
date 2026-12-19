@@ -12,6 +12,8 @@ interface PinnedDeps {
   pinnedMessagesLoading: Ref<Record<number, boolean>>
   pinnedMessagesError: Ref<Record<number, string>>
   mapMessage: (m: any) => MessageItem
+  // Invalidates readers of the shallow `messages` record after structural edits.
+  touchMessages?: () => void
   notifyError: (msg: string) => void
   errorMessage: (e: unknown) => string
 }
@@ -24,6 +26,7 @@ export function createPinnedController(deps: PinnedDeps) {
     pinnedMessagesLoading,
     pinnedMessagesError,
     mapMessage,
+    touchMessages,
     notifyError,
     errorMessage,
   } = deps
@@ -60,6 +63,7 @@ export function createPinnedController(deps: PinnedDeps) {
     // whole list in chronological order even when the window lands far back.
     const merged = [...existing, ...fresh].sort((a, b) => a.id - b.id)
     messages.value[chatId] = merged
+    touchMessages?.()
     const foundPinned = merged.find((m) => m.isPinned)
     if (foundPinned) pinnedMessages.value[chatId] = foundPinned
   }

@@ -2,7 +2,7 @@ import type { Ref } from 'vue'
 import { TeleggoService } from '../../../bindings/teleggo'
 import { tdlib } from '../../tdlib/api'
 import { isRegularGift } from '../../utils/telegram'
-import { cssColor, giftSticker, unwrapGiftObj } from './helpers'
+import { cssColor, giftAnimKind, giftSticker, unwrapGiftObj } from './helpers'
 import type {
   CatalogGift,
   ChatItem,
@@ -301,11 +301,13 @@ export function createProfileController(deps: ProfileDeps) {
     const id =
       String(g?.received_gift_id || '') ||
       `g:${giftId}:${senderUserId ?? senderChatId ?? 0}:${g?.date || 0}`
+    const animKind = giftAnimKind(sticker)
     return {
       id,
       emoji: sticker?.emoji || '🎁',
       thumbFileId: sticker?.thumbnail?.file?.id,
       animFileId: sticker?.sticker?.id,
+      ...(animKind ? { animKind } : {}),
       isPremium: !!raw?.is_premium,
       isUpgraded,
       title: raw?.title || undefined,

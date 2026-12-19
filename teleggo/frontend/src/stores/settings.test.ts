@@ -66,6 +66,7 @@ describe('settings store', () => {
       blurEnabled: true,
       language: 'ru',
       sidebarWidth: 300,
+      dogUsername: false,
     })
   })
 
@@ -149,5 +150,21 @@ describe('i18n', () => {
     settings.state.language = 'en'
     expect(isEn.value).toBe(true)
     expect(t('Привет', 'Hello')).toBe('Hello')
+  })
+})
+
+describe('features: dog instead of @', () => {
+  test('dogUsername defaults to false, persists and resets', async () => {
+    const settings = useSettingsStore()
+    expect(settings.state.dogUsername).toBe(false)
+
+    settings.state.dogUsername = true
+    settings.state.dogUsernameTouched = true
+    await nextTick()
+    expect(JSON.parse(storageData.get(STORAGE_KEY) || '{}').dogUsername).toBe(true)
+
+    settings.reset()
+    await nextTick()
+    expect(settings.state.dogUsername).toBe(false)
   })
 })

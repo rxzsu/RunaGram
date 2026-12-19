@@ -591,6 +591,7 @@ describe('messageMapper: emoji, gifts and rich messages', () => {
       emoji: '⭐',
       thumbFileId: 96,
       animFileId: 97,
+      animKind: 'image',
       background: { center: '#111111', edge: '#222222', text: '#ffffff' },
       isUpgraded: true,
       title: 'Star',
@@ -627,6 +628,62 @@ describe('messageMapper: emoji, gifts and rich messages', () => {
     )
     expect(full.text).toBe('hello world')
     expect(calls).toHaveLength(1)
+  })
+
+  test('applyMessageContent keeps sticker emoji and media captions instead of labels', () => {
+    const ctx = makeMapper()
+    const stickerMsg = { text: 'old', html: 'old' } as MessageItem
+    ctx.mapper.applyMessageContent(stickerMsg, {
+      '@type': 'messageSticker',
+      sticker: { emoji: '😺' },
+    })
+    expect(stickerMsg.text).toBe('😺')
+    expect(stickerMsg.html).toBeUndefined()
+
+    const gifMsg = { text: '[Sticker]', html: 'x' } as MessageItem
+    ctx.mapper.applyMessageContent(gifMsg, {
+      '@type': 'messageAnimation',
+      caption: { text: 'funny', entities: [] },
+      animation: {},
+    })
+    expect(gifMsg.text).toBe('funny')
+    expect(gifMsg.html).toBe('funny')
+
+    const docMsg = { text: '[Sticker]' } as MessageItem
+    ctx.mapper.applyMessageContent(docMsg, {
+      '@type': 'messageDocument',
+      caption: { text: 'doc caption' },
+      document: {},
+    })
+    expect(docMsg.text).toBe('doc caption')
+  })
+
+  test('applyMessageContent keeps sticker emoji and media captions instead of labels', () => {
+    const ctx = makeMapper()
+    const stickerMsg = { text: 'old', html: 'old' } as MessageItem
+    ctx.mapper.applyMessageContent(stickerMsg, {
+      '@type': 'messageSticker',
+      sticker: { emoji: '😺' },
+    })
+    expect(stickerMsg.text).toBe('😺')
+    expect(stickerMsg.html).toBeUndefined()
+
+    const gifMsg = { text: '[Sticker]', html: 'x' } as MessageItem
+    ctx.mapper.applyMessageContent(gifMsg, {
+      '@type': 'messageAnimation',
+      caption: { text: 'funny', entities: [] },
+      animation: {},
+    })
+    expect(gifMsg.text).toBe('funny')
+    expect(gifMsg.html).toBe('funny')
+
+    const docMsg = { text: '[Sticker]' } as MessageItem
+    ctx.mapper.applyMessageContent(docMsg, {
+      '@type': 'messageDocument',
+      caption: { text: 'doc caption' },
+      document: {},
+    })
+    expect(docMsg.text).toBe('doc caption')
   })
 
   test('plain media messages clear stale gift info', () => {
@@ -720,5 +777,36 @@ describe('messageMapper: forwards', () => {
       })
     )
     expect(calls.filter((c) => c['@type'] === 'getChat')).toHaveLength(1)
+  })
+})
+
+describe('messageMapper: gift animation kinds', () => {
+  test('messageGift exposes the animation file and kind', () => {
+    const ctx = makeMapper()
+    const msg = ctx.mapper.mapMessage(
+      baseMessage({
+        content: {
+          '@type': 'messageGift',
+          text: { text: 'gift' },
+          gift: {
+            '@type': 'sentGiftRegular',
+            gift: {
+              sticker: {
+                emoji: '🎬',
+                format: { '@type': 'stickerFormatWebm' },
+                sticker: { id: 501 },
+                thumbnail: { file: { id: 500 } },
+              },
+            },
+          },
+        },
+      })
+    )
+    expect(msg.giftInfo).toMatchObject({
+      emoji: '🎬',
+      thumbFileId: 500,
+      animFileId: 501,
+      animKind: 'video',
+    })
   })
 })

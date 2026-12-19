@@ -443,6 +443,7 @@ describe('profile: gifts', () => {
         emoji: '🦄',
         thumbFileId: undefined,
         animFileId: 33,
+        animKind: 'image',
         isPremium: false,
         isUpgraded: true,
         title: 'Unicorn',
@@ -566,5 +567,74 @@ describe('profile: gifts', () => {
 
     ctx.ctrl.ensureGiftAnimation(6)
     expect(ctx.giftImageRequests).toEqual([{ id: 6 }])
+  })
+})
+
+describe('profile: gift animation kinds', () => {
+  test('maps TGS, WebM and static stickers to animKind', () => {
+    const ctx = makeController()
+    ctx.profileUserId.value = 5
+    ctx.ctrl.loadProfileGifts(5)
+    ctx.ctrl.applyReceivedGiftsUpdate({
+      gifts: [
+        {
+          received_gift_id: 'tgs',
+          date: 1,
+          gift: {
+            '@type': 'sentGiftRegular',
+            gift: {
+              id: 1,
+              sticker: {
+                emoji: '🎁',
+                format: { '@type': 'stickerFormatTgs' },
+                sticker: { id: 41 },
+                thumbnail: { file: { id: 40 } },
+              },
+            },
+          },
+        },
+        {
+          received_gift_id: 'webm',
+          date: 2,
+          gift: {
+            '@type': 'sentGiftRegular',
+            gift: {
+              id: 2,
+              sticker: {
+                emoji: '🎬',
+                format: { '@type': 'stickerFormatWebm' },
+                sticker: { id: 43 },
+                thumbnail: { file: { id: 42 } },
+              },
+            },
+          },
+        },
+        {
+          received_gift_id: 'static',
+          date: 3,
+          gift: {
+            '@type': 'sentGiftRegular',
+            gift: {
+              id: 3,
+              sticker: { emoji: '🧸', thumbnail: { file: { id: 44 } } },
+            },
+          },
+        },
+      ],
+    })
+
+    expect(ctx.profileGifts.value[0]).toMatchObject({
+      animFileId: 41,
+      animKind: 'tgs',
+      thumbFileId: 40,
+    })
+    expect(ctx.profileGifts.value[1]).toMatchObject({
+      animFileId: 43,
+      animKind: 'video',
+      thumbFileId: 42,
+    })
+    expect(ctx.profileGifts.value[2].animFileId).toBeUndefined()
+    expect(ctx.profileGifts.value[2].animKind).toBeUndefined()
+    expect(ctx.profileGifts.value[2].thumbFileId).toBe(44)
   })
 })

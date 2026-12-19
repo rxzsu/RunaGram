@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { formatCount, formatDateLabel, formatFeedDate, formatTime, getInitials } from './format'
+import { formatCount, formatDateLabel, formatFeedDate, formatFeedDateShort, formatTime, getInitials } from './format'
 
 describe('getInitials', () => {
   test('uses first letters of two words', () => {
@@ -72,5 +72,22 @@ describe('format: extra coverage', () => {
       new Date(old * 1000)
     )
     expect(formatDateLabel(old)).toBe(expected)
+  })
+})
+
+describe('formatFeedDateShort', () => {
+  test('shows only time for today and short date otherwise', () => {
+    const time = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' })
+    const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' })
+    const now = new Date()
+    const todayNoon = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 30).getTime() / 1000
+    expect(formatFeedDateShort(0)).toBe('')
+    expect(formatFeedDateShort(todayNoon)).toBe(time.format(new Date(todayNoon * 1000)))
+    expect(formatFeedDateShort(todayNoon)).not.toContain('Сегодня')
+
+    const old = new Date(2020, 0, 15, 8, 5).getTime() / 1000
+    expect(formatFeedDateShort(old)).toBe(
+      `${shortDate.format(new Date(old * 1000))}, ${time.format(new Date(old * 1000))}`
+    )
   })
 })

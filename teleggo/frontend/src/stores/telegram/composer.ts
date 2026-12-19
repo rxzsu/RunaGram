@@ -120,16 +120,19 @@ export function createComposerController(deps: ComposerDeps) {
     const existing = msg?.reactions?.find((r) => r.emoji === emoji)
     const chosen = existing?.isChosen
     if (msg) {
-      if (!msg.reactions) msg.reactions = []
+      // Messages are shallow-reactive: always assign a new array instead of
+      // mutating reaction objects in place.
+      const list = msg.reactions ?? []
       if (chosen && existing) {
-        existing.count = Math.max(0, existing.count - 1)
-        existing.isChosen = false
-        msg.reactions = msg.reactions.filter((r) => r.count > 0)
+        msg.reactions = list
+          .map((r) => (r.emoji === emoji ? { ...r, count: Math.max(0, r.count - 1), isChosen: false } : r))
+          .filter((r) => r.count > 0)
       } else if (existing) {
-        existing.count += 1
-        existing.isChosen = true
+        msg.reactions = list.map((r) =>
+          r.emoji === emoji ? { ...r, count: r.count + 1, isChosen: true } : r
+        )
       } else {
-        msg.reactions.push({ emoji, count: 1, isChosen: true })
+        msg.reactions = [...list, { emoji, count: 1, isChosen: true }]
       }
     }
     try {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"encoding/json"
 	"log"
 	"net/http"
 	"strings"
@@ -13,7 +14,9 @@ import (
 var assets embed.FS
 
 func init() {
-	application.RegisterEvent[string]("tdlib:update")
+	// Update batches are already valid JSON arrays; json.RawMessage lets Wails
+	// splice them into the event payload without re-escaping.
+	application.RegisterEvent[json.RawMessage]("tdlib:update")
 }
 
 func main() {

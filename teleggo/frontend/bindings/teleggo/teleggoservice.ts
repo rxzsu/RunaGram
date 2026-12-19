@@ -128,6 +128,15 @@ export function SendRaw(rawJSON: string): $CancellablePromise<void> {
 }
 
 /**
+ * SendRawBatch forwards several TDLib requests in one Wails call. The webview
+ * no longer pays a separate IPC round-trip per request when it fires a burst
+ * of getChat/getUser/getChatHistory calls.
+ */
+export function SendRawBatch(items: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(222626766, items);
+}
+
+/**
  * SendTdlibParameters sends the configured api_id/api_hash to TDLib.
  */
 export function SendTdlibParameters(): $CancellablePromise<void> {

@@ -23,6 +23,17 @@ export function formatFeedDate(unix: number): string {
   return `${shortDateFormatter.format(d)}, ${time}`
 }
 
+// Same as formatFeedDate but omits the "Сегодня," prefix: today shows only the
+// clock, older posts show a short date with the time.
+export function formatFeedDateShort(unix: number): string {
+  if (!unix) return ''
+  const d = new Date(unix * 1000)
+  const time = timeFormatter.format(d)
+  const today = new Date()
+  if (d.toDateString() === today.toDateString()) return time
+  return `${shortDateFormatter.format(d)}, ${time}`
+}
+
 export function formatCount(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace('.0', '')}M`
   if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace('.0', '')}K`

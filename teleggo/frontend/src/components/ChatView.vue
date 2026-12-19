@@ -7,6 +7,7 @@ import AudioPlayerBar from './AudioPlayerBar.vue'
 import EmojiStickerPicker from './EmojiStickerPicker.vue'
 import { TeleggoService } from '../../bindings/teleggo'
 import { formatDateLabel, formatTime, getInitials } from '../utils/format'
+import { renderEmojiText } from '../utils/emoji'
 import MessageBubble from './MessageBubble.vue'
 import ChannelPost from './ChannelPost.vue'
 import ImagePreview from './ImagePreview.vue'
@@ -361,9 +362,12 @@ function closeChatMenuOnOutsideClick(e: MouseEvent) {
   chatMenuOpen.value = false
 }
 
+const SEARCH_PAGE_SIZE = 5
 const chatSearchQuery = ref('')
 const chatSearchIdx = ref(0)
 const chatSearchInputRef = ref<HTMLInputElement | null>(null)
+const searchListRef = ref<HTMLElement | null>(null)
+const searchVisibleCount = ref(SEARCH_PAGE_SIZE)
 let chatSearchTimer: ReturnType<typeof setTimeout> | undefined
 
 const chatSearchMatches = computed(() => {
@@ -389,6 +393,39 @@ const chatSearchMatches = computed(() => {
   return merged
 })
 
+const visibleSearchResults = computed(() =>
+  chatSearchMatches.value.slice(0, searchVisibleCount.value)
+)
+
+const activeMessageCount = computed<number | null>(() => {
+  if (!tg.activeChatId) return null
+  const key = tg.activeTopicId ? `${tg.activeChatId}:${tg.activeTopicId}` : String(tg.activeChatId)
+  const count = tg.chatMessageCounts[key]
+  return typeof count === 'number' ? count : null
+})
+
+function loadMoreSearchResults() {
+  if (searchVisibleCount.value < chatSearchMatches.value.length) {
+    searchVisibleCount.value += SEARCH_PAGE_SIZE
+    return
+  }
+  if (tg.chatSearchHasMore && !tg.chatSearchLoadingMore) {
+    searchVisibleCount.value += SEARCH_PAGE_SIZE
+    tg.loadMoreChatSearch()
+  }
+}
+
+function onSearchResultsScroll(e: Event) {
+  const el = e.target as HTMLElement | null
+  if (!el) return
+  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 24) loadMoreSearchResults()
+}
+
+function selectSearchResult(index: number) {
+  chatSearchIdx.value = index
+  scrollToSearchMatch(index)
+}
+
 function flashMessage(id: number, duration = 1200) {
   flashMessageId.value = id
   if (flashTimer) clearTimeout(flashTimer)
@@ -408,6 +445,7 @@ function scrollToSearchMatch(index: number) {
 function openChatSearch() {
   chatSearchOpen.value = true
   chatMenuOpen.value = false
+  searchVisibleCount.value = SEARCH_PAGE_SIZE
   void nextTick(() => {
     chatSearchInputRef.value?.focus()
     chatSearchInputRef.value?.select()
@@ -422,6 +460,7 @@ function closeChatSearch() {
   chatSearchOpen.value = false
   chatSearchQuery.value = ''
   chatSearchIdx.value = 0
+  searchVisibleCount.value = SEARCH_PAGE_SIZE
   if (chatSearchTimer) clearTimeout(chatSearchTimer)
   tg.clearChatSearch()
 }
@@ -435,6 +474,7 @@ function stepChatSearch(delta: number) {
 
 watch(chatSearchQuery, (val) => {
   chatSearchIdx.value = 0
+  searchVisibleCount.value = SEARCH_PAGE_SIZE
   if (chatSearchTimer) clearTimeout(chatSearchTimer)
   const q = val.trim()
   if (!chatSearchOpen.value || !q || !tg.activeChatId) {
@@ -925,7 +965,15 @@ const shouldShowDate = (idx: number) => {
   return prev !== curr
 }
 
+const isSelfChat = computed(
+  () => !!tg.activeChat?.privateUserId && tg.activeChat.privateUserId === tg.me?.id
+)
+const canOpenActiveProfile = computed(
+  () => !!tg.activeChat?.privateUserId && !isSelfChat.value
+)
+
 const activeOnline = computed(() => {
+  if (isSelfChat.value) return false
   const id = tg.activeChat?.privateUserId
   return !!id && tg.userStatuses[id] === 'в сети'
 })
@@ -948,6 +996,7 @@ const activeStatusText = computed(() => {
   if (!chat) return ''
   if (tg.activeChatId && tg.typingChats[tg.activeChatId]) return tg.typingChats[tg.activeChatId]
   if (chat.isForum) return 'Форум'
+  if (isSelfChat.value) return t('Сохранённые сообщения', 'Saved messages')
   if (chat.isPrivate) {
     if (chat.isBot) return 'бот'
     return (chat.privateUserId && tg.userStatuses[chat.privateUserId]) || ''
@@ -1007,10 +1056,10 @@ const activeStatusText = computed(() => {
         <div
           :class="[
             'flex min-w-0 items-center gap-3 rounded-full py-1 pl-0.5 pr-3 transition',
-            tg.activeChat?.isPrivate ? 'cursor-pointer hover:opacity-85' : '',
+            canOpenActiveProfile ? 'cursor-pointer hover:opacity-85' : '',
           ]"
-          :title="tg.activeChat?.isPrivate ? 'Открыть профиль' : undefined"
-          @click="tg.activeChat?.privateUserId && tg.openUserProfile(tg.activeChat.privateUserId)"
+          :title="canOpenActiveProfile ? 'Открыть профиль' : undefined"
+          @click="canOpenActiveProfile && tg.openUserProfile(tg.activeChat!.privateUserId!)"
         >
           <div class="relative shrink-0">
             <img
@@ -1091,9 +1140,9 @@ const activeStatusText = computed(() => {
                   <span>{{ tg.activeChat?.isMuted ? 'Включить уведомления' : 'Выключить уведомления' }}</span>
                 </button>
                 <button
-                  v-if="tg.activeChat?.privateUserId"
+                  v-if="canOpenActiveProfile"
                   type="button"
-                  @click="chatMenuOpen = false; tg.openUserProfile(tg.activeChat.privateUserId)"
+                  @click="chatMenuOpen = false; tg.openUserProfile(tg.activeChat!.privateUserId!)"
                   class="flex w-full items-center gap-2.5 rounded-[16px] px-3 py-2 text-left text-white/90 transition hover:bg-white/[0.08]"
                 >
                   <span>Показать профиль</span>
@@ -1194,7 +1243,7 @@ const activeStatusText = computed(() => {
           class="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/20 border-t-[#64d2ff]"
         />
         <span v-else-if="chatSearchQuery.trim()" class="shrink-0 text-[11.5px] tabular-nums text-white/55">
-          {{ chatSearchMatches.length ? `${chatSearchIdx + 1} / ${chatSearchMatches.length}` : '0' }}
+          {{ chatSearchMatches.length ? `${chatSearchIdx + 1} / ${tg.chatSearchTotal || chatSearchMatches.length}` : '0' }}
         </span>
         <button
           v-if="chatSearchMatches.length > 0"
@@ -1228,11 +1277,81 @@ const activeStatusText = computed(() => {
         </button>
       </div>
 
+      <!-- In-chat search results: 5 per page, infinite scroll -->
+      <div
+        v-if="chatSearchOpen && chatSearchQuery.trim()"
+        data-glass="panel"
+        :class="[
+          'glass-island glass-island-thin absolute inset-x-3 z-30 overflow-hidden rounded-[22px] bg-[#1c1c22]/88',
+          player.currentTrack ? 'top-[168px]' : 'top-[118px]',
+        ]"
+      >
+        <div class="flex items-center justify-between gap-2 border-b border-white/[0.06] px-3.5 py-2 text-[11px] text-white/55">
+          <span>
+            {{ t('Найдено', 'Found') }}:
+            <span class="font-semibold tabular-nums text-white/85">{{ tg.chatSearchTotal }}</span>
+          </span>
+          <span v-if="activeMessageCount !== null">
+            {{ t('Всего сообщений', 'Total messages') }}:
+            <span class="font-semibold tabular-nums text-white/85">{{ activeMessageCount }}</span>
+          </span>
+        </div>
+        <div v-if="tg.chatSearchLoading && chatSearchMatches.length === 0" class="px-3.5 py-5 text-center text-xs text-white/45">
+          {{ t('Ищем…', 'Searching…') }}
+        </div>
+        <div v-else-if="chatSearchMatches.length === 0" class="px-3.5 py-5 text-center text-xs text-white/45">
+          {{ t('Ничего не найдено', 'Nothing found') }}
+        </div>
+        <div v-else ref="searchListRef" @scroll="onSearchResultsScroll" class="max-h-[240px] overflow-y-auto p-1.5">
+          <button
+            v-for="(m, idx) in visibleSearchResults"
+            :key="m.id"
+            type="button"
+            @click="selectSearchResult(idx)"
+            :class="[
+              'flex w-full flex-col gap-0.5 rounded-[14px] px-2.5 py-2 text-left transition',
+              chatSearchIdx === idx ? 'bg-[#0a84ff]/20' : 'hover:bg-white/[0.06]',
+            ]"
+          >
+            <span class="flex items-center justify-between gap-2 text-[11px] text-white/50">
+              <span class="flex min-w-0 items-center gap-1">
+                <span
+                  v-if="m.senderUserId"
+                  class="truncate font-medium text-[#64d2ff] hover:underline"
+                  @click.stop="tg.openUserProfile(m.senderUserId!)"
+                >{{ m.senderName || 'Пользователь' }}</span>
+                <span v-else class="truncate font-medium text-white/70">{{ m.senderName || 'Сообщение' }}</span>
+              </span>
+              <span class="shrink-0 tabular-nums">{{ formatTime(m.date) }}</span>
+            </span>
+            <span
+              class="line-clamp-2 break-words text-[12.5px] text-white/85"
+              v-html="renderEmojiText(m.text || (m.photoUrl ? 'Фото' : m.isVideo ? 'Видео' : 'Сообщение'))"
+            />
+          </button>
+          <button
+            v-if="searchVisibleCount < chatSearchMatches.length || tg.chatSearchHasMore"
+            type="button"
+            @click="loadMoreSearchResults"
+            class="mt-1 w-full rounded-xl bg-white/[0.05] py-1.5 text-[11px] font-medium text-white/65 transition hover:bg-white/[0.1] hover:text-white"
+          >
+            {{ tg.chatSearchLoadingMore ? t('Загружаем…', 'Loading…') : t('Показать ещё', 'Show more') }}
+          </button>
+        </div>
+      </div>
+
       <!-- Active video note bar (only rendered when playing with sound) -->
       <div
         v-if="tg.activeVideoNote"
         data-glass="panel"
-        class="glass-island glass-island-thin pointer-events-auto absolute inset-x-3 top-[72px] z-10 overflow-hidden rounded-[22px] border border-white/10 bg-[#1c1c22]/75 shadow-xl"
+        :class="[
+          'glass-island glass-island-thin pointer-events-auto absolute inset-x-3 z-10 overflow-hidden rounded-[22px] border border-white/10 bg-[#1c1c22]/75 shadow-xl',
+          player.currentTrack && pinnedBarMessage && !chatSearchOpen
+            ? 'top-[174px]'
+            : player.currentTrack || (pinnedBarMessage && !chatSearchOpen)
+              ? 'top-[124px]'
+              : 'top-[74px]',
+        ]"
       >
         <div class="flex items-center justify-between px-3.5 py-2 text-xs">
           <div class="flex items-center gap-2">
@@ -1294,6 +1413,7 @@ const activeStatusText = computed(() => {
           </div>
           <ChannelPost
             v-if="tg.activeChat?.isChannel"
+            v-memo="[entry.lead, tg.isMessageRead(entry.lead.id), flashMessageId === entry.lead.id]"
             :msg="entry.lead"
             :data-message-id="entry.lead.id"
             :class="[
@@ -1312,6 +1432,12 @@ const activeStatusText = computed(() => {
           />
           <MessageBubble
             v-else
+            v-memo="[
+              entry.lead,
+              entry.album.length,
+              tg.isMessageRead(entry.lead.id),
+              flashMessageId === entry.lead.id,
+            ]"
             :msg="entry.lead"
             :album="entry.album.length > 1 ? entry.album : undefined"
             :data-message-id="entry.lead.id"
@@ -1375,8 +1501,17 @@ const activeStatusText = computed(() => {
           class="glass-island glass-island-thin pointer-events-auto mb-2 flex items-center justify-between rounded-[20px] bg-[#1c1c22]/75 px-4 py-2 text-xs"
         >
           <div class="min-w-0">
-            <div class="font-medium text-[#0a84ff]">Ответ на {{ tg.replyingTo.senderName || 'сообщение' }}</div>
-            <div class="truncate text-white/55">{{ tg.replyingTo.text || '[Медиа]' }}</div>
+            <div class="font-medium text-[#0a84ff]">
+              Ответ на
+              <span
+                v-if="tg.replyingTo.senderUserId"
+                class="cursor-pointer hover:underline"
+                title="Открыть профиль"
+                @click.stop="tg.openUserProfile(tg.replyingTo.senderUserId!)"
+              >{{ tg.replyingTo.senderName || 'сообщение' }}</span>
+              <template v-else>{{ tg.replyingTo.senderName || 'сообщение' }}</template>
+            </div>
+            <div class="truncate text-white/55" v-html="renderEmojiText(tg.replyingTo.text || '[Медиа]')" />
           </div>
           <button type="button" @click="tg.replyingTo = null" class="ml-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white/55 hover:text-white">✕</button>
         </div>

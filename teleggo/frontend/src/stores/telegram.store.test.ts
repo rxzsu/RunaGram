@@ -1,12 +1,13 @@
 import { beforeAll, describe, expect, mock, test } from 'bun:test'
 import { createPinia, setActivePinia } from 'pinia'
+import { watchEffect } from 'vue'
 
-let eventHandler: ((ev: { data: string }) => void) | null = null
+let eventHandler: ((ev: { data: unknown }) => void) | null = null
 const sentRequests: any[] = []
 
 mock.module('@wailsio/runtime', () => ({
   Events: {
-    On: (name: string, cb: (ev: { data: string }) => void) => {
+    On: (name: string, cb: (ev: { data: unknown }) => void) => {
       if (name === 'tdlib:update') eventHandler = cb
     },
   },
@@ -1769,5 +1770,553 @@ describe('update handlers', () => {
     expect(tg.chats).toEqual({})
     expect(tg.activeChatId).toBeNull()
     expect(tg.authState).toBe('wait_phone')
+  })
+})
+
+describe('saved messages, counters and search pagination in store', () => {
+  async function bootWith(updates: any[]) {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+    flushBatch(updates)
+    await wait(60)
+    return tg
+  }
+
+  test('saved messages chat is treated as a regular chat, not a person', async () => {
+    const tg = await bootWith([
+      { '@type': 'user', id: 1, first_name: 'Me', type: { '@type': 'userTypeRegular' } },
+      {
+        '@type': 'updateNewChat',
+        chat: chat(70, 'Избранное', { type: { '@type': 'chatTypePrivate', user_id: 1 } }),
+      },
+      { '@type': 'updateChatAddedToList', chat_id: 70, chat_list: { '@type': 'chatListMain' } },
+      {
+        '@type': 'updateNewChat',
+        chat: chat(71, 'Аня', { type: { '@type': 'chatTypePrivate', user_id: 2 } }),
+      },
+      { '@type': 'updateChatAddedToList', chat_id: 71, chat_list: { '@type': 'chatListMain' } },
+    ])
+
+    expect(tg.me?.id).toBe(1)
+    tg.activeTab = 'all'
+    expect(tg.sortedChats.map((c) => c.id).sort()).toEqual([70, 71])
+
+    // The "Личные" tab lists real people only; Saved Messages is not a person.
+    tg.activeTab = 'private'
+    expect(tg.sortedChats.map((c) => c.id)).toEqual([71])
+
+    tg.activeTab = 'all'
+    await tg.selectChat(70)
+    await wait(40)
+    expect(tg.activeChatId).toBe(70)
+    expect(tg.activeChat?.title).toBe('Избранное')
+  })
+
+  test('selectChat requests the chat message count and stores the response', async () => {
+    const tg = await bootWith([
+      { '@type': 'updateNewChat', chat: chat(80, 'Counted chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 80, chat_list: { '@type': 'chatListMain' } },
+    ])
+    sentRequests.length = 0
+    await tg.selectChat(80)
+    await wait(40)
+
+    const req = sentRequests.find((r) => r['@type'] === 'getChatMessageCount')!
+    expect(req).toMatchObject({
+      chat_id: 80,
+      topic_id: null,
+      filter: { '@type': 'searchMessagesFilterEmpty' },
+      return_local: true,
+      '@extra': 'msgcount:80',
+    })
+
+    flushBatch([{ '@type': 'messageCount', '@extra': 'msgcount:80', message_count: 42 }])
+    await wait(40)
+    expect(tg.chatMessageCounts['80']).toBe(42)
+
+    // msgcount errors stay silent and never touch the auth error banner.
+    flushBatch([{ '@type': 'error', code: 400, message: 'CHAT_NOT_FOUND', '@extra': 'msgcount:80' }])
+    await wait(40)
+    expect(tg.authError).toBe('')
+  })
+
+  test('search results paginate through foundChatMessages updates', async () => {
+    const tg = await bootWith([
+      { '@type': 'updateNewChat', chat: chat(81, 'Search chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 81, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await tg.selectChat(81)
+    await wait(40)
+    sentRequests.length = 0
+
+    tg.searchChatMessages(81, 'hi')
+    await wait(20)
+    const first = sentRequests.find((r) => r['@type'] === 'searchChatMessages')!
+    expect(first).toMatchObject({ from_message_id: 0, limit: 20, '@extra': 'search:81:1' })
+
+    flushBatch([
+      {
+        '@type': 'foundChatMessages',
+        '@extra': first['@extra'],
+        messages: [textMessage(81, 5, 'hi one', false), textMessage(81, 4, 'hi two', false)],
+        total_count: 3,
+        next_from_message_id: 4,
+      },
+    ])
+    await wait(40)
+    expect(tg.chatSearchResults.map((m) => m.id)).toEqual([5, 4])
+    expect(tg.chatSearchTotal).toBe(3)
+    expect(tg.chatSearchHasMore).toBe(true)
+
+    tg.loadMoreChatSearch()
+    await wait(20)
+    const second = sentRequests.filter((r) => r['@type'] === 'searchChatMessages')[1]
+    expect(second).toMatchObject({ from_message_id: 4, limit: 20, '@extra': 'search:81:1' })
+    expect(tg.chatSearchLoadingMore).toBe(true)
+
+    flushBatch([
+      {
+        '@type': 'foundChatMessages',
+        '@extra': second['@extra'],
+        messages: [textMessage(81, 3, 'hi three', false)],
+        total_count: 3,
+        next_from_message_id: 0,
+      },
+    ])
+    await wait(40)
+    expect(tg.chatSearchResults.map((m) => m.id)).toEqual([5, 4, 3])
+    expect(tg.chatSearchHasMore).toBe(false)
+    expect(tg.chatSearchLoadingMore).toBe(false)
+  })
+})
+
+describe('telegram links open in-app', () => {
+  async function boot() {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+    return tg
+  }
+
+  test('t.me username links resolve via searchPublicChat and open the profile', async () => {
+    const tg = await boot()
+    expect(tg.openTelegramLink('https://t.me/durov')).toBe(true)
+    const req = sentRequests.find((r) => r['@type'] === 'searchPublicChat')!
+    expect(req).toMatchObject({ username: 'durov', '@extra': 'mention:durov' })
+
+    flushBatch([
+      {
+        '@type': 'chat',
+        '@extra': 'mention:durov',
+        id: 500,
+        title: 'Pavel Durov',
+        chat_lists: [],
+        positions: [],
+        type: { '@type': 'chatTypePrivate', user_id: 77 },
+        permissions: { can_send_basic_messages: true },
+      },
+    ])
+    await wait(60)
+    expect(tg.profileUserId).toBe(77)
+    expect(tg.profile?.name).toBe('Pavel Durov')
+    expect(sentRequests.some((r) => r['@type'] === 'getUser' && r.user_id === 77)).toBe(true)
+  })
+
+  test('tg:// links and public channels are handled, foreign links stay external', async () => {
+    const tg = await boot()
+    expect(tg.openTelegramLink('https://example.com/page')).toBe(false)
+    expect(tg.openTelegramLink('https://t.me/+invitehash')).toBe(false)
+    expect(tg.openTelegramLink('https://t.me/hashtag/foo')).toBe(false)
+    expect(tg.openTelegramLink('')).toBe(false)
+    expect(sentRequests.filter((r) => r['@type'] === 'searchPublicChat')).toHaveLength(0)
+
+    expect(tg.openTelegramLink('tg://resolve?domain=news')).toBe(true)
+    const req = sentRequests.find((r) => r['@type'] === 'searchPublicChat')!
+    expect(req).toMatchObject({ username: 'news', '@extra': 'mention:news' })
+
+    flushBatch([
+      {
+        '@type': 'chat',
+        '@extra': 'mention:news',
+        id: 600,
+        title: 'News',
+        chat_lists: [],
+        positions: [],
+        type: { '@type': 'chatTypeSupergroup', supergroup_id: 900, is_channel: true },
+        permissions: { can_send_basic_messages: true },
+      },
+    ])
+    await wait(60)
+    expect(tg.activeChatId).toBe(600)
+    expect(tg.activeChat?.title).toBe('News')
+  })
+
+  test('failed username lookup reports an error instead of opening a browser', async () => {
+    const tg = await boot()
+    expect(tg.openTelegramLink('https://t.me/missing_user')).toBe(true)
+    flushBatch([
+      {
+        '@type': 'error',
+        code: 400,
+        message: 'USERNAME_NOT_OCCUPIED',
+        '@extra': 'mention:missing_user',
+      },
+    ])
+    await wait(40)
+    expect(tg.lastError).toBe('Не удалось открыть профиль по этой ссылке')
+  })
+})
+
+describe('telegram links open in-app', () => {
+  async function boot() {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+    return tg
+  }
+
+  test('t.me username links resolve via searchPublicChat and open the profile', async () => {
+    const tg = await boot()
+    expect(tg.openTelegramLink('https://t.me/durov')).toBe(true)
+    const req = sentRequests.find((r) => r['@type'] === 'searchPublicChat')!
+    expect(req).toMatchObject({ username: 'durov', '@extra': 'mention:durov' })
+
+    flushBatch([
+      {
+        '@type': 'chat',
+        '@extra': 'mention:durov',
+        id: 500,
+        title: 'Pavel Durov',
+        chat_lists: [],
+        positions: [],
+        type: { '@type': 'chatTypePrivate', user_id: 77 },
+        permissions: { can_send_basic_messages: true },
+      },
+    ])
+    await wait(60)
+    expect(tg.profileUserId).toBe(77)
+    expect(tg.profile?.name).toBe('Pavel Durov')
+    expect(sentRequests.some((r) => r['@type'] === 'getUser' && r.user_id === 77)).toBe(true)
+  })
+
+  test('tg:// links and public channels are handled, foreign links stay external', async () => {
+    const tg = await boot()
+    expect(tg.openTelegramLink('https://example.com/page')).toBe(false)
+    expect(tg.openTelegramLink('https://t.me/+invitehash')).toBe(false)
+    expect(tg.openTelegramLink('https://t.me/hashtag/foo')).toBe(false)
+    expect(tg.openTelegramLink('')).toBe(false)
+    expect(sentRequests.filter((r) => r['@type'] === 'searchPublicChat')).toHaveLength(0)
+
+    expect(tg.openTelegramLink('tg://resolve?domain=news')).toBe(true)
+    const req = sentRequests.find((r) => r['@type'] === 'searchPublicChat')!
+    expect(req).toMatchObject({ username: 'news', '@extra': 'mention:news' })
+
+    flushBatch([
+      {
+        '@type': 'chat',
+        '@extra': 'mention:news',
+        id: 600,
+        title: 'News',
+        chat_lists: [],
+        positions: [],
+        type: { '@type': 'chatTypeSupergroup', supergroup_id: 900, is_channel: true },
+        permissions: { can_send_basic_messages: true },
+      },
+    ])
+    await wait(60)
+    expect(tg.activeChatId).toBe(600)
+    expect(tg.activeChat?.title).toBe('News')
+  })
+
+  test('failed username lookup reports an error instead of opening a browser', async () => {
+    const tg = await boot()
+    expect(tg.openTelegramLink('https://t.me/missing_user')).toBe(true)
+    flushBatch([
+      {
+        '@type': 'error',
+        code: 400,
+        message: 'USERNAME_NOT_OCCUPIED',
+        '@extra': 'mention:missing_user',
+      },
+    ])
+    await wait(40)
+    expect(tg.lastError).toBe('Не удалось открыть профиль по этой ссылке')
+  })
+})
+
+describe('collectible usernames in profile', () => {
+  test('opening a profile requests collectible info and stores prices', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+
+    tg.openUserProfile(88)
+    flushBatch([
+      {
+        '@type': 'user',
+        id: 88,
+        first_name: 'Collector',
+        type: { '@type': 'userTypeRegular' },
+        status: { '@type': 'userStatusRecently' },
+        usernames: { active_usernames: ['collector', 'nftname'], editable_username: 'collector' },
+      },
+    ])
+    await wait(60)
+
+    expect(tg.profiles[88].collectibleUsernames).toEqual(['nftname'])
+    expect(
+      sentRequests.some(
+        (r) =>
+          r['@type'] === 'getCollectibleItemInfo' &&
+          r.type?.username === 'nftname' &&
+          r['@extra'] === 'collectible:nftname'
+      )
+    ).toBe(true)
+
+    flushBatch([
+      {
+        '@type': 'collectibleItemInfo',
+        '@extra': 'collectible:nftname',
+        purchase_date: 1700000000,
+        currency: 'USD',
+        amount: 50000,
+        cryptocurrency: 'TON',
+        cryptocurrency_amount: '5000000000',
+        url: 'https://fragment.com/username/nftname',
+      },
+    ])
+    await wait(40)
+    expect(tg.collectibleInfos.nftname).toMatchObject({
+      username: 'nftname',
+      currency: 'USD',
+      amount: 50000,
+      cryptocurrency: 'TON',
+      cryptocurrencyAmount: '5000000000',
+      purchaseDate: 1700000000,
+      url: 'https://fragment.com/username/nftname',
+    })
+  })
+})
+
+describe('collectible usernames in profile', () => {
+  test('opening a profile requests collectible info and stores prices', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+
+    tg.openUserProfile(88)
+    flushBatch([
+      {
+        '@type': 'user',
+        id: 88,
+        first_name: 'Collector',
+        type: { '@type': 'userTypeRegular' },
+        status: { '@type': 'userStatusRecently' },
+        usernames: { active_usernames: ['collector', 'nftname'], editable_username: 'collector' },
+      },
+    ])
+    await wait(60)
+
+    expect(tg.profiles[88].collectibleUsernames).toEqual(['nftname'])
+    expect(
+      sentRequests.some(
+        (r) =>
+          r['@type'] === 'getCollectibleItemInfo' &&
+          r.type?.username === 'nftname' &&
+          r['@extra'] === 'collectible:nftname'
+      )
+    ).toBe(true)
+
+    flushBatch([
+      {
+        '@type': 'collectibleItemInfo',
+        '@extra': 'collectible:nftname',
+        purchase_date: 1700000000,
+        currency: 'USD',
+        amount: 50000,
+        cryptocurrency: 'TON',
+        cryptocurrency_amount: '5000000000',
+        url: 'https://fragment.com/username/nftname',
+      },
+    ])
+    await wait(40)
+    expect(tg.collectibleInfos.nftname).toMatchObject({
+      username: 'nftname',
+      currency: 'USD',
+      amount: 50000,
+      cryptocurrency: 'TON',
+      cryptocurrencyAmount: '5000000000',
+      purchaseDate: 1700000000,
+      url: 'https://fragment.com/username/nftname',
+    })
+  })
+})
+
+describe('update payload formats', () => {
+  async function boot() {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+    return tg
+  }
+
+  test('batches emitted as already-decoded arrays are applied', async () => {
+    const tg = await boot()
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(90, 'Array chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 90, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await wait(60)
+    expect(tg.chats[90]?.title).toBe('Array chat')
+
+    // Go now sends JSON arrays that the Wails runtime has already parsed.
+    eventHandler?.({
+      data: [{ '@type': 'updateChatTitle', chat_id: 90, title: 'From array' }],
+    })
+    await wait(60)
+    expect(tg.chats[90]?.title).toBe('From array')
+  })
+
+  test('single update objects are accepted too', async () => {
+    const tg = await boot()
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(91, 'Object chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 91, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await wait(60)
+    eventHandler?.({ data: { '@type': 'updateChatTitle', chat_id: 91, title: 'Single' } })
+    await wait(60)
+    expect(tg.chats[91]?.title).toBe('Single')
+  })
+})
+
+describe('update queue draining', () => {
+  test('processes long update bursts past the compaction threshold in order', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(95, 'Burst chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 95, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await wait(60)
+
+    const burst: any[] = []
+    for (let i = 0; i < 1200; i++) {
+      burst.push({ '@type': 'updateChatTitle', chat_id: 95, title: `Title ${i}` })
+    }
+    eventHandler?.({ data: burst })
+    // Give the time-sliced flush enough ticks to drain the whole burst.
+    for (let i = 0; i < 40 && tg.chats[95]?.title !== 'Title 1199'; i++) await wait(25)
+    expect(tg.chats[95]?.title).toBe('Title 1199')
+  })
+})
+
+describe('update queue draining', () => {
+  test('processes long update bursts past the compaction threshold in order', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(95, 'Burst chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 95, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await wait(60)
+
+    const burst: any[] = []
+    for (let i = 0; i < 1200; i++) {
+      burst.push({ '@type': 'updateChatTitle', chat_id: 95, title: `Title ${i}` })
+    }
+    eventHandler?.({ data: burst })
+    // Give the time-sliced flush enough ticks to drain the whole burst.
+    for (let i = 0; i < 40 && tg.chats[95]?.title !== 'Title 1199'; i++) await wait(25)
+    expect(tg.chats[95]?.title).toBe('Title 1199')
+  })
+})
+
+describe('shallow messages reactivity', () => {
+  test('computed readers update on add, edit and delete', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(96, 'Shallow chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 96, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await wait(60)
+    await tg.selectChat(96)
+    await wait(40)
+
+    const counts: number[] = []
+    const stopCounts = watchEffect(() => counts.push(tg.activeMessages.length), { flush: 'sync' })
+
+    flushBatch([{ '@type': 'updateNewMessage', message: textMessage(96, 1, 'hi', false) }])
+    await wait(60)
+    expect(tg.activeMessages.map((m) => m.id)).toEqual([1])
+    expect(counts.at(-1)).toBe(1)
+
+    // Field edits go through the per-message shallowReactive proxy.
+    const texts: string[] = []
+    const stopTexts = watchEffect(() => texts.push(tg.activeMessages[0]?.text ?? ''), { flush: 'sync' })
+    flushBatch([
+      { '@type': 'updateMessageText', chat_id: 96, message_id: 1, new_text: { text: 'edited' } },
+    ])
+    await wait(60)
+    expect(texts.at(-1)).toBe('edited')
+
+    // Structural removal invalidates the computed list reader.
+    flushBatch([{ '@type': 'updateDeleteMessages', chat_id: 96, message_ids: [1] }])
+    await wait(60)
+    expect(tg.activeMessages.length).toBe(0)
+    expect(counts.at(-1)).toBe(0)
+    stopCounts()
+    stopTexts()
+  })
+})
+
+describe('shallow messages reactivity', () => {
+  test('computed readers update on add, edit and delete', async () => {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    flushBatch([
+      { '@type': 'updateNewChat', chat: chat(96, 'Shallow chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 96, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await wait(60)
+    await tg.selectChat(96)
+    await wait(40)
+
+    const counts: number[] = []
+    const stopCounts = watchEffect(() => counts.push(tg.activeMessages.length), { flush: 'sync' })
+
+    flushBatch([{ '@type': 'updateNewMessage', message: textMessage(96, 1, 'hi', false) }])
+    await wait(60)
+    expect(tg.activeMessages.map((m) => m.id)).toEqual([1])
+    expect(counts.at(-1)).toBe(1)
+
+    // Field edits go through the per-message shallowReactive proxy.
+    const texts: string[] = []
+    const stopTexts = watchEffect(() => texts.push(tg.activeMessages[0]?.text ?? ''), { flush: 'sync' })
+    flushBatch([
+      { '@type': 'updateMessageText', chat_id: 96, message_id: 1, new_text: { text: 'edited' } },
+    ])
+    await wait(60)
+    expect(texts.at(-1)).toBe('edited')
+
+    // Structural removal invalidates the computed list reader.
+    flushBatch([{ '@type': 'updateDeleteMessages', chat_id: 96, message_ids: [1] }])
+    await wait(60)
+    expect(tg.activeMessages.length).toBe(0)
+    expect(counts.at(-1)).toBe(0)
+    stopCounts()
+    stopTexts()
   })
 })

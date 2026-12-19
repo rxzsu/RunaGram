@@ -50,6 +50,36 @@ function onSeekUp(e: PointerEvent) {
   const el = e.currentTarget as HTMLElement | null
   el?.releasePointerCapture?.(e.pointerId)
 }
+
+const adjustingVolume = ref(false)
+
+function volumeFromPointer(e: PointerEvent) {
+  const el = e.currentTarget as HTMLElement | null
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  if (rect.width <= 0) return
+  player.setVolume(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)))
+}
+
+function onVolumeDown(e: PointerEvent) {
+  const el = e.currentTarget as HTMLElement | null
+  if (!el) return
+  adjustingVolume.value = true
+  el.setPointerCapture?.(e.pointerId)
+  volumeFromPointer(e)
+}
+
+function onVolumeMove(e: PointerEvent) {
+  if (!adjustingVolume.value) return
+  volumeFromPointer(e)
+}
+
+function onVolumeUp(e: PointerEvent) {
+  if (!adjustingVolume.value) return
+  adjustingVolume.value = false
+  const el = e.currentTarget as HTMLElement | null
+  el?.releasePointerCapture?.(e.pointerId)
+}
 </script>
 
 <template>
@@ -163,16 +193,26 @@ function onSeekUp(e: PointerEvent) {
               <path d="M15.54 8.46a5 5 0 010 7.07" stroke-linecap="round" />
             </svg>
           </button>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            :value="player.muted ? 0 : player.volume"
-            @input="player.setVolume(Number(($event.target as HTMLInputElement).value))"
-            class="hidden h-1 w-12 cursor-pointer accent-[#0a84ff] md:block"
+          <div
+            class="hidden h-5 w-14 cursor-pointer touch-none items-center md:flex"
             :title="t('Громкость', 'Volume')"
-          />
+            @pointerdown="onVolumeDown"
+            @pointermove="onVolumeMove"
+            @pointerup="onVolumeUp"
+            @pointercancel="onVolumeUp"
+          >
+            <div class="relative h-1 w-full rounded-full bg-white/15">
+              <div
+                class="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#0a84ff] to-[#64d2ff]"
+                :style="{ width: `${(player.muted ? 0 : player.volume) * 100}%` }"
+              />
+              <span
+                class="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.5)] transition-transform"
+                :class="adjustingVolume ? 'scale-125' : ''"
+                :style="{ left: `${(player.muted ? 0 : player.volume) * 100}%` }"
+              />
+            </div>
+          </div>
         </div>
 
         <button

@@ -124,11 +124,16 @@ export interface GiftBackground {
   text: string
 }
 
+// How a gift's animation file should be rendered: TGS (Lottie), WebM video or
+// a static WebP/PNG image. Gifts can use any of the three depending on model.
+export type GiftAnimKind = 'tgs' | 'video' | 'image'
+
 export interface ProfileGift {
   id: string
   emoji: string
   thumbFileId?: number
   animFileId?: number
+  animKind?: GiftAnimKind
   isPremium?: boolean
   isUpgraded?: boolean
   title?: string
@@ -172,6 +177,7 @@ export interface GiftMessageInfo {
   emoji: string
   thumbFileId?: number
   animFileId?: number
+  animKind?: GiftAnimKind
   background?: GiftBackground
   isUpgraded?: boolean
   title?: string

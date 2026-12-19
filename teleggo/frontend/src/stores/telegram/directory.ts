@@ -105,20 +105,21 @@ export function createDirectoryController(deps: DirectoryDeps) {
     if (!chat) return
     const inArchive = archiveMembers.has(chatId)
     const inMain = mainMembers.has(chatId) && !inArchive
-    chat.inArchiveList = inArchive
-    chat.inMainList = inMain
-    chat.isArchived = inArchive
+    // Only touch fields that actually change: every assignment on a reactive
+    // chat invalidates the sorted chat list, and updateChatLastMessage calls
+    // this for each incoming message.
+    if (chat.inArchiveList !== inArchive) chat.inArchiveList = inArchive
+    if (chat.inMainList !== inMain) chat.inMainList = inMain
+    if (chat.isArchived !== inArchive) chat.isArchived = inArchive
     const position = inArchive
       ? archivePositions.get(chatId)
       : inMain
         ? mainPositions.get(chatId)
         : undefined
-    if (position) {
-      chat.order = position.order
-      chat.isPinned = position.isPinned
-    } else {
-      chat.isPinned = false
-    }
+    const order = position ? position.order : chat.order
+    const isPinned = position ? position.isPinned : false
+    if (chat.order !== order) chat.order = order
+    if (chat.isPinned !== isPinned) chat.isPinned = isPinned
   }
 
   function applyChat(c: any, directoryOnly = false) {

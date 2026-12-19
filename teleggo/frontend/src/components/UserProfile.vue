@@ -3,12 +3,15 @@ import { computed, ref, watch } from 'vue'
 import { Motion, AnimatePresence } from 'motion-v'
 import { useTelegramStore, type CatalogGift, type CollectibleInfo, type ProfileAudio, type ProfileGift } from '../stores/telegram'
 import { usePlayerStore } from '../stores/player'
+import { useSettingsStore } from '../stores/settings'
 import { useI18n } from '../utils/i18n'
 import { getInitials } from '../utils/format'
 import TgsPlayer from './TgsPlayer.vue'
+import DogMascot from './DogMascot.vue'
 
 const tg = useTelegramStore()
 const player = usePlayerStore()
+const settings = useSettingsStore()
 const { t } = useI18n()
 const copied = ref('')
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
@@ -17,6 +20,12 @@ const showGiftPicker = ref(false)
 const selectedGiftId = ref<string | null>(null)
 const giftText = ref('')
 const viewingGift = ref<ProfileGift | null>(null)
+const collectibleModal = ref<string | null>(null)
+const collectibleCopied = ref(false)
+let collectibleCopiedTimer: ReturnType<typeof setTimeout> | undefined
+const collectibleModalInfo = computed<CollectibleInfo | undefined>(() =>
+  collectibleModal.value ? tg.collectibleInfos[collectibleModal.value.toLowerCase()] : undefined
+)
 const hoveredGiftId = ref<string | null>(null)
 const giftRenderLimit = ref(24)
 const profileTab = ref<'gifts' | 'media' | 'links' | 'voice' | 'gifs'>('gifts')
@@ -55,6 +64,24 @@ function openGiftViewer(gift: ProfileGift) {
   if (gift.animFileId) tg.ensureGiftAnimation(gift.animFileId)
 }
 
+function giftSenderName(gift: ProfileGift): string {
+  if (gift.senderUserId) return tg.users[gift.senderUserId] || 'Пользователь'
+  if (gift.senderChatId) return tg.chats[gift.senderChatId]?.title || 'Канал'
+  return 'Анонимно'
+}
+
+function openGiftSender(gift: ProfileGift) {
+  if (gift.senderUserId) {
+    viewingGift.value = null
+    tg.openUserProfile(gift.senderUserId)
+    return
+  }
+  if (gift.senderChatId) {
+    viewingGift.value = null
+    void tg.selectChat(gift.senderChatId)
+  }
+}
+
 watch(
   () => tg.profileUserId,
   () => {
@@ -83,23 +110,69 @@ const statusText = computed(() => {
   return 'был(а) недавно'
 })
 
+function collectibleCryptoLabel(info?: CollectibleInfo): string {
+  if (!info?.cryptocurrency || !info.cryptocurrencyAmount) return ''
+  const raw = Number(info.cryptocurrencyAmount)
+  if (!Number.isFinite(raw) || raw <= 0) return ''
+  const value = info.cryptocurrency.toUpperCase() === 'TON' ? raw / 1e9 : raw
+  const formatted = value >= 100 ? Math.round(value).toLocaleString('ru-RU') : value.toFixed(value % 1 === 0 ? 0 : 2)
+  return `${formatted} ${info.cryptocurrency.toUpperCase()}`
+}
+
+function collectibleFiatLabel(info?: CollectibleInfo): string {
+  if (!info?.currency || typeof info.amount !== 'number' || info.amount <= 0) return ''
+  const fiat = info.amount / 100
+  const symbol = info.currency.toUpperCase() === 'USD' ? '$' : `${info.currency} `
+  return `${symbol}${fiat >= 100 ? Math.round(fiat).toLocaleString('ru-RU') : fiat.toFixed(2)}`
+}
+
 function collectiblePriceLabel(info?: CollectibleInfo): string {
-  if (!info) return ''
-  const parts: string[] = []
-  if (info.cryptocurrency && info.cryptocurrencyAmount) {
-    const raw = Number(info.cryptocurrencyAmount)
-    if (Number.isFinite(raw) && raw > 0) {
-      const value = info.cryptocurrency.toUpperCase() === 'TON' ? raw / 1e9 : raw
-      const formatted = value >= 100 ? Math.round(value).toLocaleString('ru-RU') : value.toFixed(value % 1 === 0 ? 0 : 2)
-      parts.push(`${formatted} ${info.cryptocurrency.toUpperCase()}`)
-    }
-  }
-  if (info.currency && typeof info.amount === 'number' && info.amount > 0) {
-    const fiat = info.amount / 100
-    const symbol = info.currency.toUpperCase() === 'USD' ? '$' : `${info.currency} `
-    parts.push(`${symbol}${fiat >= 100 ? Math.round(fiat).toLocaleString('ru-RU') : fiat.toFixed(2)}`)
-  }
-  return parts.join(' · ')
+  return [collectibleCryptoLabel(info), collectibleFiatLabel(info)].filter(Boolean).join(' · ')
+}
+
+function openCollectible(uname: string) {
+  collectibleModal.value = uname
+  collectibleCopied.value = false
+  if (!tg.collectibleInfos[uname.toLowerCase()]) tg.loadCollectibleUsernames([uname])
+}
+
+function formatCollectibleDateTime(ts?: number): string {
+  if (!ts) return ''
+  const d = new Date(ts * 1000)
+  const day = d.getDate()
+  const month = d.toLocaleDateString('ru-RU', { month: 'short' }).replace('.', '')
+  const year = d.getFullYear()
+  const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  return `${day} ${month} ${year} в ${time}`
+}
+
+function collectibleCryptoPrice(info?: CollectibleInfo): string {
+  if (!info?.cryptocurrency || !info.cryptocurrencyAmount) return ''
+  const raw = Number(info.cryptocurrencyAmount)
+  if (!Number.isFinite(raw) || raw <= 0) return ''
+  const value = info.cryptocurrency.toUpperCase() === 'TON' ? raw / 1e9 : raw
+  return value.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+function collectibleFiatPrice(info?: CollectibleInfo): string {
+  if (!info?.currency || typeof info.amount !== 'number' || info.amount <= 0) return ''
+  const fiat = info.amount / 100
+  const symbol = info.currency.toUpperCase() === 'USD' ? '$' : `${info.currency.toUpperCase()} `
+  return `${symbol}${fiat.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+function collectibleLink(uname: string): string {
+  return collectibleModalInfo.value?.url || `https://fragment.com/username/${uname}`
+}
+
+function copyCollectibleLink() {
+  if (!collectibleModal.value) return
+  void navigator.clipboard?.writeText(collectibleLink(collectibleModal.value))
+  collectibleCopied.value = true
+  if (collectibleCopiedTimer) clearTimeout(collectibleCopiedTimer)
+  collectibleCopiedTimer = setTimeout(() => {
+    collectibleCopied.value = false
+  }, 1600)
 }
 
 function formatCollectibleDate(ts?: number): string {
@@ -345,41 +418,39 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
               <span class="text-[11px] text-white/45">Телефон</span>
               <span class="text-[13px] text-white">{{ tg.profile.phone.startsWith('+') ? tg.profile.phone : `+${tg.profile.phone}` }}</span>
             </button>
-            <button
-              v-if="tg.profile.username"
-              type="button"
-              @click="copyValue('username', `@${tg.profile.username}`)"
-              class="flex w-full flex-col px-4 py-2.5 text-left transition hover:bg-white/[0.04]"
-            >
-              <span class="text-[11px] text-white/45">Имя пользователя</span>
-              <span class="text-[13px] text-[#64d2ff]">@{{ tg.profile.username }}</span>
-            </button>
-            <div v-if="tg.profile.collectibleUsernames?.length" class="px-4 py-2.5">
-              <span class="mb-1.5 flex items-center gap-1 text-[11px] text-white/45">
-                <span class="inline-block h-1.5 w-1.5 rounded-full bg-[#0a84ff]" />
-                Коллекционные юзернеймы
-              </span>
-              <div class="space-y-1.5">
-                <button
-                  v-for="uname in tg.profile.collectibleUsernames"
-                  :key="uname"
-                  type="button"
-                  :title="tg.collectibleInfos[uname.toLowerCase()]?.purchaseDate ? `Куплен: ${formatCollectibleDate(tg.collectibleInfos[uname.toLowerCase()]?.purchaseDate)}` : 'Нажми, чтобы скопировать'"
-                  @click="copyValue(`nft:${uname}`, `@${uname}`)"
-                  class="flex w-full items-center justify-between gap-2 rounded-xl border border-[#0a84ff]/20 bg-[#0a84ff]/[0.08] px-2.5 py-1.5 text-left transition hover:border-[#0a84ff]/40 hover:bg-[#0a84ff]/[0.14]"
-                >
-                  <div class="flex min-w-0 items-center gap-1.5">
-                    <span class="flex h-4 w-4 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#0a84ff] to-[#64d2ff] text-[9px] font-bold text-white">◆</span>
-                    <span class="truncate text-[12.5px] font-medium text-[#7dd3fc]">@{{ uname }}</span>
-                  </div>
-                  <span
-                    v-if="collectiblePriceLabel(tg.collectibleInfos[uname.toLowerCase()])"
-                    class="shrink-0 rounded-md bg-black/35 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white/90"
-                  >
-                    {{ collectiblePriceLabel(tg.collectibleInfos[uname.toLowerCase()]) }}
-                  </span>
-                  <span v-else class="shrink-0 text-[9.5px] font-medium uppercase tracking-wide text-[#64d2ff]/70">NFT</span>
-                </button>
+            <div v-if="tg.profile.username || tg.profile.collectibleUsernames?.length" class="px-4 py-2.5">
+              <button
+                v-if="tg.profile.username"
+                type="button"
+                @click="copyValue('username', `@${tg.profile.username}`)"
+                class="flex w-full flex-col text-left transition hover:opacity-80"
+              >
+                <span class="text-[11px] text-white/45">Имя пользователя</span>
+                <span class="inline-flex items-center gap-1 text-[13px] text-[#64d2ff]">
+                  <DogMascot v-if="settings.state.dogUsername" :size="14" />
+                  <template v-else>@</template>{{ tg.profile.username }}
+                </span>
+              </button>
+              <div v-if="tg.profile.collectibleUsernames?.length" :class="tg.profile.username ? 'mt-1.5' : ''">
+                <span class="text-[11px] text-white/45">а также</span>
+                <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px]">
+                  <template v-for="(uname, idx) in tg.profile.collectibleUsernames" :key="uname">
+                    <button
+                      type="button"
+                      :title="collectiblePriceLabel(tg.collectibleInfos[uname.toLowerCase()]) || 'Коллекционный юзернейм'"
+                      @click="openCollectible(uname)"
+                      class="inline-flex items-center gap-1 font-medium text-[#64d2ff] transition hover:text-[#9ae6ff] hover:underline"
+                    >
+                      <DogMascot v-if="settings.state.dogUsername" :size="14" />
+                      <template v-else>@</template>{{ uname }}
+                      <svg class="h-3 w-3 shrink-0 text-[#64d2ff]/75" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 2l2.4 5.6L20 10l-5.6 2.4L12 18l-2.4-5.6L4 10l5.6-2.4z" />
+                        <circle cx="18.5" cy="17.5" r="2.2" />
+                      </svg>
+                    </button>
+                    <span v-if="idx < tg.profile.collectibleUsernames.length - 1" class="text-white/35">,</span>
+                  </template>
+                </div>
               </div>
             </div>
             <div v-if="tg.profile.bio" class="px-4 py-2.5">
@@ -442,10 +513,32 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
                       <img v-if="tg.userAvatars[gift.senderUserId]" :src="tg.userAvatars[gift.senderUserId]" alt="" loading="lazy" decoding="async" class="h-full w-full object-cover" />
                       <span v-else>{{ getInitials(tg.users[gift.senderUserId] || '?') }}</span>
                     </span>
-                    <span class="relative z-[1] h-12 w-12 transition-transform duration-150 group-hover/gift:scale-105">
-                      <TgsPlayer v-if="hoveredGiftId === gift.id && giftImage(gift.animFileId)" :src="giftImage(gift.animFileId)!" />
+                    <span class="relative z-[1] block h-12 w-12 transition-transform duration-150 group-hover/gift:scale-105">
+                      <template v-if="hoveredGiftId === gift.id && giftImage(gift.animFileId)">
+                        <video
+                          v-if="gift.animKind === 'video'"
+                          :src="giftImage(gift.animFileId)!"
+                          autoplay
+                          loop
+                          muted
+                          playsinline
+                          class="h-full w-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]"
+                        />
+                        <img
+                          v-else-if="gift.animKind === 'image'"
+                          :src="giftImage(gift.animFileId)!"
+                          :alt="gift.emoji"
+                          class="h-full w-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]"
+                        />
+                        <TgsPlayer
+                          v-else
+                          :src="giftImage(gift.animFileId)!"
+                          :fallback-src="giftImage(gift.thumbFileId)"
+                          :emoji="gift.emoji"
+                        />
+                      </template>
                       <img v-else-if="giftImage(gift.thumbFileId)" :src="giftImage(gift.thumbFileId)" :alt="gift.emoji" loading="lazy" decoding="async" class="h-full w-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]" />
-                      <span v-else class="text-2xl">{{ gift.emoji }}</span>
+                      <span v-else class="flex h-full w-full items-center justify-center text-2xl">{{ gift.emoji }}</span>
                     </span>
                   </button>
                 </div>
@@ -553,7 +646,29 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
             :style="viewingGift.background ? { background: `radial-gradient(circle at 30% 22%, ${viewingGift.background.center} 0%, ${viewingGift.background.edge} 100%)` } : undefined"
             class="mx-auto flex h-24 w-24 items-center justify-center rounded-3xl border border-white/10 bg-white/[0.06] p-2 shadow-lg"
           >
-            <TgsPlayer v-if="giftImage(viewingGift.animFileId)" :src="giftImage(viewingGift.animFileId)!" />
+            <template v-if="giftImage(viewingGift.animFileId)">
+              <video
+                v-if="viewingGift.animKind === 'video'"
+                :src="giftImage(viewingGift.animFileId)!"
+                autoplay
+                loop
+                muted
+                playsinline
+                class="h-full w-full object-contain drop-shadow"
+              />
+              <img
+                v-else-if="viewingGift.animKind === 'image'"
+                :src="giftImage(viewingGift.animFileId)!"
+                :alt="viewingGift.emoji"
+                class="h-full w-full object-contain drop-shadow"
+              />
+              <TgsPlayer
+                v-else
+                :src="giftImage(viewingGift.animFileId)!"
+                :fallback-src="giftImage(viewingGift.thumbFileId)"
+                :emoji="viewingGift.emoji"
+              />
+            </template>
             <img v-else-if="giftImage(viewingGift.thumbFileId)" :src="giftImage(viewingGift.thumbFileId)" :alt="viewingGift.emoji" class="h-16 w-16 object-contain drop-shadow" />
             <span v-else class="text-5xl">{{ viewingGift.emoji }}</span>
           </div>
@@ -582,15 +697,22 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
             </div>
             <div class="flex items-center justify-between px-3.5 py-2.5">
               <span class="text-white/45">От</span>
-              <span class="flex items-center gap-1.5 font-medium text-[#64d2ff]">
+              <button
+                v-if="viewingGift.senderUserId || viewingGift.senderChatId"
+                type="button"
+                title="Открыть профиль"
+                @click="openGiftSender(viewingGift)"
+                class="flex items-center gap-1.5 rounded-full px-1 py-0.5 font-medium text-[#64d2ff] transition hover:text-[#9ae6ff] hover:underline active:scale-95"
+              >
                 <img
                   v-if="viewingGift.senderUserId && tg.userAvatars[viewingGift.senderUserId]"
                   :src="tg.userAvatars[viewingGift.senderUserId]"
                   alt=""
                   class="h-4 w-4 rounded-full object-cover"
                 />
-                {{ viewingGift.senderUserId ? (tg.users[viewingGift.senderUserId] || 'Пользователь') : 'Анонимно' }}
-              </span>
+                {{ giftSenderName(viewingGift) }}
+              </button>
+              <span v-else class="flex items-center gap-1.5 font-medium text-white/50">Анонимно</span>
             </div>
             <div v-if="viewingGift.date" class="flex items-center justify-between px-3.5 py-2.5">
               <span class="text-white/45">Дата</span>
@@ -610,6 +732,87 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
           </button>
         </div>
       </div>
+
+      <!-- Collectible username info dialog (Telegram / Fragment style) -->
+      <div
+        v-if="collectibleModal"
+        @click="collectibleModal = null"
+        class="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      >
+        <div
+          @click.stop
+          class="relative w-full max-w-[340px] rounded-[14px] bg-[#1b2733] px-5 pb-3 pt-6 text-center shadow-2xl"
+        >
+          <button
+            type="button"
+            @click="collectibleModal = null"
+            class="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full text-[13px] text-white/45 transition hover:bg-white/10 hover:text-white"
+            title="Закрыть"
+          >
+            ✕
+          </button>
+
+          <div class="mx-auto flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-[#3fa6f5] text-[34px] font-bold leading-none text-white shadow-[0_6px_18px_rgba(63,166,245,0.35)]">
+            <DogMascot v-if="settings.state.dogUsername" :size="58" />
+            <template v-else>@</template>
+          </div>
+
+          <div class="mt-4 text-[14px] leading-snug text-white/90">
+            <span class="inline-flex items-center gap-1 align-middle font-semibold text-[#6ab7ff]">
+              <DogMascot v-if="settings.state.dogUsername" :size="15" />
+              <template v-else>@</template>{{ collectibleModal }}
+            </span>
+            — коллекционное имя пользователя, принадлежащее
+          </div>
+
+          <div class="mt-2.5 inline-flex max-w-full items-center gap-2 rounded-full bg-white/[0.06] py-1 pl-1 pr-3">
+            <img
+              v-if="tg.profile?.avatarUrl"
+              :src="tg.profile.avatarUrl"
+              alt=""
+              class="h-7 w-7 shrink-0 rounded-full object-cover"
+            />
+            <span
+              v-else
+              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0a84ff]/30 text-[10px] font-semibold text-[#64d2ff]"
+            >
+              {{ getInitials(tg.profile?.name || '?') }}
+            </span>
+            <span class="truncate text-[12.5px] font-medium text-white/90">
+              {{ tg.profile?.name || 'Пользователь' }}
+            </span>
+          </div>
+
+          <p v-if="collectibleModalInfo" class="mt-4 text-[12.5px] leading-relaxed text-white/85">
+            Это имя приобретено на платформе Fragment
+            {{ formatCollectibleDateTime(collectibleModalInfo.purchaseDate) }} за
+            <span class="whitespace-nowrap font-medium text-white">
+              <span class="text-[#6ab7ff]">💎</span>
+              {{ collectibleCryptoPrice(collectibleModalInfo) || '—' }}<template v-if="collectibleFiatPrice(collectibleModalInfo)"> ({{ collectibleFiatPrice(collectibleModalInfo) }})</template>
+            </span>
+          </p>
+          <p v-else class="mt-4 text-[12.5px] leading-relaxed text-white/50">
+            Загружаем данные о юзернейме…
+          </p>
+
+          <a
+            :href="collectibleLink(collectibleModal)"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="mt-4 block w-full rounded-[10px] bg-[#3fa6f5] py-2.5 text-[13px] font-semibold text-white transition hover:bg-[#54b2f7] active:scale-[0.99]"
+          >
+            Подробнее
+          </a>
+          <button
+            type="button"
+            @click="copyCollectibleLink"
+            class="mt-3 w-full py-1 text-[12.5px] font-medium text-[#6ab7ff] transition hover:text-[#9bd0ff]"
+          >
+            {{ collectibleCopied ? 'Ссылка скопирована' : 'Копировать ссылку' }}
+          </button>
+        </div>
+      </div>
     </AnimatePresence>
   </Teleport>
 </template>
+

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTelegramStore, type SavedAnimationItem, type StickerItem } from '../stores/telegram'
 import { useI18n } from '../utils/i18n'
+import { renderEmojiText } from '../utils/emoji'
 import TgsPlayer from './TgsPlayer.vue'
 
 const props = defineProps<{ open: boolean }>()
@@ -166,7 +167,7 @@ onBeforeUnmount(() => {
           @click="emit('emoji', em)"
           class="flex h-8 w-8 items-center justify-center rounded-lg text-[18px] leading-none transition hover:scale-110 hover:bg-white/[0.1] active:scale-95"
         >
-          {{ em }}
+          <span class="pointer-events-none" v-html="renderEmojiText(em)" />
         </button>
       </div>
     </div>

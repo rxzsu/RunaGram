@@ -76,12 +76,62 @@ type TeleggoService struct {
 	updateSubscribed bool
 	updateBuffer     []string
 	mediaBaseURL     string
+
+	// Updates are handed to the webview from a dedicated goroutine so a slow
+	// webview (startup parsing, heavy re-render) never stalls the TDLib
+	// receive loop. Order is kept because every producer sends while holding
+	// updateMu.
+	emitCh   chan json.RawMessage
+	emitStop chan struct{}
+	emitOnce sync.Once
 }
 
+// updateEmitQueue is large enough to absorb startup bursts without making the
+// receive loop wait for the webview.
+const updateEmitQueue = 512
+
 func NewTeleggoService() *TeleggoService {
-	s := &TeleggoService{}
+	s := &TeleggoService{
+		emitCh:   make(chan json.RawMessage, updateEmitQueue),
+		emitStop: make(chan struct{}),
+	}
 	s.startMediaServer()
+	go s.runEmitter()
 	return s
+}
+
+// runEmitter forwards queued update batches to the webview. Payloads are
+// already valid JSON arrays, so json.RawMessage lets Wails splice them into
+// the event message verbatim instead of escaping the whole batch as a string.
+func (s *TeleggoService) runEmitter() {
+	for {
+		select {
+		case <-s.emitStop:
+			return
+		case batch := <-s.emitCh:
+			if s.app != nil {
+				s.app.Event.Emit("tdlib:update", batch)
+			}
+		}
+	}
+}
+
+// emitUpdate queues a JSON array batch for delivery. Callers must hold
+// updateMu when ordering against subscribeUpdates() matters (all of them do).
+func (s *TeleggoService) emitUpdate(batch string) {
+	if s.app == nil {
+		return
+	}
+	payload := json.RawMessage(batch)
+	if s.emitCh == nil {
+		// Service constructed as a bare struct (tests): deliver inline.
+		s.app.Event.Emit("tdlib:update", payload)
+		return
+	}
+	select {
+	case s.emitCh <- payload:
+	case <-s.emitStop:
+	}
 }
 
 func (s *TeleggoService) startMediaServer() {
@@ -170,6 +220,11 @@ func (s *TeleggoService) Shutdown() {
 	if client != nil {
 		client.Close()
 	}
+	s.emitOnce.Do(func() {
+		if s.emitStop != nil {
+			close(s.emitStop)
+		}
+	})
 	s.CleanupTempFiles()
 }
 
@@ -342,7 +397,7 @@ func (s *TeleggoService) Start() error {
 
 	_, _ = tdlib.Execute(map[string]any{
 		"@type":               "setLogVerbosityLevel",
-		"new_verbosity_level": 1,
+		"new_verbosity_level": 0,
 	})
 
 	s.client = tdlib.NewClient()
@@ -363,10 +418,8 @@ func (s *TeleggoService) Start() error {
 			s.updateMu.Unlock()
 			return
 		}
+		s.emitUpdate(batchJSON)
 		s.updateMu.Unlock()
-		if s.app != nil {
-			s.app.Event.Emit("tdlib:update", batchJSON)
-		}
 	}, 12*time.Millisecond)
 
 	// Trigger initial authorizationStateWaitTdlibParameters
@@ -454,12 +507,27 @@ func (s *TeleggoService) subscribeUpdates() {
 	}
 	batches := splitUpdateBatches(s.updateBuffer)
 	s.updateBuffer = nil
-	if s.app != nil {
-		// Emit while holding updateMu so newer updates can't overtake the replay.
-		for _, batch := range batches {
-			s.app.Event.Emit("tdlib:update", batch)
-		}
+	// Queue while holding updateMu so newer updates can't overtake the replay;
+	// the emitter goroutine delivers them in FIFO order.
+	for _, batch := range batches {
+		s.emitUpdate(batch)
 	}
+}
+
+// SendRawBatch forwards several TDLib requests in one Wails call. The webview
+// no longer pays a separate IPC round-trip per request when it fires a burst
+// of getChat/getUser/getChatHistory calls.
+func (s *TeleggoService) SendRawBatch(items []string) error {
+	if s.client == nil {
+		return fmt.Errorf("tdlib client not started")
+	}
+	for _, raw := range items {
+		if raw == "" {
+			continue
+		}
+		s.client.SendRaw(raw)
+	}
+	return nil
 }
 
 // DownloadFiles queues downloads for a batch of files in one IPC round-trip.
@@ -621,7 +689,9 @@ func (s *TeleggoService) serveLocalMedia(w http.ResponseWriter, r *http.Request)
 	// Downloaded media files never change once written, so let the webview
 	// reuse them instead of re-reading from disk on every re-render.
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Cache-Control", "private, max-age=3600")
+	// Downloaded media never changes after TDLib writes it, and the path is
+	// content-addressed by TDLib's file id, so the webview can keep it forever.
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	http.ServeFile(w, r, target)
 }
 
