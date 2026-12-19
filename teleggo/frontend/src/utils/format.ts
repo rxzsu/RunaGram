@@ -3,9 +3,10 @@ const shortDateFormatter = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', mo
 const longDateFormatter = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' })
 
 export function getInitials(title: string): string {
-  const parts = title.trim().split(/\s+/)
+  const trimmed = title.trim()
+  const parts = trimmed.split(/\s+/)
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
-  return title.slice(0, 2).toUpperCase() || '?'
+  return trimmed.slice(0, 2).toUpperCase() || '?'
 }
 
 export function formatTime(unix: number): string {

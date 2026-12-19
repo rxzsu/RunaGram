@@ -421,7 +421,7 @@ export function createMessageMapper(deps: MessageMapperDeps) {
       // GIFs are downloaded on visibility (or on click), not for the whole
       // history at once — animations are large and most of them are off-screen.
       if (anim?.minithumbnail?.data) {
-        photoUrl = minithumbnailUrl(anim.minithumbnail.data)
+        photoUrl = minithumbnailUrl(anim)
       }
       text = m.content.caption?.text || ''
       html = text ? formatTextHtml(text, m.content.caption?.entities) : ''

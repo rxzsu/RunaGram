@@ -94,3 +94,50 @@ func TestWebmOpusToOgg(t *testing.T) {
 		t.Fatalf("expected 3 pages (head, tags, audio), got %d", pages)
 	}
 }
+
+func TestWebmOpusToOggRejectsInvalidInput(t *testing.T) {
+	cases := map[string][]byte{
+		"nil":         nil,
+		"too short":   {0x1A, 0x45},
+		"wrong magic": []byte("RIFF....WAVEfmt "),
+		// Valid EBML header, but no Segment / Opus packets.
+		"header only": wrapEBML([]byte{0x1A, 0x45, 0xDF, 0xA3}, wrapEBML([]byte{0x42, 0x86}, []byte{1})),
+	}
+	for name, input := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := WebmOpusToOgg(input); err == nil {
+				t.Fatalf("expected error for %s input", name)
+			}
+		})
+	}
+}
+
+func TestOpusPacketSamples(t *testing.T) {
+	cases := []struct {
+		name string
+		pkt  []byte
+		want int64
+	}{
+		{"empty defaults to 20ms", nil, 960},
+		{"SILK 10ms single frame", []byte{0x00}, 480},
+		{"SILK 20ms single frame", []byte{0x08}, 960},
+		{"SILK 40ms single frame", []byte{0x10}, 1920},
+		{"SILK 60ms single frame", []byte{0x18}, 2880},
+		{"SILK 10ms two frames", []byte{0x02}, 960},
+		{"SILK 10ms custom frame count", []byte{0x03, 0x05}, 2400},
+		{"SILK custom count zero means one", []byte{0x03, 0x00}, 480},
+		{"Hybrid 10ms", []byte{12 << 3}, 480},
+		{"Hybrid 20ms", []byte{13 << 3}, 960},
+		{"CELT 2.5ms", []byte{16 << 3}, 120},
+		{"CELT 5ms", []byte{17 << 3}, 240},
+		{"CELT 10ms", []byte{18 << 3}, 480},
+		{"CELT 20ms", []byte{31 << 3}, 960},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := opusPacketSamples(tc.pkt); got != tc.want {
+				t.Fatalf("opusPacketSamples(%v) = %d, want %d", tc.pkt, got, tc.want)
+			}
+		})
+	}
+}

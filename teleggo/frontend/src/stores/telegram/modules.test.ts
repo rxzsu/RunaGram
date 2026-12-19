@@ -301,4 +301,241 @@ describe('search controller', () => {
     expect(chatSearchTotal.value).toBe(7)
     expect(chatSearchLoading.value).toBe(false)
   })
+
+  test('empty query clears results and does not send a request', () => {
+    const chatSearchResults = ref<MessageItem[]>([{ id: 1 } as MessageItem])
+    const chatSearchLoading = ref(true)
+    const chatSearchTotal = ref(5)
+    const ctrl = createSearchController({
+      activeChatId: ref(55),
+      activeTopicId: ref(null),
+      chatSearchResults,
+      chatSearchLoading,
+      chatSearchTotal,
+      mapMessage: (m) => m,
+    })
+
+    ctrl.searchChatMessages(55, '   ')
+    expect(chatSearchResults.value).toEqual([])
+    expect(chatSearchTotal.value).toBe(0)
+    expect(chatSearchLoading.value).toBe(false)
+    expect(sentCalls).toEqual([])
+  })
+
+  test('includes forum topic in the request and filters failing mappings', () => {
+    const chatSearchResults = ref<MessageItem[]>([])
+    const chatSearchLoading = ref(false)
+    const chatSearchTotal = ref(0)
+    const ctrl = createSearchController({
+      activeChatId: ref(55),
+      activeTopicId: ref(9),
+      chatSearchResults,
+      chatSearchLoading,
+      chatSearchTotal,
+      mapMessage: (m) => {
+        if (m.id === 2) throw new Error('bad message')
+        return { id: m.id, chatId: m.chat_id, isOutgoing: false, text: m.text, date: 1 }
+      },
+    })
+
+    ctrl.searchChatMessages(55, '  query  ')
+    expect(sentCalls[0]).toMatchObject({
+      '@type': 'searchChatMessages',
+      chat_id: 55,
+      topic_id: { '@type': 'messageTopicForum', forum_topic_id: 9 },
+      query: 'query',
+      '@extra': 'search:55:1',
+    })
+
+    ctrl.applySearchResponse('search:55:1', {
+      messages: [{ id: 1, chat_id: 55, text: 'ok' }, { id: 2, chat_id: 55, text: 'bad' }, null],
+    })
+    expect(chatSearchResults.value.map((m) => m.id)).toEqual([1])
+    // Without total_count the result count is used.
+    expect(chatSearchTotal.value).toBe(1)
+  })
+
+  test('clearChatSearch invalidates an in-flight response', () => {
+    const chatSearchResults = ref<MessageItem[]>([])
+    const chatSearchLoading = ref(false)
+    const chatSearchTotal = ref(0)
+    const ctrl = createSearchController({
+      activeChatId: ref(55),
+      activeTopicId: ref(null),
+      chatSearchResults,
+      chatSearchLoading,
+      chatSearchTotal,
+      mapMessage: (m) => m,
+    })
+
+    ctrl.searchChatMessages(55, 'hello')
+    ctrl.clearChatSearch()
+    ctrl.applySearchResponse('search:55:1', {
+      messages: [{ id: 1, chat_id: 55, text: 'late' }],
+      total_count: 1,
+    })
+    expect(chatSearchResults.value).toEqual([])
+    expect(chatSearchTotal.value).toBe(0)
+    expect(chatSearchLoading.value).toBe(false)
+  })
+})
+
+describe('directory controller', () => {
+  function makeDirectory() {
+    const chats = ref<Record<number, ChatItem>>({})
+    const users = ref<Record<number, string>>({})
+    const userStatuses = ref<Record<number, string>>({})
+    const botUserIds = ref<Set<number>>(new Set())
+    const profiles = ref<Record<number, UserProfile>>({})
+    const userAvatars = ref<Record<number, string>>({})
+    const profileUserId = ref<number | null>(null)
+    const mainMembers = new Set<number>()
+    const archiveMembers = new Set<number>()
+    const mainPositions = new Map<number, { order: string; isPinned: boolean }>()
+    const archivePositions = new Map<number, { order: string; isPinned: boolean }>()
+    const chatAvatarFiles = new Map<number, any>()
+    const chatNotifSettings = new Map<number, any>()
+    const avatarRequests: number[] = []
+    const userAvatarRequests: number[] = []
+    const collectibleRequests: string[][] = []
+    let profileFinished = 0
+
+    const dir = createDirectoryController({
+      chats,
+      users,
+      userStatuses,
+      botUserIds,
+      profiles,
+      userAvatars,
+      profileUserId,
+      me: ref(null),
+      mainMembers,
+      archiveMembers,
+      mainPositions,
+      archivePositions,
+      chatAvatarFiles,
+      chatNotifSettings,
+      forwardUserIds: new Set(),
+      giftSenderUsers: new Set(),
+      ensureAvatar: (chatId) => avatarRequests.push(chatId),
+      ensureUserAvatar: (userId) => userAvatarRequests.push(userId),
+      loadCollectibleUsernames: (list) => collectibleRequests.push(list),
+      finishProfileLoading: () => {
+        profileFinished += 1
+      },
+    })
+
+    return {
+      dir,
+      chats,
+      users,
+      userStatuses,
+      botUserIds,
+      profiles,
+      userAvatars,
+      profileUserId,
+      mainMembers,
+      archiveMembers,
+      mainPositions,
+      archivePositions,
+      chatAvatarFiles,
+      avatarRequests,
+      userAvatarRequests,
+      collectibleRequests,
+      profileFinished: () => profileFinished,
+    }
+  }
+
+  test('refreshChatListState prefers archive membership and applies positions', () => {
+    const ctx = makeDirectory()
+    ctx.chats.value[1] = { id: 1, title: 'A', isPinned: true, order: '1' } as ChatItem
+    ctx.mainMembers.add(1)
+    ctx.archiveMembers.add(1)
+    ctx.archivePositions.set(1, { order: '77', isPinned: true })
+    ctx.dir.refreshChatListState(1)
+    expect(ctx.chats.value[1]).toMatchObject({
+      isArchived: true,
+      inArchiveList: true,
+      inMainList: false,
+      order: '77',
+      isPinned: true,
+    })
+
+    ctx.archiveMembers.delete(1)
+    ctx.dir.refreshChatListState(1)
+    expect(ctx.chats.value[1]).toMatchObject({ inMainList: true, isPinned: false })
+  })
+
+  test('applyUser updates names, statuses, bots and materializes only wanted profiles', () => {
+    const ctx = makeDirectory()
+    ctx.chats.value[1] = { id: 1, isPrivate: true, privateUserId: 42, isBot: false } as ChatItem
+
+    ctx.dir.applyUser({
+      id: 42,
+      first_name: 'Bot',
+      type: { '@type': 'userTypeBot' },
+      status: { '@type': 'userStatusOnline' },
+      usernames: { active_usernames: ['bot'], editable_username: 'bot' },
+      profile_photo: { small: { id: 900 } },
+    })
+
+    expect(ctx.users.value[42]).toBe('Bot')
+    expect(ctx.userStatuses.value[42]).toBe('в сети')
+    expect(ctx.botUserIds.value.has(42)).toBe(true)
+    expect(ctx.chats.value[1].isBot).toBe(true)
+    // No profile is open, so no profile object or avatar download is created.
+    expect(ctx.profiles.value[42]).toBeUndefined()
+    expect(ctx.userAvatarRequests).toEqual([])
+
+    ctx.profileUserId.value = 42
+    ctx.dir.applyUser({
+      id: 42,
+      first_name: 'Bot',
+      type: { '@type': 'userTypeBot' },
+      status: { '@type': 'userStatusOnline' },
+      usernames: { active_usernames: ['bot', 'collectible_name'], editable_username: 'bot' },
+      profile_photo: { small: { id: 900 } },
+    })
+
+    expect(ctx.profiles.value[42]).toMatchObject({
+      id: 42,
+      name: 'Bot',
+      isBot: true,
+      photoFileId: 900,
+    })
+    expect(ctx.collectibleRequests).toEqual([['collectible_name']])
+    expect(ctx.userAvatarRequests).toEqual([42])
+    expect(ctx.profileFinished()).toBe(1)
+  })
+
+  test('applyUserFullInfo keeps only opened profiles and requests the photo', () => {
+    const ctx = makeDirectory()
+    ctx.dir.applyUserFullInfo(7, { bio: { text: 'hidden' } })
+    expect(ctx.profiles.value[7]).toBeUndefined()
+
+    ctx.profileUserId.value = 7
+    ctx.users.value[7] = 'Seven'
+    const month = new Date(2024, 4, 1).toLocaleDateString('ru-RU', { month: 'long' })
+    ctx.dir.applyUserFullInfo(7, {
+      bio: { text: 'hello' },
+      birthdate: { day: 5, month: 5, year: 1990 },
+      group_in_common_count: 3,
+      gift_count: 2,
+      can_be_called: true,
+      personal_photo: { small: { id: 901 } },
+    })
+
+    expect(ctx.profiles.value[7]).toMatchObject({
+      id: 7,
+      name: 'Seven',
+      bio: 'hello',
+      birthdate: `5 ${month} 1990`,
+      commonChats: 3,
+      giftCount: 2,
+      canBeCalled: true,
+      photoFileId: 901,
+    })
+    expect(ctx.userAvatarRequests).toEqual([7])
+    expect(ctx.profileFinished()).toBe(1)
+  })
 })

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -264,5 +265,343 @@ func TestSplitUpdateBatches(t *testing.T) {
 	got = splitUpdateBatches(big)
 	if len(got) != 2 {
 		t.Fatalf("byte cap produced %d batches, want 2", len(got))
+	}
+}
+
+func TestSplitUpdateBatchesKeepsOrderAndOversizedItem(t *testing.T) {
+	items := []string{`{"n":1}`, `{"n":2}`, `{"n":3}`, `{"n":4}`}
+	got := splitUpdateBatches(items)
+	if len(got) != 1 || got[0] != `[{"n":1},{"n":2},{"n":3},{"n":4}]` {
+		t.Fatalf("small input order changed: %v", got)
+	}
+
+	// An item larger than the byte cap must still be emitted on its own.
+	huge := `{"pad":"` + strings.Repeat("x", updateBatchMaxBytes+10) + `"}`
+	got = splitUpdateBatches([]string{`{"a":1}`, huge, `{"b":2}`})
+	if len(got) != 3 {
+		t.Fatalf("oversized item produced %d batches, want 3", len(got))
+	}
+	if got[0] != `[{"a":1}]` || got[1] != "["+huge+"]" || got[2] != `[{"b":2}]` {
+		t.Fatalf("unexpected batches around oversized item")
+	}
+}
+
+func TestIsAllowedMediaPath(t *testing.T) {
+	filesDir := filepath.Join(t.TempDir(), "tdlib_files")
+	dbDir := filepath.Join(t.TempDir(), "tdlib_data")
+	s := &TeleggoService{filesDir: filesDir, databaseDir: dbDir}
+
+	allowed := []string{
+		filepath.Join(filesDir, "photo.jpg"),
+		filepath.Join(filesDir, "photos", "nested", "photo.jpg"),
+		filepath.Join(dbDir, "profile_photos", "avatar.jpg"),
+		filepath.Join(dbDir, "thumbnails", "t.jpg"),
+	}
+	for _, target := range allowed {
+		if !s.isAllowedMediaPath(target) {
+			t.Errorf("expected %q to be allowed", target)
+		}
+	}
+
+	denied := []string{
+		filepath.Join(dbDir, "db.sqlite"),
+		filepath.Join(dbDir, "key.bin"),
+		filepath.Join(os.TempDir(), "outside.jpg"),
+		// Sibling directory sharing the filesDir prefix must not pass.
+		filesDir + "2" + string(filepath.Separator) + "photo.jpg",
+	}
+	for _, target := range denied {
+		if s.isAllowedMediaPath(target) {
+			t.Errorf("expected %q to be denied", target)
+		}
+	}
+
+	// Windows-style mixed case must still resolve to the same root.
+	if runtime.GOOS == "windows" {
+		upper := strings.ToUpper(filepath.Join(filesDir, "photo.jpg"))
+		if !s.isAllowedMediaPath(upper) {
+			t.Errorf("expected case-insensitive path %q to be allowed", upper)
+		}
+	}
+
+	// Without an explicit filesDir the default user data folder is used.
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	fallback := &TeleggoService{}
+	defaultTarget := filepath.Join(userDataRoot(), "tdlib_files", "photos", "a.jpg")
+	if !fallback.isAllowedMediaPath(defaultTarget) {
+		t.Errorf("expected default files dir path %q to be allowed", defaultTarget)
+	}
+}
+
+func TestSaveTempFileBase64(t *testing.T) {
+	filesDir := t.TempDir()
+	s := &TeleggoService{filesDir: filesDir}
+	payload := []byte("hello voice")
+	encoded := base64.StdEncoding.EncodeToString(payload)
+
+	path, err := s.SaveTempFileBase64("hello.txt", encoded)
+	if err != nil {
+		t.Fatalf("SaveTempFileBase64 failed: %v", err)
+	}
+	if !filepath.IsAbs(path) {
+		t.Errorf("path %q is not absolute", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != string(payload) {
+		t.Fatalf("saved content = %q, %v", data, err)
+	}
+	uploads := filepath.Join(filesDir, "uploads")
+	if rel, err := filepath.Rel(uploads, path); err != nil || strings.HasPrefix(rel, "..") {
+		t.Errorf("saved file %q is outside uploads dir %q", path, uploads)
+	}
+
+	// Directory traversal in the name is stripped to its base name.
+	traversal, err := s.SaveTempFileBase64("../../evil.txt", encoded)
+	if err != nil {
+		t.Fatalf("traversal save failed: %v", err)
+	}
+	if filepath.Base(traversal) != "evil.txt" {
+		t.Errorf("base name = %q, want evil.txt", filepath.Base(traversal))
+	}
+	if rel, err := filepath.Rel(uploads, traversal); err != nil || strings.HasPrefix(rel, "..") {
+		t.Errorf("traversal file %q escaped uploads dir", traversal)
+	}
+
+	// A dot-only name falls back to upload.bin.
+	dotName, err := s.SaveTempFileBase64(".", encoded)
+	if err != nil {
+		t.Fatalf("dot save failed: %v", err)
+	}
+	if filepath.Base(dotName) != "upload.bin" {
+		t.Errorf("dot name base = %q, want upload.bin", filepath.Base(dotName))
+	}
+
+	// Invalid base64 must fail without writing anything.
+	if _, err := s.SaveTempFileBase64("bad.bin", "%%%not-base64%%%"); err == nil {
+		t.Error("expected invalid base64 to return an error")
+	}
+
+	// A non-WebM voice file is kept as-is when the remuxer rejects it.
+	voicePath, err := s.SaveTempFileBase64("voice_123.webm", encoded)
+	if err != nil {
+		t.Fatalf("voice fallback save failed: %v", err)
+	}
+	if filepath.Ext(voicePath) != ".webm" {
+		t.Errorf("invalid webm should keep its extension, got %q", voicePath)
+	}
+}
+
+func TestServeLocalMediaHeadersAndMissingPath(t *testing.T) {
+	filesDir := t.TempDir()
+	target := filepath.Join(filesDir, "photo.jpg")
+	if err := os.WriteFile(target, []byte("data"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	s := &TeleggoService{filesDir: filesDir}
+
+	req := httptest.NewRequest(http.MethodGet, "/tdmedia/?path="+url.QueryEscape(target), nil)
+	rr := httptest.NewRecorder()
+	s.serveLocalMedia(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	if got := rr.Header().Get("Cache-Control"); got != "private, max-age=3600" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+	if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Errorf("CORS header = %q", got)
+	}
+
+	for _, rawURL := range []string{"/tdmedia/", "/tdmedia/?path=", "/tdmedia/?path=" + url.QueryEscape(filepath.Join(filesDir, "..", "secret.txt"))} {
+		rr := httptest.NewRecorder()
+		s.serveLocalMedia(rr, httptest.NewRequest(http.MethodGet, rawURL, nil))
+		if rr.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", rawURL, rr.Code)
+		}
+	}
+}
+
+func TestLoadProxySettingsRejectsInvalidJSON(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := os.MkdirAll(userDataRoot(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(proxySettingsPath(), []byte("{not json"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := &TeleggoService{}
+	if _, err := s.LoadProxySettings(); err == nil {
+		t.Fatal("expected invalid proxy.json to return an error")
+	}
+}
+
+func TestEnsureWritableRejectsFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(file, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureWritable(file); err == nil {
+		t.Fatal("expected ensureWritable to fail when the path is a file")
+	}
+}
+
+func TestLoadConfigAndCredentials(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "tdlib.config.json")
+	t.Setenv("TELEGGO_CONFIG", cfgPath)
+	s := &TeleggoService{}
+
+	if s.HasCredentials() {
+		t.Fatal("missing config must not report credentials")
+	}
+	if _, _, err := s.loadConfig(); err == nil {
+		t.Fatal("expected error when config is missing")
+	}
+
+	if err := os.WriteFile(cfgPath, []byte(`{"api_id": 123, "api_hash": "abc"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, path, err := s.loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig failed: %v", err)
+	}
+	if cfg.APIID != 123 || cfg.APIHash != "abc" || path != cfgPath {
+		t.Fatalf("unexpected config: %#v from %s", cfg, path)
+	}
+	if !s.HasCredentials() {
+		t.Fatal("valid config must report credentials")
+	}
+
+	// Zero api_id or empty hash is rejected by Start before touching TDLib.
+	empty := filepath.Join(t.TempDir(), "empty.json")
+	if err := os.WriteFile(empty, []byte(`{"api_id": 0, "api_hash": ""}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TELEGGO_CONFIG", empty)
+	if s.HasCredentials() {
+		t.Fatal("empty api_id/api_hash must not report credentials")
+	}
+	if err := (&TeleggoService{}).Start(); err == nil || !strings.Contains(err.Error(), "api_id or api_hash is empty") {
+		t.Fatalf("Start() error = %v", err)
+	}
+
+	// Invalid JSON is reported as a config error.
+	if err := os.WriteFile(cfgPath, []byte(`{oops`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TELEGGO_CONFIG", cfgPath)
+	if _, _, err := s.loadConfig(); err == nil || !strings.Contains(err.Error(), "invalid") {
+		t.Fatalf("expected invalid config error, got %v", err)
+	}
+}
+
+func TestLoadConfigSearchesCurrentDirectory(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("TELEGGO_CONFIG", "")
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := os.WriteFile(filepath.Join(dir, "tdlib.config.json"), []byte(`{"api_id": 7, "api_hash": "h"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := (&TeleggoService{}).loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig from cwd failed: %v", err)
+	}
+	if cfg.APIID != 7 {
+		t.Fatalf("api_id = %d, want 7", cfg.APIID)
+	}
+}
+
+func TestNilClientGuards(t *testing.T) {
+	s := &TeleggoService{}
+	if err := s.DownloadFiles([]int64{1}, 10); err == nil {
+		t.Error("DownloadFiles should fail without a client")
+	}
+	if err := s.SendRaw(`{"@type":"getMe"}`); err == nil {
+		t.Error("SendRaw should fail without a client")
+	}
+	if err := s.SendPhoto(1, "a.png", "", 0); err == nil {
+		t.Error("SendPhoto should fail without a client")
+	}
+	if err := s.AddProxy("127.0.0.1", 1080, "socks5", "", "", ""); err == nil {
+		t.Error("AddProxy should fail without a client")
+	}
+	if err := s.SendTdlibParameters(); err == nil {
+		t.Error("SendTdlibParameters should fail without a client")
+	}
+	// The synthetic subscribe request is handled locally and never needs a client.
+	if err := s.SendRaw(`{"@type":"teleggoSubscribe"}`); err != nil {
+		t.Errorf("teleggoSubscribe should succeed without a client: %v", err)
+	}
+	if !s.updateSubscribed {
+		t.Error("teleggoSubscribe must mark updates as subscribed")
+	}
+}
+
+func TestSubscribeUpdatesReplaysBufferedUpdates(t *testing.T) {
+	s := &TeleggoService{}
+	s.updateBuffer = []string{`{"@type":"updateX"}`, `{"@type":"updateY"}`}
+	s.subscribeUpdates()
+	if !s.updateSubscribed {
+		t.Fatal("expected updateSubscribed to be true")
+	}
+	if s.updateBuffer != nil {
+		t.Fatalf("buffer should be cleared after replay, got %v", s.updateBuffer)
+	}
+	// Calling it again is a no-op and keeps the subscription flag.
+	s.subscribeUpdates()
+	if !s.updateSubscribed {
+		t.Fatal("subscription flag must stay set")
+	}
+}
+
+func TestSaveFileAsRejectsEmptyInput(t *testing.T) {
+	s := &TeleggoService{}
+	if _, err := s.SaveFileAs("", "name.txt"); err == nil {
+		t.Error("empty source path must fail")
+	}
+	if _, err := s.SaveFileAs(filepath.Join(t.TempDir(), "x"), "name.txt"); err == nil {
+		t.Error("nil app must fail")
+	}
+}
+
+func TestMediaServerServesAllowedFile(t *testing.T) {
+	filesDir := t.TempDir()
+	target := filepath.Join(filesDir, "photo.jpg")
+	if err := os.WriteFile(target, []byte("served"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewTeleggoService()
+	s.filesDir = filesDir
+	base := s.MediaBaseURL()
+	if !strings.HasPrefix(base, "http://127.0.0.1:") {
+		t.Fatalf("unexpected media base url: %q", base)
+	}
+
+	resp, err := http.Get(base + "/tdmedia/?path=" + url.QueryEscape(target))
+	if err != nil {
+		t.Fatalf("GET media failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	body := make([]byte, 6)
+	if _, err := resp.Body.Read(body); err != nil && string(body) != "served" {
+		t.Fatalf("body = %q, %v", body, err)
+	}
+
+	outside := filepath.Join(os.TempDir(), "definitely-not-media.jpg")
+	resp2, err := http.Get(base + "/tdmedia/?path=" + url.QueryEscape(outside))
+	if err != nil {
+		t.Fatalf("GET outside failed: %v", err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusNotFound {
+		t.Fatalf("outside status = %d, want 404", resp2.StatusCode)
 	}
 }

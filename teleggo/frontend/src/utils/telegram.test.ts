@@ -12,6 +12,7 @@ import {
   minithumbnailUrl,
   parseReactions,
   pickPhotoSize,
+  pickPhotoSizeEntry,
   toTopicId,
   voiceNoteMessageContent,
 } from './telegram'
@@ -212,5 +213,94 @@ describe('gifts', () => {
     expect(extractText({ '@type': 'messageGift', gift: regularGift })).toBe('🎁 Подарок')
     expect(extractText({ '@type': 'messageUpgradedGift' })).toBe('🎁 Коллекционный подарок')
     expect(extractText({ '@type': 'messageUpgradedGift', gift: { title: 'Plush Pepe', number: 42 } })).toBe('🎁 Plush Pepe #42')
+  })
+})
+
+describe('telegram utils: extra coverage', () => {
+  test('formatUserStatus handles last week, last month and offline timestamps', () => {
+    const timeFmt = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' })
+    const dateFmt = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' })
+    const now = new Date()
+    const todayNoon = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).getTime() / 1000
+    const yesterdayNoon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).getTime() / 1000
+    const old = new Date(2020, 0, 5, 10, 30).getTime() / 1000
+
+    expect(formatUserStatus({ '@type': 'userStatusLastWeek' })).toBe('был(а) на этой неделе')
+    expect(formatUserStatus({ '@type': 'userStatusLastMonth' })).toBe('был(а) в этом месяце')
+    expect(formatUserStatus({ '@type': 'userStatusOffline' })).toBe('был(а) недавно')
+    expect(formatUserStatus({ '@type': 'userStatusOffline', was_online: todayNoon })).toBe(
+      `был(а) в ${timeFmt.format(new Date(todayNoon * 1000))}`
+    )
+    expect(formatUserStatus({ '@type': 'userStatusOffline', was_online: yesterdayNoon })).toBe(
+      `был(а) вчера в ${timeFmt.format(new Date(yesterdayNoon * 1000))}`
+    )
+    expect(formatUserStatus({ '@type': 'userStatusOffline', was_online: old })).toBe(
+      `был(а) ${dateFmt.format(new Date(old * 1000))} в ${timeFmt.format(new Date(old * 1000))}`
+    )
+    expect(formatUserStatus({ '@type': 'userStatusEmpty' })).toBe('')
+  })
+
+  test('lastMessageInfo flattens rich messages', () => {
+    const info = lastMessageInfo({
+      '@type': 'messageRichMessage',
+      message: {
+        blocks: [
+          { '@type': 'pageBlockParagraph', text: { '@type': 'richTextPlain', text: 'rich ' } },
+          { '@type': 'pageBlockParagraph', text: { '@type': 'richTextPlain', text: 'text' } },
+        ],
+      },
+    })
+    expect(info).toEqual({ text: 'rich text' })
+  })
+
+  test('extractText covers documents, voice captions and refunded gifts', () => {
+    expect(
+      extractText({ '@type': 'messageDocument', document: { file_name: 'a.pdf' }, caption: { text: 'cap' } })
+    ).toBe('a.pdf, cap')
+    expect(extractText({ '@type': 'messageDocument', document: { file_name: 'a.pdf' } })).toBe('a.pdf')
+    expect(extractText({ '@type': 'messageDocument', caption: { text: 'cap' } })).toBe('cap')
+    expect(extractText({ '@type': 'messageDocument' })).toBe('Документ')
+    expect(extractText({ '@type': 'messageVoiceNote', caption: { text: 'voice' } })).toBe('voice')
+    expect(extractText({ '@type': 'messageRefundedUpgradedGift' })).toBe('🎁 Подарок')
+    expect(extractText({ '@type': 'messageVideo' })).toBe('[Video]')
+  })
+
+  test('pickPhotoSizeEntry picks the smallest when every size exceeds the limit', () => {
+    const photo = {
+      sizes: [
+        { width: 2000, height: 1000, photo: { id: 2 } },
+        { width: 1200, height: 900, photo: { id: 1 } },
+        { width: 3000, height: 3000 }, // no photo id -> skipped
+      ],
+    }
+    expect(pickPhotoSizeEntry(photo, 800).photo.id).toBe(1)
+    expect(pickPhotoSizeEntry({ sizes: [{ width: 1, height: 1 }] }, 800)).toBeUndefined()
+  })
+
+  test('formatChatAction covers upload, choosing and game actions', () => {
+    expect(formatChatAction({ '@type': 'chatActionUploadingPhoto' })).toBe('отправляет фото…')
+    expect(formatChatAction({ '@type': 'chatActionUploadingDocument' })).toBe('отправляет файл…')
+    expect(formatChatAction({ '@type': 'chatActionUploadingVideo' })).toBe('отправляет видео…')
+    expect(formatChatAction({ '@type': 'chatActionChoosingSticker' })).toBe('выбирает стикер…')
+    expect(formatChatAction({ '@type': 'chatActionChoosingLocation' })).toBe('выбирает геопозицию…')
+    expect(formatChatAction({ '@type': 'chatActionChoosingContact' })).toBe('выбирает контакт…')
+    expect(formatChatAction({ '@type': 'chatActionStartPlayingGame' })).toBe('играет…')
+    expect(formatChatAction({ '@type': 'chatActionWatchingAnimations' })).toBe('смотрит анимацию…')
+  })
+
+  test('messageGiftCard rejects unknown shapes and handles sentGiftUpgraded', () => {
+    const inner = { id: 1 }
+    expect(messageGiftCard({ '@type': 'messageGift' })).toBeUndefined()
+    expect(messageGiftCard({ '@type': 'messageGift', gift: { '@type': 'sentGiftUnknown' } })).toBeUndefined()
+    expect(
+      messageGiftCard({ '@type': 'messageGift', gift: { '@type': 'sentGiftUpgraded', gift: inner } })
+    ).toBe(inner)
+    expect(messageGiftCard({ '@type': 'messageRefundedUpgradedGift', gift: inner })).toBe(inner)
+    expect(messageGiftCard(null)).toBeUndefined()
+  })
+
+  test('toTopicId ignores unknown topic types', () => {
+    expect(toTopicId({ '@type': 'messageTopicSavedMessages' })).toBeUndefined()
+    expect(toTopicId({ '@type': 'messageTopicForum', forum_topic_id: 0 })).toBeUndefined()
   })
 })

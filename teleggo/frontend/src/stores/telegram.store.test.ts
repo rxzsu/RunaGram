@@ -1247,3 +1247,527 @@ describe('custom emoji', () => {
     expect(sentRequests.some((r) => r['@type'] === 'getCustomEmojiStickers')).toBe(false)
   })
 })
+
+describe('update handlers', () => {
+  async function boot(extraUpdates: any[] = []) {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+    if (extraUpdates.length) {
+      flushBatch(extraUpdates)
+      await wait(60)
+    }
+    return tg
+  }
+
+  test('chat metadata, read counters, mute and photo updates are applied', async () => {
+    const tg = await boot([
+      { '@type': 'updateNewChat', chat: chat(10, 'Meta chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 10, chat_list: { '@type': 'chatListMain' } },
+    ])
+
+    flushBatch([
+      { '@type': 'updateChatTitle', chat_id: 10, title: 'Renamed' },
+      { '@type': 'updateChatReadInbox', chat_id: 10, unread_count: 5, last_read_inbox_message_id: 1 },
+      { '@type': 'updateChatReadOutbox', chat_id: 10, last_read_outbox_message_id: 42 },
+      { '@type': 'updateChatIsMarkedAsUnread', chat_id: 10, is_marked_as_unread: true },
+      {
+        '@type': 'updateChatNotificationSettings',
+        chat_id: 10,
+        notification_settings: { mute_for: 3600 },
+      },
+      {
+        '@type': 'updateChatPhoto',
+        chat_id: 10,
+        photo: { small: { id: 901, local: { is_downloading_completed: true, path: 'C:/td/photo.jpg' } } },
+      },
+      { '@type': 'updateUserStatus', user_id: 5, status: { '@type': 'userStatusOnline' } },
+    ])
+    await wait(60)
+
+    expect(tg.chats[10].title).toBe('Renamed')
+    expect(tg.chats[10].unreadCount).toBe(5)
+    expect(tg.chats[10].lastReadOutboxMessageId).toBe(42)
+    expect(tg.chats[10].isMarkedAsUnread).toBe(true)
+    expect(tg.chats[10].isMuted).toBe(true)
+    expect(tg.chats[10].photoFileId).toBe(901)
+    expect(tg.chats[10].avatarUrl).toContain('/tdmedia/?path=')
+    expect(tg.userStatuses[5]).toBe('в сети')
+
+    flushBatch([
+      { '@type': 'updateChatTitle', chat_id: 10, title: '' },
+      { '@type': 'updateChatReadInbox', chat_id: 10, unread_count: 0 },
+      { '@type': 'updateChatNotificationSettings', chat_id: 10, notification_settings: { mute_for: 0 } },
+    ])
+    await wait(60)
+    expect(tg.chats[10].title).toBe('Без названия')
+    expect(tg.chats[10].unreadCount).toBe(0)
+    expect(tg.chats[10].isMuted).toBe(false)
+  })
+
+  test('updateChatLastMessage updates preview and positions', async () => {
+    const tg = await boot([
+      { '@type': 'updateNewChat', chat: chat(11, 'Preview chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 11, chat_list: { '@type': 'chatListMain' } },
+    ])
+
+    flushBatch([
+      {
+        '@type': 'updateChatLastMessage',
+        chat_id: 11,
+        last_message: {
+          id: 77,
+          date: 1700000100,
+          is_outgoing: true,
+          content: { '@type': 'messageText', text: { text: 'preview' } },
+        },
+        positions: [{ list: { '@type': 'chatListMain' }, order: '5', is_pinned: true }],
+      },
+    ])
+    await wait(60)
+
+    expect(tg.chats[11]).toMatchObject({
+      lastMessage: 'preview',
+      lastMessageDate: 1700000100,
+      lastMessageId: 77,
+      lastMessageOutgoing: true,
+      order: '5',
+      isPinned: true,
+    })
+  })
+
+  test('typing indicators appear and clear on cancel or unknown actions', async () => {
+    const tg = await boot([
+      { '@type': 'updateNewChat', chat: chat(12, 'Typing chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 12, chat_list: { '@type': 'chatListMain' } },
+    ])
+
+    flushBatch([{ '@type': 'updateChatAction', chat_id: 12, action: { '@type': 'chatActionTyping' } }])
+    await wait(40)
+    expect(tg.typingChats[12]).toBe('печатает…')
+
+    flushBatch([{ '@type': 'updateChatAction', chat_id: 12, action: { '@type': 'chatActionCancel' } }])
+    await wait(40)
+    expect(tg.typingChats[12]).toBeUndefined()
+
+    flushBatch([
+      { '@type': 'updateChatAction', chat_id: 12, action: { '@type': 'chatActionUploadingPhoto' } },
+    ])
+    await wait(40)
+    expect(tg.typingChats[12]).toBe('отправляет фото…')
+
+    flushBatch([
+      { '@type': 'updateChatAction', chat_id: 12, action: { '@type': 'chatActionUnknown' } },
+    ])
+    await wait(40)
+    expect(tg.typingChats[12]).toBeUndefined()
+  })
+
+  test('incoming messages are deduped and only active view messages are marked read', async () => {
+    const tg = await boot([
+      { '@type': 'updateNewChat', chat: chat(31, 'Active chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 31, chat_list: { '@type': 'chatListMain' } },
+      { '@type': 'updateNewChat', chat: chat(32, 'Other chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 32, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await tg.selectChat(31)
+    await wait(40)
+    sentRequests.length = 0
+
+    const incoming = textMessage(31, 1, 'hello', false)
+    flushBatch([{ '@type': 'updateNewMessage', message: incoming }])
+    await wait(60)
+    expect(tg.activeMessages.map((m) => m.id)).toEqual([1])
+    const views = sentRequests.filter((r) => r['@type'] === 'viewMessages')
+    expect(views).toHaveLength(1)
+    expect(views[0]).toMatchObject({ chat_id: 31, message_ids: [1], force_read: true })
+
+    // A repeated update must not duplicate the message in the list.
+    flushBatch([{ '@type': 'updateNewMessage', message: incoming }])
+    await wait(60)
+    expect(tg.activeMessages.map((m) => m.id)).toEqual([1])
+
+    sentRequests.length = 0
+    flushBatch([
+      { '@type': 'updateNewMessage', message: { ...textMessage(31, 2, 'mine', false), is_outgoing: true } },
+    ])
+    await wait(60)
+    expect(sentRequests.filter((r) => r['@type'] === 'viewMessages')).toHaveLength(0)
+
+    // A message for a chat that is not open must not be marked read.
+    flushBatch([
+      { '@type': 'updateNewMessage', message: textMessage(32, 3, 'background', false) },
+    ])
+    await wait(60)
+    expect(sentRequests.filter((r) => r['@type'] === 'viewMessages')).toHaveLength(0)
+
+    await tg.selectChat(32)
+    await wait(40)
+    expect(tg.activeMessages.map((m) => m.id)).toEqual([3])
+  })
+
+  test('message content, legacy text and reaction updates are applied', async () => {
+    const tg = await boot([
+      { '@type': 'updateNewChat', chat: chat(33, 'Edit chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 33, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await tg.selectChat(33)
+    await wait(40)
+
+    flushBatch([{ '@type': 'updateNewMessage', message: textMessage(33, 1, 'old', false) }])
+    await wait(60)
+
+    flushBatch([
+      {
+        '@type': 'updateMessageContent',
+        chat_id: 33,
+        message_id: 1,
+        new_content: {
+          '@type': 'messageText',
+          text: {
+            text: 'edited',
+            entities: [{ offset: 0, length: 6, type: { '@type': 'textEntityTypeBold' } }],
+          },
+        },
+      },
+    ])
+    await wait(60)
+    expect(tg.activeMessages[0].text).toBe('edited')
+    expect(tg.activeMessages[0].html).toContain('<strong>edited</strong>')
+
+    flushBatch([
+      { '@type': 'updateMessageText', chat_id: 33, message_id: 1, new_text: { text: 'legacy' } },
+    ])
+    await wait(60)
+    expect(tg.activeMessages[0].text).toBe('legacy')
+
+    flushBatch([
+      {
+        '@type': 'updateMessageInteractionInfo',
+        chat_id: 33,
+        message_id: 1,
+        interaction_info: {
+          reactions: {
+            reactions: [
+              { type: { '@type': 'reactionTypeEmoji', emoji: '👍' }, total_count: 2, is_chosen: true },
+            ],
+          },
+        },
+      },
+    ])
+    await wait(60)
+    expect(tg.activeMessages[0].reactions).toEqual([{ emoji: '👍', count: 2, isChosen: true }])
+  })
+
+  test('pinning, unpinning and deleting messages updates pinned lists', async () => {
+    const tg = await boot([
+      { '@type': 'updateNewChat', chat: chat(34, 'Pin chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 34, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await tg.selectChat(34)
+    await wait(40)
+    sentRequests.length = 0
+
+    flushBatch([
+      { '@type': 'updateNewMessage', message: textMessage(34, 1, 'one', false) },
+      { '@type': 'updateNewMessage', message: textMessage(34, 2, 'two', false) },
+    ])
+    await wait(60)
+
+    tg.loadPinnedMessages(34)
+    const pinnedReq = sentRequests.find((r) => r['@type'] === 'searchChatMessages')!
+    flushBatch([
+      {
+        '@type': 'foundChatMessages',
+        '@extra': pinnedReq['@extra'],
+        messages: [textMessage(34, 1, 'one')],
+        total_count: 1,
+        next_from_message_id: 0,
+      },
+    ])
+    await wait(60)
+    expect(tg.allPinnedMessages[34].map((m) => m.id)).toEqual([1])
+
+    flushBatch([{ '@type': 'updateMessageIsPinned', chat_id: 34, message_id: 1, is_pinned: true }])
+    await wait(40)
+    expect(tg.pinnedMessages[34]?.id).toBe(1)
+    expect(tg.activeMessages.find((m) => m.id === 1)?.isPinned).toBe(true)
+
+    flushBatch([{ '@type': 'updateMessageIsPinned', chat_id: 34, message_id: 2, is_pinned: true }])
+    await wait(40)
+    expect(tg.allPinnedMessages[34].map((m) => m.id)).toEqual([2, 1])
+    expect(tg.pinnedMessages[34]?.id).toBe(2)
+
+    flushBatch([{ '@type': 'updateMessageIsPinned', chat_id: 34, message_id: 2, is_pinned: false }])
+    await wait(40)
+    expect(tg.pinnedMessages[34]).toBeNull()
+    expect(tg.allPinnedMessages[34].map((m) => m.id)).toEqual([1])
+    expect(
+      sentRequests.some((r) => r['@type'] === 'getChatPinnedMessage' && r.chat_id === 34)
+    ).toBe(true)
+
+    flushBatch([{ '@type': 'updateDeleteMessages', chat_id: 34, message_ids: [1] }])
+    await wait(40)
+    expect(tg.activeMessages.map((m) => m.id)).toEqual([2])
+    expect(tg.allPinnedMessages[34]).toEqual([])
+  })
+
+  test('rich messages request full content and reply previews are cached', async () => {
+    const tg = await boot([
+      { '@type': 'updateNewChat', chat: chat(35, 'Rich chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 35, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await tg.selectChat(35)
+    await wait(40)
+    sentRequests.length = 0
+
+    flushBatch([
+      {
+        '@type': 'updateNewMessage',
+        message: {
+          ...textMessage(35, 9, '', false),
+          content: {
+            '@type': 'messageRichMessage',
+            message: {
+              is_full: false,
+              blocks: [
+                { '@type': 'pageBlockParagraph', text: { '@type': 'richTextPlain', text: 'short' } },
+              ],
+            },
+          },
+        },
+      },
+    ])
+    await wait(60)
+    expect(
+      sentRequests.some((r) => r['@type'] === 'getFullRichMessage' && r.chat_id === 35 && r.message_id === 9)
+    ).toBe(true)
+    expect(tg.activeMessages[0].text).toBe('short')
+
+    flushBatch([
+      {
+        '@type': 'richMessage',
+        blocks: [
+          { '@type': 'pageBlockParagraph', text: { '@type': 'richTextPlain', text: 'full text' } },
+        ],
+      },
+    ])
+    await wait(60)
+    expect(tg.activeMessages[0].text).toBe('full text')
+    expect(tg.activeMessages[0].html).toBe('<p>full text</p>')
+
+    flushBatch([
+      {
+        '@type': 'updateNewMessage',
+        message: {
+          ...textMessage(35, 10, 'reply', false),
+          reply_to: { '@type': 'messageReplyToMessage', message_id: 99 },
+        },
+      },
+    ])
+    await wait(60)
+    const replyReq = sentRequests.find((r) => r['@type'] === 'getRepliedMessage')!
+    expect(replyReq).toMatchObject({ chat_id: 35, message_id: 10, '@extra': 'reply:35:10' })
+
+    flushBatch([
+      { ...textMessage(35, 99, 'quoted', false), '@extra': 'reply:35:10' },
+    ])
+    await wait(60)
+    expect(tg.replyPreviews['35:10']?.text).toBe('quoted')
+  })
+
+  test('forum topics load, filter active messages and track read state', async () => {
+    const tg = await boot([
+      { '@type': 'updateNewChat', chat: chat(36, 'Forum', { view_as_topics: true }) },
+      { '@type': 'updateChatAddedToList', chat_id: 36, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await tg.selectChat(36)
+    await wait(40)
+    expect(tg.activeForumChatId).toBe(36)
+    expect(sentRequests.some((r) => r['@type'] === 'getForumTopics' && r.chat_id === 36)).toBe(true)
+
+    flushBatch([
+      {
+        '@type': 'forumTopics',
+        topics: [
+          {
+            info: { forum_topic_id: 5, name: 'General' },
+            unread_count: 2,
+            is_pinned: true,
+            order: '1',
+            last_read_outbox_message_id: 0,
+            last_message: {
+              date: 1700000000,
+              content: { '@type': 'messageText', text: { text: 'topic preview' } },
+            },
+          },
+        ],
+      },
+    ])
+    await wait(60)
+    expect(tg.topics[36]).toHaveLength(1)
+    expect(tg.topics[36][0]).toMatchObject({
+      id: 5,
+      name: 'General',
+      unreadCount: 2,
+      isPinned: true,
+      text: 'topic preview',
+    })
+
+    sentRequests.length = 0
+    await tg.selectTopic(36, 5)
+    await wait(40)
+    expect(tg.activeChatId).toBe(36)
+    expect(tg.activeTopicId).toBe(5)
+    expect(
+      sentRequests.some(
+        (r) => r['@type'] === 'getMessageThreadHistory' && r.chat_id === 36 && r.message_id === 5
+      )
+    ).toBe(true)
+
+    flushBatch([
+      { '@type': 'updateNewMessage', message: { ...textMessage(36, 1, 'in topic', false), topic_id: { '@type': 'messageTopicForum', forum_topic_id: 5 } } },
+      { '@type': 'updateNewMessage', message: { ...textMessage(36, 2, 'other topic', false), topic_id: { '@type': 'messageTopicForum', forum_topic_id: 6 } } },
+    ])
+    await wait(60)
+    expect(tg.activeMessages.map((m) => m.id)).toEqual([1])
+    expect(
+      sentRequests.some((r) => r['@type'] === 'viewMessages' && r.message_ids.includes(1))
+    ).toBe(true)
+
+    flushBatch([
+      { '@type': 'updateForumTopic', chat_id: 36, forum_topic_id: 5, is_pinned: false, last_read_outbox_message_id: 77 },
+    ])
+    await wait(40)
+    expect(tg.topics[36][0].isPinned).toBe(false)
+    expect(tg.isMessageRead(50)).toBe(true)
+    expect(tg.isMessageRead(80)).toBe(false)
+  })
+
+  test('supergroup member counts update chats and channel rights gate sending', async () => {
+    const tg = await boot([
+      {
+        '@type': 'updateNewChat',
+        chat: chat(37, 'Channel', {
+          type: { '@type': 'chatTypeSupergroup', supergroup_id: 500, is_channel: true },
+        }),
+      },
+      { '@type': 'updateChatAddedToList', chat_id: 37, chat_list: { '@type': 'chatListMain' } },
+      // Sets `me`, which the channel rights check needs.
+      { '@type': 'user', id: 1, first_name: 'Me', type: { '@type': 'userTypeRegular' } },
+    ])
+
+    flushBatch([
+      { '@type': 'updateSupergroup', supergroup: { id: 500, member_count: 123 } },
+      { '@type': 'supergroupFullInfo', '@extra': 'sgfull:37', member_count: 321 },
+    ])
+    await wait(60)
+    expect(tg.chats[37].memberCount).toBe(321)
+
+    await tg.selectChat(37)
+    await wait(40)
+    flushBatch([
+      {
+        '@type': 'chatMember',
+        status: { '@type': 'chatMemberStatusAdministrator', rights: { can_post_messages: false } },
+      },
+    ])
+    await wait(40)
+    expect(tg.chats[37].canSendMessages).toBe(false)
+
+    await tg.selectChat(37)
+    await wait(40)
+    flushBatch([{ '@type': 'chatMember', status: { '@type': 'chatMemberStatusCreator' } }])
+    await wait(40)
+    expect(tg.chats[37].canSendMessages).toBe(true)
+  })
+
+  test('authorization states and error mapping drive the auth screen', async () => {
+    const tg = await boot()
+    expect(tg.authState).toBe('missing_credentials')
+
+    flushBatch([
+      { '@type': 'updateAuthorizationState', authorization_state: { '@type': 'authorizationStateWaitPhoneNumber' } },
+    ])
+    await wait(40)
+    expect(tg.authState).toBe('wait_phone')
+
+    flushBatch([
+      {
+        '@type': 'updateAuthorizationState',
+        authorization_state: { '@type': 'authorizationStateWaitOtherDeviceConfirmation', link: 'tg://login?token=abc' },
+      },
+    ])
+    await wait(40)
+    expect(tg.authState).toBe('wait_qr')
+    expect(tg.qrLink).toBe('tg://login?token=abc')
+
+    flushBatch([
+      { '@type': 'error', code: 400, message: 'PHONE_NUMBER_INVALID' },
+    ])
+    await wait(40)
+    expect(tg.authError).toContain('Telegram не принял номер')
+
+    flushBatch([{ '@type': 'error', code: 420, message: 'FLOOD_WAIT_125' }])
+    await wait(40)
+    expect(tg.authError).toBe('Слишком много попыток. Подожди ~3 мин.')
+
+    // Benign and 404 errors never surface on the auth screen.
+    flushBatch([
+      { '@type': 'error', code: 400, message: 'MESSAGE_NOT_FOUND' },
+      { '@type': 'error', code: 404, message: 'Not Found' },
+    ])
+    await wait(40)
+    expect(tg.authError).toBe('Слишком много попыток. Подожди ~3 мин.')
+
+    flushBatch([
+      { '@type': 'updateAuthorizationState', authorization_state: { '@type': 'authorizationStateWaitPassword' } },
+    ])
+    await wait(40)
+    expect(tg.authState).toBe('qr_success')
+    await wait(950)
+    expect(tg.authState).toBe('wait_password')
+  })
+
+  test('authorizationStateReady loads chats and requests the current user', async () => {
+    const tg = await boot()
+    flushBatch([
+      { '@type': 'updateAuthorizationState', authorization_state: { '@type': 'authorizationStateReady' } },
+    ])
+    await wait(60)
+    expect(tg.authState).toBe('ready')
+    expect(sentRequests.some((r) => r['@type'] === 'getMe')).toBe(true)
+    expect(
+      sentRequests.some(
+        (r) => r['@type'] === 'loadChats' && r.chat_list?.['@type'] === 'chatListMain'
+      )
+    ).toBe(true)
+    expect(
+      sentRequests.some(
+        (r) => r['@type'] === 'loadChats' && r.chat_list?.['@type'] === 'chatListArchive'
+      )
+    ).toBe(true)
+    expect(
+      sentRequests.some(
+        (r) => r['@type'] === 'setOption' && r.name === 'prefer_ipv6'
+      )
+    ).toBe(true)
+  })
+
+  test('logout clears chats, messages and resets auth state', async () => {
+    const tg = await boot([
+      { '@type': 'updateNewChat', chat: chat(40, 'Temp chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 40, chat_list: { '@type': 'chatListMain' } },
+      { '@type': 'updateNewMessage', message: textMessage(40, 1, 'hi', false) },
+    ])
+    await tg.selectChat(40)
+    await wait(40)
+
+    await tg.logout()
+    expect(sentRequests.some((r) => r['@type'] === 'logOut')).toBe(true)
+    expect(tg.chats).toEqual({})
+    expect(tg.activeChatId).toBeNull()
+    expect(tg.authState).toBe('wait_phone')
+  })
+})
