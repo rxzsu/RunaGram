@@ -11,6 +11,13 @@ export const usePlayerStore = defineStore('player', () => {
   const currentTime = ref(0)
   const duration = ref(0)
   const pendingFileId = ref<number | null>(null)
+  const voicePlaybackRate = ref<1 | 1.5 | 2>(1)
+
+  function cycleVoicePlaybackRate() {
+    if (voicePlaybackRate.value === 1) voicePlaybackRate.value = 1.5
+    else if (voicePlaybackRate.value === 1.5) voicePlaybackRate.value = 2
+    else voicePlaybackRate.value = 1
+  }
 
   let audio: HTMLAudioElement | null = null
 
@@ -182,6 +189,8 @@ export const usePlayerStore = defineStore('player', () => {
     currentTime,
     duration,
     progress,
+    voicePlaybackRate,
+    cycleVoicePlaybackRate,
     playQueue,
     togglePlay,
     playNext,

@@ -3,6 +3,14 @@ import { ref, computed } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { TeleggoService } from '../../bindings/teleggo'
 import { tdlib } from '../tdlib/api'
+import { useSettingsStore } from './settings'
+import {
+  PRIVACY_SETTING_KEYS,
+  cssColor,
+  giftSticker,
+  parsePrivacyMode,
+  unwrapGiftObj,
+} from './telegram/helpers'
 import {
   documentMessageContent,
   extractText,
@@ -126,6 +134,22 @@ export interface ProfileAudio {
   downloading?: boolean
 }
 
+export interface StickerSetSummary {
+  id: string
+  title: string
+  thumbFileId?: number
+}
+
+export interface StickerItem {
+  fileId: number
+  thumbFileId?: number
+  width: number
+  height: number
+  emoji: string
+  isAnimated: boolean
+  isVideo: boolean
+}
+
 export interface GiftBackground {
   center: string
   edge: string
@@ -232,6 +256,7 @@ export interface MessageItem {
   documentName?: string
   documentSize?: number
   documentUrl?: string
+  audioTrack?: ProfileAudio
   commentCount?: number
   viewCount?: number
   authorSignature?: string
@@ -303,6 +328,9 @@ export const useTelegramStore = defineStore('telegram', () => {
   const profileAudios = ref<ProfileAudio[]>([])
   const profileAudioUrls = ref<Record<number, string>>({})
   const profileAudiosLoading = ref(false)
+  const stickerSets = ref<StickerSetSummary[]>([])
+  const stickerSetItems = ref<Record<string, StickerItem[]>>({})
+  const stickerSetsLoading = ref(false)
   const pendingAudioOwners: { userId: number; at: number }[] = []
   const availableGifts = ref<CatalogGift[]>([])
   const availableGiftsLoading = ref(false)
@@ -1084,6 +1112,44 @@ export const useTelegramStore = defineStore('telegram', () => {
         break
       }
 
+      case 'stickerSets': {
+        const sets = Array.isArray(u.sets) ? u.sets : []
+        stickerSets.value = sets.map((s: any) => {
+          const thumb = s.thumbnail?.file
+          if (thumb) ensureGiftImage(thumb)
+          return {
+            id: String(s.id ?? ''),
+            title: s.title || s.name || 'Стикеры',
+            thumbFileId: thumb?.id,
+          }
+        }).filter((s: StickerSetSummary) => !!s.id)
+        stickerSetsLoading.value = false
+        break
+      }
+
+      case 'stickerSet': {
+        const id = String(u.id ?? '')
+        if (!id) break
+        const arr = Array.isArray(u.stickers) ? u.stickers : []
+        stickerSetItems.value[id] = arr
+          .filter((st: any) => st?.sticker?.id)
+          .map((st: any): StickerItem => {
+            const thumb = st.thumbnail?.file
+            if (thumb) ensureGiftImage(thumb)
+            const fmt = st.format?.['@type']
+            return {
+              fileId: st.sticker.id,
+              thumbFileId: thumb?.id ?? st.sticker.id,
+              width: st.width || 512,
+              height: st.height || 512,
+              emoji: st.emoji || '',
+              isAnimated: fmt === 'stickerFormatTgs',
+              isVideo: fmt === 'stickerFormatWebm',
+            }
+          })
+        break
+      }
+
       case 'stickers': {
         const stickersExtra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
         if (stickersExtra === 'custom-emoji') {
@@ -1319,15 +1385,14 @@ export const useTelegramStore = defineStore('telegram', () => {
           Notification.permission === 'granted'
         ) {
           try {
-            const raw = localStorage.getItem('teleggo:settings:v1')
-            const parsed = raw ? JSON.parse(raw) : {}
-            const enabled = !!parsed.notificationsEnabled
-            const hidePreview = !!parsed.hidePreview
+            const settings = useSettingsStore()
+            const enabled = !!settings.state.notificationsEnabled
+            const hidePreview = !!settings.state.hidePreview
             const chat = chats.value[m.chat_id]
             if (enabled && chat && !chat.isMuted) {
               const body = hidePreview
                 ? 'Новое сообщение'
-                : item.text || (item.isVoiceNote ? 'Голосовое сообщение' : item.isSticker ? 'Стикер' : item.isAnimation ? 'GIF' : item.isVideo ? 'Видео' : item.photoUrl ? 'Фото' : 'Новое сообщение')
+                : item.text || (item.isVoiceNote ? 'Голосовое сообщение' : item.isSticker ? 'Стикер' : item.isAnimation ? 'GIF' : item.isVideo ? 'Видео' : item.photoUrl ? 'Фото' : item.audioTrack ? `${item.audioTrack.performer} – ${item.audioTrack.title}` : 'Новое сообщение')
               const notification = new Notification(chat.title, { body, tag: `teleggo-${m.chat_id}` })
               notification.onclick = () => {
                 window.focus()
@@ -1696,6 +1761,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     let videoUrl: string | undefined
     let videoNoteDuration: number | undefined
     let isVoiceNote = false
+    let audioTrack: ProfileAudio | undefined
     let voiceUrl: string | undefined
     let voiceDuration: number | undefined
     let voiceWaveform: number[] | undefined
@@ -1803,6 +1869,26 @@ export const useTelegramStore = defineStore('telegram', () => {
           thumbFileId: file?.id,
           background: giftBackground(gift),
         }
+      }
+    } else if (m.content?.['@type'] === 'messageAudio') {
+      const a = m.content.audio
+      const file = a?.audio
+      if (file?.id) {
+        const localPath = file?.local?.is_downloading_completed ? file.local.path : ''
+        const thumb = a?.album_cover_thumbnail?.file
+        if (thumb) ensureGiftImage(thumb)
+        audioTrack = {
+          fileId: file.id,
+          title: a?.title || a?.file_name || 'Без названия',
+          performer: a?.performer || 'Неизвестный исполнитель',
+          duration: Number(a?.duration || 0),
+          size: Number(file.size || file.expected_size || 0),
+          thumbFileId: thumb?.id,
+          audioUrl: localPath ? media.localMediaUrl(localPath) : profileAudioUrls.value[file.id],
+          downloading: false,
+        }
+        text = m.content.caption?.text || ''
+        html = text ? formatTextHtml(text, m.content.caption?.entities) : undefined
       }
     } else if (m.content?.['@type'] === 'messageVoiceNote') {
       isVoiceNote = true
@@ -1959,6 +2045,7 @@ export const useTelegramStore = defineStore('telegram', () => {
       documentName,
       documentSize,
       documentUrl,
+      audioTrack,
       giftInfo,
       commentCount: m.interaction_info?.reply_info?.reply_count || undefined,
       viewCount: m.interaction_info?.view_count || undefined,
@@ -2314,11 +2401,30 @@ export const useTelegramStore = defineStore('telegram', () => {
         item.audioUrl = url
         item.downloading = false
       }
+      for (const list of Object.values(messages.value)) {
+        for (const msg of list) {
+          const track = msg.audioTrack
+          if (track && track.fileId === file.id) {
+            track.audioUrl = url
+            track.downloading = false
+          }
+        }
+      }
       return
     }
     const item = profileAudios.value.find((a) => a.fileId === file.id)
     if (item && file.local?.is_downloading_active) {
       item.downloading = true
+    }
+    if (file.local?.is_downloading_active) {
+      for (const list of Object.values(messages.value)) {
+        for (const msg of list) {
+          const track = msg.audioTrack
+          if (track && track.fileId === file.id) {
+            track.downloading = true
+          }
+        }
+      }
     }
   }
 
@@ -2355,19 +2461,35 @@ export const useTelegramStore = defineStore('telegram', () => {
     })
   }
 
-  function cssColor(value: number | undefined): string {
-    const n = Number(value || 0) & 0xffffff
-    return `#${n.toString(16).padStart(6, '0')}`
+  function loadInstalledStickerSets() {
+    if (stickerSets.value.length > 0 || stickerSetsLoading.value) return
+    stickerSetsLoading.value = true
+    void tdlib.getInstalledStickerSets({ sticker_type: { '@type': 'stickerTypeRegular' } })
+    setTimeout(() => {
+      stickerSetsLoading.value = false
+    }, 5000)
   }
 
-  function unwrapGiftObj(sent: any): any {
-    if (!sent) return {}
-    if (sent['@type'] === 'sentGiftRegular' || sent['@type'] === 'sentGiftUpgraded') return sent.gift || {}
-    return sent
+  function loadStickerSet(setId: string) {
+    if (!setId || stickerSetItems.value[setId]) return
+    void tdlib.getStickerSet({ set_id: setId })
   }
 
-  function giftSticker(gift: any): any {
-    return gift?.model?.sticker || gift?.sticker
+  async function sendSticker(chatId: number, item: StickerItem) {
+    const topicId = activeTopicId.value
+    await tdlib.sendMessage({
+      chat_id: chatId,
+      ...(topicId
+        ? { topic_id: { '@type': 'messageTopicForum', forum_topic_id: topicId } }
+        : {}),
+      input_message_content: {
+        '@type': 'inputMessageSticker',
+        sticker: { '@type': 'inputFileId', id: item.fileId },
+        width: item.width,
+        height: item.height,
+        emoji: item.emoji,
+      },
+    } as any)
   }
 
   function giftBackground(gift: any): GiftBackground | undefined {
@@ -2577,29 +2699,6 @@ export const useTelegramStore = defineStore('telegram', () => {
 
   // Fullscreen preview starts with the already-loaded thumbnail and upgrades
   // to the original file as soon as it is available locally.
-  function parsePrivacyMode(rulesObj: any): 'all' | 'contacts' | 'nobody' {
-    const rules = Array.isArray(rulesObj?.rules) ? rulesObj.rules : []
-    for (const r of rules) {
-      if (r?.['@type'] === 'userPrivacySettingRuleAllowAll') return 'all'
-      if (r?.['@type'] === 'userPrivacySettingRuleAllowContacts') return 'contacts'
-      if (r?.['@type'] === 'userPrivacySettingRuleRestrictAll') return 'nobody'
-    }
-    return 'nobody'
-  }
-
-  const PRIVACY_SETTING_KEYS = [
-    'userPrivacySettingShowPhoneNumber',
-    'userPrivacySettingShowStatus',
-    'userPrivacySettingShowProfilePhoto',
-    'userPrivacySettingShowBio',
-    'userPrivacySettingShowBirthdate',
-    'userPrivacySettingShowLinkInForwardedMessages',
-    'userPrivacySettingAllowCalls',
-    'userPrivacySettingAllowPeerToPeerCalls',
-    'userPrivacySettingAllowChatInvites',
-    'userPrivacySettingAllowPrivateVoiceAndVideoNoteMessages',
-  ]
-
   function loadPrivacySettings() {
     privacyLoading.value = true
     for (const key of PRIVACY_SETTING_KEYS) {
@@ -3488,6 +3587,9 @@ export const useTelegramStore = defineStore('telegram', () => {
     profileAudios,
     profileAudioUrls,
     profileAudiosLoading,
+    stickerSets,
+    stickerSetItems,
+    stickerSetsLoading,
     availableGifts,
     availableGiftsLoading,
     giftImages,
@@ -3544,6 +3646,9 @@ export const useTelegramStore = defineStore('telegram', () => {
     loadProfileGifts,
     loadProfileAudios,
     downloadProfileAudio,
+    loadInstalledStickerSets,
+    loadStickerSet,
+    sendSticker,
     loadAvailableGifts,
     ensureGiftAnimation,
     sendProfileGift,

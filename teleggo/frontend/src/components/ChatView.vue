@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { usePlayerStore } from '../stores/player'
 import AudioPlayerBar from './AudioPlayerBar.vue'
+import EmojiStickerPicker from './EmojiStickerPicker.vue'
 import { TeleggoService } from '../../bindings/teleggo'
 import { formatDateLabel, formatTime, getInitials } from '../utils/format'
 import MessageBubble from './MessageBubble.vue'
@@ -13,6 +14,23 @@ import ChatActionLabel from './ChatActionLabel.vue'
 
 const tg = useTelegramStore()
 const player = usePlayerStore()
+const emojiPickerOpen = ref(false)
+
+function onPickEmoji(em: string) {
+  messageInput.value += em
+  messageInputRef.value?.focus()
+}
+
+async function onPickSticker(item: any) {
+  const chatId = tg.activeChatId
+  if (!chatId) return
+  emojiPickerOpen.value = false
+  try {
+    await tg.sendSticker(chatId, item)
+  } catch (e) {
+    tg.notifyError(e instanceof Error ? e.message : String(e))
+  }
+}
 
 interface PendingAttachment {
   id: number
@@ -1352,8 +1370,14 @@ const activeStatusText = computed(() => {
 
         <div
           data-glass="panel"
-          class="glass-island pointer-events-auto flex items-end gap-1.5 rounded-[26px] bg-transparent px-2.5 py-2"
+          class="glass-island pointer-events-auto relative flex items-end gap-1.5 rounded-[26px] bg-transparent px-2.5 py-2"
         >
+          <EmojiStickerPicker
+            :open="emojiPickerOpen"
+            @emoji="onPickEmoji"
+            @sticker="onPickSticker"
+            @close="emojiPickerOpen = false"
+          />
           <input ref="fileInputRef" type="file" multiple class="hidden" @change="handleFileSelect" />
           <template v-if="isRecordingVoice">
             <button
@@ -1402,6 +1426,24 @@ const activeStatusText = computed(() => {
             >
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              @click="emojiPickerOpen = !emojiPickerOpen"
+              :class="[
+                'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-95',
+                emojiPickerOpen
+                  ? 'bg-[#0a84ff]/25 text-[#64d2ff]'
+                  : 'bg-white/[0.06] text-white/60 hover:bg-white/[0.12] hover:text-white',
+              ]"
+              title="Эмодзи и стикеры"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+                <line x1="9" y1="9" x2="9.01" y2="9" />
+                <line x1="15" y1="9" x2="15.01" y2="9" />
               </svg>
             </button>
             <textarea

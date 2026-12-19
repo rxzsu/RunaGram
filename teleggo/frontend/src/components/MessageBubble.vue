@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
+import { usePlayerStore } from '../stores/player'
 import { TeleggoService } from '../../bindings/teleggo'
 import { formatTime } from '../utils/format'
 import { escapeHtml, resolveEmojiHtml } from '../utils/richtext'
@@ -9,6 +10,7 @@ import ForwardHeader from './ForwardHeader.vue'
 import MessageActions from './MessageActions.vue'
 
 const tg = useTelegramStore()
+const player = usePlayerStore()
 const actionsRef = ref<{ openAt: (x: number, y: number) => void } | null>(null)
 
 function onContextMenu(e: MouseEvent) {
@@ -65,6 +67,7 @@ const voiceBars = computed(() => {
 function toggleVoice() {
   const el = voiceAudioRef.value
   if (!el) return
+  el.playbackRate = player.voicePlaybackRate
   if (el.paused) {
     void el.play().catch(() => {
       voicePlaying.value = false
@@ -74,6 +77,38 @@ function toggleVoice() {
     el.pause()
     voicePlaying.value = false
   }
+}
+
+watch(
+  () => player.voicePlaybackRate,
+  (rate) => {
+    if (voiceAudioRef.value) voiceAudioRef.value.playbackRate = rate
+  }
+)
+
+function playChatAudioTrack() {
+  const track = props.msg.audioTrack
+  if (!track) return
+  const queue = tg.activeMessages.filter((m) => m.audioTrack).map((m) => m.audioTrack!)
+  const idx = queue.findIndex((t) => t.fileId === track.fileId)
+  if (idx >= 0) {
+    player.playQueue(queue, idx)
+  } else {
+    player.playQueue([track], 0)
+  }
+}
+
+function formatAudioMsgDuration(sec: number): string {
+  const s = Math.max(0, Math.floor(sec || 0))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return `${m}:${String(r).padStart(2, '0')}`
+}
+
+function formatAudioMsgSize(bytes: number): string {
+  if (!bytes) return ''
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} МБ`
+  return `${Math.max(1, Math.round(bytes / 1024))} КБ`
 }
 
 function onVoiceTimeUpdate() {
@@ -523,6 +558,53 @@ onBeforeUnmount(() => {
     </div>
 
     <div
+      v-else-if="props.msg.audioTrack"
+      class="flex w-[256px] max-w-full items-center gap-3 py-0.5"
+    >
+      <button
+        type="button"
+        @click.stop="playChatAudioTrack"
+        class="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-white/15 transition hover:scale-[1.04] active:scale-95"
+        :title="player.currentTrack?.fileId === props.msg.audioTrack.fileId && player.isPlaying ? 'Пауза' : 'Слушать'"
+      >
+        <img
+          v-if="props.msg.audioTrack.thumbFileId && tg.giftImages[props.msg.audioTrack.thumbFileId]"
+          :src="tg.giftImages[props.msg.audioTrack.thumbFileId]"
+          alt=""
+          class="h-full w-full object-cover"
+        />
+        <div
+          v-else
+          class="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#5e5ce6] to-[#0a84ff]"
+        />
+        <span class="absolute inset-0 flex items-center justify-center bg-black/30 text-white">
+          <svg v-if="props.msg.audioTrack.downloading" class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.4" stroke-opacity="0.3" />
+            <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+          </svg>
+          <svg v-else-if="player.currentTrack?.fileId === props.msg.audioTrack.fileId && player.isPlaying" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6.5" y="5" width="4" height="14" rx="1.2" />
+            <rect x="13.5" y="5" width="4" height="14" rx="1.2" />
+          </svg>
+          <svg v-else class="ml-0.5 h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5l11 7-11 7z" />
+          </svg>
+        </span>
+      </button>
+      <div class="min-w-0 flex-1">
+        <div class="truncate text-[13px] font-semibold leading-tight text-white">
+          {{ props.msg.audioTrack.title }}
+        </div>
+        <div class="truncate text-[11.5px] leading-tight text-white/70">
+          {{ props.msg.audioTrack.performer }}
+        </div>
+        <div class="mt-0.5 tabular-nums text-[10px] text-white/50">
+          {{ formatAudioMsgDuration(props.msg.audioTrack.duration) }}<template v-if="props.msg.audioTrack.size"> · {{ formatAudioMsgSize(props.msg.audioTrack.size) }}</template>
+        </div>
+      </div>
+    </div>
+
+    <div
       v-else-if="props.msg.isVoiceNote"
       :class="[
         'flex w-[236px] max-w-full items-center gap-3 py-0.5',
@@ -588,14 +670,29 @@ onBeforeUnmount(() => {
           </div>
           <div
             :class="[
-              'mt-0.5 flex items-center gap-1 text-[10.5px] font-medium leading-none tabular-nums',
+              'mt-0.5 flex items-center justify-between gap-2 text-[10.5px] font-medium leading-none tabular-nums',
               props.msg.isOutgoing ? 'text-white/80' : 'text-white/50',
             ]"
           >
-            <span>{{ formatVoiceTime(voicePlaying ? voiceCurrentTime : (props.msg.voiceDuration || 0)) }}</span>
-            <span v-if="voiceSeeking" :class="props.msg.isOutgoing ? 'text-white/50' : 'text-white/35'">
-              · перемотка
-            </span>
+            <div class="flex items-center gap-1">
+              <span>{{ formatVoiceTime(voicePlaying ? voiceCurrentTime : (props.msg.voiceDuration || 0)) }}</span>
+              <span v-if="voiceSeeking" :class="props.msg.isOutgoing ? 'text-white/50' : 'text-white/35'">
+                · перемотка
+              </span>
+            </div>
+            <button
+              type="button"
+              @click.stop="player.cycleVoicePlaybackRate()"
+              :class="[
+                'rounded-full px-1.5 py-[2px] text-[9.5px] font-semibold transition active:scale-95',
+                props.msg.isOutgoing
+                  ? 'bg-white/20 text-white hover:bg-white/30'
+                  : 'bg-white/10 text-white/75 hover:bg-white/20 hover:text-white',
+              ]"
+              title="Скорость воспроизведения"
+            >
+              {{ player.voicePlaybackRate }}×
+            </button>
           </div>
         </div>
       </template>
