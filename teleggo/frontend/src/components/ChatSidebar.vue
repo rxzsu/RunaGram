@@ -2,12 +2,14 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useTelegramStore } from '../stores/telegram'
 import { useSettingsStore } from '../stores/settings'
+import { useI18n } from '../utils/i18n'
 import { getInitials } from '../utils/format'
 import ChatListItem from './ChatListItem.vue'
 import SettingsModal from './SettingsModal.vue'
 
 const tg = useTelegramStore()
 const settings = useSettingsStore()
+const { t } = useI18n()
 
 function startResize(e: MouseEvent) {
   e.preventDefault()
@@ -125,7 +127,7 @@ onBeforeUnmount(cancelScheduledMore)
           v-model="tg.searchQuery"
           data-search-input
           type="text"
-          placeholder="Поиск"
+          :placeholder="t('Поиск', 'Search')"
           class="w-full bg-transparent text-[13px] text-white outline-none placeholder:text-white/35"
         />
       </div>
@@ -135,7 +137,7 @@ onBeforeUnmount(cancelScheduledMore)
           'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-95',
           showSettings ? 'bg-[#0a84ff] text-white' : 'bg-white/[0.06] text-white/60 hover:bg-white/[0.12] hover:text-white',
         ]"
-        title="Настройки"
+        :title="t('Настройки', 'Settings')"
       >
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
           <circle cx="12" cy="12" r="3" />
@@ -194,7 +196,7 @@ onBeforeUnmount(cancelScheduledMore)
           tg.activeTab === 'all' ? 'active text-white' : 'text-white/55 hover:text-white/85',
         ]"
       >
-        <span>Все чаты</span>
+        <span>{{ t('Все чаты', 'All Chats') }}</span>
         <span
           v-if="tg.totalUnread > 0"
           class="rounded-full bg-white/[0.14] px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-white/85"
@@ -212,7 +214,7 @@ onBeforeUnmount(cancelScheduledMore)
           tg.activeTab === 'private' ? 'active text-white' : 'text-white/55 hover:text-white/85',
         ]"
       >
-        Личные
+        {{ t('Личные', 'Private') }}
       </button>
     </nav>
 

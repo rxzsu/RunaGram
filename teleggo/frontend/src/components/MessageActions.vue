@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { MessageItem } from '../stores/telegram'
+import { useI18n } from '../utils/i18n'
+
+const { t } = useI18n()
 
 const props = withDefaults(
   defineProps<{
@@ -214,7 +217,7 @@ onBeforeUnmount(() => {
           <path d="M9 14l-4-4 4-4" />
           <path d="M5 10h9a5 5 0 015 5v2" />
         </svg>
-        Ответить
+        {{ t('Ответить', 'Reply') }}
       </button>
       <button
         v-if="props.msg.text"
@@ -226,7 +229,7 @@ onBeforeUnmount(() => {
           <rect x="9" y="9" width="13" height="13" rx="2" />
           <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
         </svg>
-        Копировать текст
+        {{ t('Копировать текст', 'Copy text') }}
       </button>
       <button
         type="button"
@@ -237,7 +240,7 @@ onBeforeUnmount(() => {
           <path d="M15 14l4-4-4-4" />
           <path d="M19 10h-9a5 5 0 00-5 5v2" />
         </svg>
-        Переслать
+        {{ t('Переслать', 'Forward') }}
       </button>
       <button
         type="button"
@@ -248,7 +251,7 @@ onBeforeUnmount(() => {
           <path d="M12 17v5" />
           <path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z" />
         </svg>
-        {{ props.msg.isPinned ? 'Открепить' : 'Закрепить' }}
+        {{ props.msg.isPinned ? t('Открепить', 'Unpin') : t('Закрепить', 'Pin') }}
       </button>
       <button
         v-if="props.msg.isOutgoing"
@@ -260,7 +263,7 @@ onBeforeUnmount(() => {
           <path d="M12 20h9" />
           <path d="M16.5 3.5a2.1 2.1 0 013 3L8 18l-4 1 1-4L16.5 3.5z" />
         </svg>
-        Изменить
+        {{ t('Изменить', 'Edit') }}
       </button>
       <button
         type="button"
@@ -273,7 +276,7 @@ onBeforeUnmount(() => {
           <path d="M19 6l-1 14H6L5 6" />
           <path d="M10 11v5M14 11v5" />
         </svg>
-        Удалить
+        {{ t('Удалить', 'Delete') }}
       </button>
     </div>
   </Teleport>

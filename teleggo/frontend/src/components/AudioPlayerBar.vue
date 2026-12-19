@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { usePlayerStore } from '../stores/player'
 import { useTelegramStore } from '../stores/telegram'
+import { useI18n } from '../utils/i18n'
 
 const player = usePlayerStore()
 const tg = useTelegramStore()
+const { t } = useI18n()
+const seeking = ref(false)
 
 function formatTimeSec(sec: number): string {
   const s = Math.max(0, Math.floor(sec || 0))
@@ -20,12 +23,32 @@ const coverUrl = computed(() => {
 
 const totalDuration = computed(() => player.duration || player.currentTrack?.duration || 0)
 
-function onSeek(e: MouseEvent) {
+function seekFromPointer(e: PointerEvent) {
   const el = e.currentTarget as HTMLElement | null
   if (!el) return
   const rect = el.getBoundingClientRect()
   if (rect.width <= 0) return
   player.seek((e.clientX - rect.left) / rect.width)
+}
+
+function onSeekDown(e: PointerEvent) {
+  const el = e.currentTarget as HTMLElement | null
+  if (!el) return
+  seeking.value = true
+  el.setPointerCapture?.(e.pointerId)
+  seekFromPointer(e)
+}
+
+function onSeekMove(e: PointerEvent) {
+  if (!seeking.value) return
+  seekFromPointer(e)
+}
+
+function onSeekUp(e: PointerEvent) {
+  if (!seeking.value) return
+  seeking.value = false
+  const el = e.currentTarget as HTMLElement | null
+  el?.releasePointerCapture?.(e.pointerId)
 }
 </script>
 
@@ -40,7 +63,7 @@ function onSeek(e: MouseEvent) {
         <div class="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
-            title="Назад (≥3с — сначала)"
+            :title="t('Назад (≥3с — сначала)', 'Previous (≥3s restarts)')"
             @click="player.playPrev()"
             class="flex h-6 w-6 items-center justify-center rounded-full text-white/70 transition hover:bg-white/10 hover:text-white active:scale-90"
           >
@@ -50,7 +73,7 @@ function onSeek(e: MouseEvent) {
           </button>
           <button
             type="button"
-            :title="player.isPlaying ? 'Пауза' : 'Воспроизвести'"
+            :title="player.isPlaying ? t('Пауза', 'Pause') : t('Воспроизвести', 'Play')"
             @click="player.togglePlay()"
             class="flex h-7 w-7 items-center justify-center rounded-full bg-[#0a84ff] text-white transition hover:bg-[#0a84ff]/90 active:scale-90"
           >
@@ -68,7 +91,7 @@ function onSeek(e: MouseEvent) {
           </button>
           <button
             type="button"
-            title="Следующий трек"
+            :title="t('Следующий трек', 'Next track')"
             @click="player.playNext()"
             class="flex h-6 w-6 items-center justify-center rounded-full text-white/70 transition hover:bg-white/10 hover:text-white active:scale-90"
           >
@@ -94,9 +117,67 @@ function onSeek(e: MouseEvent) {
           <span>{{ formatTimeSec(player.currentTime) }} / {{ formatTimeSec(totalDuration) }}</span>
         </div>
 
+        <div class="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            :title="t('Перемешать', 'Shuffle')"
+            @click="player.toggleShuffle()"
+            :class="[
+              'flex h-6 w-6 items-center justify-center rounded-full transition',
+              player.shuffle ? 'bg-[#0a84ff]/25 text-[#64d2ff]' : 'text-white/45 hover:bg-white/10 hover:text-white',
+            ]"
+          >
+            <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            :title="player.repeatMode === 'one' ? t('Повтор трека', 'Repeat one') : player.repeatMode === 'all' ? t('Повтор списка', 'Repeat all') : t('Без повтора', 'No repeat')"
+            @click="player.cycleRepeat()"
+            :class="[
+              'relative flex h-6 w-6 items-center justify-center rounded-full transition',
+              player.repeatMode !== 'off' ? 'bg-[#0a84ff]/25 text-[#64d2ff]' : 'text-white/45 hover:bg-white/10 hover:text-white',
+            ]"
+          >
+            <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 1l4 4-4 4" />
+              <path d="M3 11V9a4 4 0 014-4h14" />
+              <path d="M7 23l-4-4 4-4" />
+              <path d="M21 13v2a4 4 0 01-4 4H3" />
+            </svg>
+            <span v-if="player.repeatMode === 'one'" class="absolute -bottom-0.5 right-0 text-[7px] font-bold leading-none text-[#64d2ff]">1</span>
+          </button>
+          <button
+            type="button"
+            :title="player.muted ? t('Включить звук', 'Unmute') : t('Без звука', 'Mute')"
+            @click="player.toggleMute()"
+            class="flex h-6 w-6 items-center justify-center rounded-full text-white/55 transition hover:bg-white/10 hover:text-white"
+          >
+            <svg v-if="player.muted || player.volume === 0" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M11 5L6 9H2v6h4l5 4V5z" />
+              <path d="M23 9l-6 6M17 9l6 6" stroke-linecap="round" />
+            </svg>
+            <svg v-else class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M11 5L6 9H2v6h4l5 4V5z" />
+              <path d="M15.54 8.46a5 5 0 010 7.07" stroke-linecap="round" />
+            </svg>
+          </button>
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            :value="player.muted ? 0 : player.volume"
+            @input="player.setVolume(Number(($event.target as HTMLInputElement).value))"
+            class="hidden h-1 w-12 cursor-pointer accent-[#0a84ff] md:block"
+            :title="t('Громкость', 'Volume')"
+          />
+        </div>
+
         <button
           type="button"
-          title="Закрыть плеер"
+          :title="t('Закрыть плеер', 'Close player')"
           @click="player.close()"
           class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] text-white/45 transition hover:bg-white/10 hover:text-white"
         >
@@ -104,13 +185,16 @@ function onSeek(e: MouseEvent) {
         </button>
       </div>
 
-      <!-- Full-width clickable seek bar along the bottom edge -->
+      <!-- Full-width draggable seek bar along the bottom edge -->
       <div
-        class="h-[3px] w-full cursor-pointer bg-white/[0.1] transition-[height] hover:h-[5px]"
-        @click="onSeek"
+        class="h-[4px] w-full cursor-pointer touch-none bg-white/[0.1] transition-[height] hover:h-[6px]"
+        @pointerdown="onSeekDown"
+        @pointermove="onSeekMove"
+        @pointerup="onSeekUp"
+        @pointercancel="onSeekUp"
       >
         <div
-          class="h-full bg-gradient-to-r from-[#0a84ff] to-[#64d2ff] transition-[width] duration-150 ease-linear"
+          class="pointer-events-none h-full bg-gradient-to-r from-[#0a84ff] to-[#64d2ff]"
           :style="{ width: `${(player.progress * 100).toFixed(2)}%` }"
         />
       </div>

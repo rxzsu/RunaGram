@@ -150,6 +150,14 @@ export interface StickerItem {
   isVideo: boolean
 }
 
+export interface SavedAnimationItem {
+  fileId: number
+  thumbFileId?: number
+  width: number
+  height: number
+  duration: number
+}
+
 export interface GiftBackground {
   center: string
   edge: string
@@ -331,6 +339,8 @@ export const useTelegramStore = defineStore('telegram', () => {
   const stickerSets = ref<StickerSetSummary[]>([])
   const stickerSetItems = ref<Record<string, StickerItem[]>>({})
   const stickerSetsLoading = ref(false)
+  const savedAnimations = ref<SavedAnimationItem[]>([])
+  const savedAnimationsLoading = ref(false)
   const pendingAudioOwners: { userId: number; at: number }[] = []
   const availableGifts = ref<CatalogGift[]>([])
   const availableGiftsLoading = ref(false)
@@ -1109,6 +1119,25 @@ export const useTelegramStore = defineStore('telegram', () => {
         media.handleFileUpdate(u)
         handleCustomEmojiFile(u)
         handleProfileAudioFile(u)
+        break
+      }
+
+      case 'animations': {
+        const arr = Array.isArray(u.animations) ? u.animations : []
+        savedAnimations.value = arr
+          .filter((a: any) => a?.animation?.id)
+          .map((a: any): SavedAnimationItem => {
+            const thumb = a.thumbnail?.file
+            if (thumb) ensureGiftImage(thumb)
+            return {
+              fileId: a.animation.id,
+              thumbFileId: thumb?.id,
+              width: a.width || 320,
+              height: a.height || 320,
+              duration: a.duration || 0,
+            }
+          })
+        savedAnimationsLoading.value = false
         break
       }
 
@@ -2461,6 +2490,37 @@ export const useTelegramStore = defineStore('telegram', () => {
     })
   }
 
+  function loadSavedAnimations() {
+    if (savedAnimations.value.length > 0 || savedAnimationsLoading.value) return
+    savedAnimationsLoading.value = true
+    void tdlib.getSavedAnimations()
+    setTimeout(() => {
+      savedAnimationsLoading.value = false
+    }, 5000)
+  }
+
+  function ensurePickerAsset(fileId?: number) {
+    if (!fileId || giftImages.value[fileId]) return
+    ensureGiftImage({ id: fileId })
+  }
+
+  async function sendAnimation(chatId: number, item: SavedAnimationItem) {
+    const topicId = activeTopicId.value
+    await tdlib.sendMessage({
+      chat_id: chatId,
+      ...(topicId
+        ? { topic_id: { '@type': 'messageTopicForum', forum_topic_id: topicId } }
+        : {}),
+      input_message_content: {
+        '@type': 'inputMessageAnimation',
+        animation: { '@type': 'inputFileId', id: item.fileId },
+        width: item.width,
+        height: item.height,
+        duration: item.duration,
+      },
+    } as any)
+  }
+
   function loadInstalledStickerSets() {
     if (stickerSets.value.length > 0 || stickerSetsLoading.value) return
     stickerSetsLoading.value = true
@@ -3590,6 +3650,8 @@ export const useTelegramStore = defineStore('telegram', () => {
     stickerSets,
     stickerSetItems,
     stickerSetsLoading,
+    savedAnimations,
+    savedAnimationsLoading,
     availableGifts,
     availableGiftsLoading,
     giftImages,
@@ -3649,6 +3711,9 @@ export const useTelegramStore = defineStore('telegram', () => {
     loadInstalledStickerSets,
     loadStickerSet,
     sendSticker,
+    loadSavedAnimations,
+    sendAnimation,
+    ensurePickerAsset,
     loadAvailableGifts,
     ensureGiftAnimation,
     sendProfileGift,

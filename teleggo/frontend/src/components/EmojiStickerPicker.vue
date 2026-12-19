@@ -1,17 +1,24 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { useTelegramStore, type StickerItem } from '../stores/telegram'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useTelegramStore, type SavedAnimationItem, type StickerItem } from '../stores/telegram'
+import { useI18n } from '../utils/i18n'
+import TgsPlayer from './TgsPlayer.vue'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{
   emoji: [value: string]
   sticker: [item: StickerItem]
+  animation: [item: SavedAnimationItem]
   close: []
 }>()
 
 const tg = useTelegramStore()
-const tab = ref<'emoji' | 'stickers'>('emoji')
+const { t } = useI18n()
+const rootRef = ref<HTMLElement | null>(null)
+const tab = ref<'emoji' | 'stickers' | 'gifs'>('emoji')
 const selectedSetId = ref<string>('')
+const hoveredStickerId = ref<number | null>(null)
+const hoveredGifId = ref<number | null>(null)
 
 const quickEmojis = [
   '😀', '😂', '🥹', '😍', '🥰', '😘', '😎', '🤩',
@@ -38,25 +45,57 @@ function ensureFirstSet() {
 
 function selectSet(id: string) {
   selectedSetId.value = id
+  hoveredStickerId.value = null
   tg.loadStickerSet(id)
+}
+
+function onStickerEnter(st: StickerItem) {
+  hoveredStickerId.value = st.fileId
+  if (st.isAnimated || st.isVideo) tg.ensurePickerAsset(st.fileId)
+}
+
+function onGifEnter(gif: SavedAnimationItem) {
+  hoveredGifId.value = gif.fileId
+  tg.ensurePickerAsset(gif.fileId)
+}
+
+function onOutsidePointerDown(e: PointerEvent) {
+  if (!props.open) return
+  const target = e.target as HTMLElement | null
+  if (!target) return
+  if (rootRef.value?.contains(target)) return
+  if (target.closest('[data-emoji-trigger]')) return
+  emit('close')
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (props.open && e.key === 'Escape') {
+    e.stopPropagation()
+    emit('close')
+  }
+}
+
+function activateTabData(cur: 'emoji' | 'stickers' | 'gifs') {
+  if (cur === 'stickers') {
+    tg.loadInstalledStickerSets()
+    ensureFirstSet()
+  } else if (cur === 'gifs') {
+    tg.loadSavedAnimations()
+  }
 }
 
 watch(
   () => props.open,
   (isOpen) => {
-    if (isOpen && tab.value === 'stickers') {
-      tg.loadInstalledStickerSets()
-      ensureFirstSet()
+    if (isOpen) activateTabData(tab.value)
+    else {
+      hoveredStickerId.value = null
+      hoveredGifId.value = null
     }
   }
 )
 
-watch(tab, (t) => {
-  if (t === 'stickers') {
-    tg.loadInstalledStickerSets()
-    ensureFirstSet()
-  }
-})
+watch(tab, activateTabData)
 
 watch(
   () => tg.stickerSets.length,
@@ -66,18 +105,23 @@ watch(
 )
 
 onMounted(() => {
-  if (props.open && tab.value === 'stickers') {
-    tg.loadInstalledStickerSets()
-    ensureFirstSet()
-  }
+  window.addEventListener('pointerdown', onOutsidePointerDown, true)
+  window.addEventListener('keydown', onKeydown, true)
+  if (props.open) activateTabData(tab.value)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('pointerdown', onOutsidePointerDown, true)
+  window.removeEventListener('keydown', onKeydown, true)
 })
 </script>
 
 <template>
   <div
     v-if="open"
+    ref="rootRef"
     data-glass="panel"
-    class="glass-island glass-menu pointer-events-auto absolute bottom-[62px] left-0 z-30 flex h-[300px] w-[308px] flex-col overflow-hidden rounded-[22px] border border-white/12 bg-transparent shadow-2xl"
+    class="glass-island glass-menu pointer-events-auto absolute bottom-[62px] left-0 z-30 flex h-[320px] w-[320px] flex-col overflow-hidden rounded-[22px] border border-white/12 bg-transparent shadow-2xl"
     @click.stop
   >
     <div class="flex items-center gap-1 border-b border-white/[0.08] p-1.5">
@@ -89,7 +133,7 @@ onMounted(() => {
           tab === 'emoji' ? 'bg-white/[0.14] text-white' : 'text-white/55 hover:text-white/85',
         ]"
       >
-        Эмодзи
+        {{ t('Эмодзи', 'Emoji') }}
       </button>
       <button
         type="button"
@@ -99,7 +143,17 @@ onMounted(() => {
           tab === 'stickers' ? 'bg-white/[0.14] text-white' : 'text-white/55 hover:text-white/85',
         ]"
       >
-        Стикеры
+        {{ t('Стикеры', 'Stickers') }}
+      </button>
+      <button
+        type="button"
+        @click="tab = 'gifs'"
+        :class="[
+          'flex-1 rounded-xl py-1.5 text-xs font-medium transition',
+          tab === 'gifs' ? 'bg-white/[0.14] text-white' : 'text-white/55 hover:text-white/85',
+        ]"
+      >
+        GIF
       </button>
     </div>
 
@@ -110,35 +164,50 @@ onMounted(() => {
           :key="em"
           type="button"
           @click="emit('emoji', em)"
-          class="flex h-8 w-8 items-center justify-center rounded-lg text-[18px] leading-none transition hover:scale-115 hover:bg-white/[0.1] active:scale-95"
+          class="flex h-8 w-8 items-center justify-center rounded-lg text-[18px] leading-none transition hover:scale-110 hover:bg-white/[0.1] active:scale-95"
         >
           {{ em }}
         </button>
       </div>
     </div>
 
-    <template v-else>
+    <template v-else-if="tab === 'stickers'">
       <div class="flex-1 overflow-y-auto p-2">
         <div v-if="tg.stickerSetsLoading && tg.stickerSets.length === 0" class="flex h-full items-center justify-center text-xs text-white/45">
-          Загрузка стикеров…
+          {{ t('Загрузка стикеров…', 'Loading stickers…') }}
         </div>
         <div v-else-if="tg.stickerSets.length === 0" class="flex h-full items-center justify-center text-xs text-white/45">
-          Стикерпаков пока нет
+          {{ t('Стикерпаков пока нет', 'No sticker packs yet') }}
         </div>
         <div v-else-if="currentStickers.length === 0" class="flex h-full items-center justify-center text-xs text-white/45">
-          Загрузка набора…
+          {{ t('Загрузка набора…', 'Loading pack…') }}
         </div>
         <div v-else class="grid grid-cols-4 gap-1.5">
           <button
             v-for="st in currentStickers"
             :key="st.fileId"
             type="button"
+            @mouseenter="onStickerEnter(st)"
+            @mouseleave="hoveredStickerId = null"
             @click="emit('sticker', st)"
-            class="flex aspect-square items-center justify-center rounded-xl p-1 transition hover:scale-105 hover:bg-white/[0.08] active:scale-95"
+            class="flex aspect-square items-center justify-center overflow-hidden rounded-xl p-1 transition hover:scale-105 hover:bg-white/[0.08] active:scale-95"
             :title="st.emoji"
           >
+            <TgsPlayer
+              v-if="hoveredStickerId === st.fileId && st.isAnimated && tg.giftImages[st.fileId]"
+              :src="tg.giftImages[st.fileId]"
+            />
+            <video
+              v-else-if="hoveredStickerId === st.fileId && st.isVideo && tg.giftImages[st.fileId]"
+              :src="tg.giftImages[st.fileId]"
+              autoplay
+              loop
+              muted
+              playsinline
+              class="h-full w-full object-contain"
+            />
             <img
-              v-if="st.thumbFileId && tg.giftImages[st.thumbFileId]"
+              v-else-if="st.thumbFileId && tg.giftImages[st.thumbFileId]"
               :src="tg.giftImages[st.thumbFileId]"
               :alt="st.emoji"
               loading="lazy"
@@ -172,5 +241,47 @@ onMounted(() => {
         </button>
       </div>
     </template>
+
+    <div v-else class="flex-1 overflow-y-auto p-2">
+      <div v-if="tg.savedAnimationsLoading && tg.savedAnimations.length === 0" class="flex h-full items-center justify-center text-xs text-white/45">
+        {{ t('Загрузка GIF…', 'Loading GIFs…') }}
+      </div>
+      <div v-else-if="tg.savedAnimations.length === 0" class="flex h-full items-center justify-center text-xs text-white/45">
+        {{ t('Сохранённых GIF пока нет', 'No saved GIFs yet') }}
+      </div>
+      <div v-else class="grid grid-cols-3 gap-1.5">
+        <button
+          v-for="gif in tg.savedAnimations"
+          :key="gif.fileId"
+          type="button"
+          @mouseenter="onGifEnter(gif)"
+          @mouseleave="hoveredGifId = null"
+          @click="emit('animation', gif)"
+          class="relative aspect-square overflow-hidden rounded-xl bg-white/[0.06] transition hover:scale-[1.03] active:scale-95"
+        >
+          <video
+            v-if="hoveredGifId === gif.fileId && tg.giftImages[gif.fileId]"
+            :src="tg.giftImages[gif.fileId]"
+            autoplay
+            loop
+            muted
+            playsinline
+            class="h-full w-full object-cover"
+          />
+          <img
+            v-else-if="gif.thumbFileId && tg.giftImages[gif.thumbFileId]"
+            :src="tg.giftImages[gif.thumbFileId]"
+            alt="GIF"
+            loading="lazy"
+            decoding="async"
+            class="h-full w-full object-cover"
+          />
+          <span v-else class="flex h-full w-full items-center justify-center text-[11px] font-semibold text-white/50">GIF</span>
+          <span class="pointer-events-none absolute bottom-1 left-1 rounded bg-black/55 px-1 py-px text-[8.5px] font-semibold text-white/90">
+            GIF
+          </span>
+        </button>
+      </div>
+    </div>
   </div>
 </template>

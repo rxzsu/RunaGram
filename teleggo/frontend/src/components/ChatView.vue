@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useTelegramStore, type MessageItem } from '../stores/telegram'
 import { usePlayerStore } from '../stores/player'
+import { useI18n } from '../utils/i18n'
 import AudioPlayerBar from './AudioPlayerBar.vue'
 import EmojiStickerPicker from './EmojiStickerPicker.vue'
 import { TeleggoService } from '../../bindings/teleggo'
@@ -14,6 +15,7 @@ import ChatActionLabel from './ChatActionLabel.vue'
 
 const tg = useTelegramStore()
 const player = usePlayerStore()
+const { t } = useI18n()
 const emojiPickerOpen = ref(false)
 
 function onPickEmoji(em: string) {
@@ -27,6 +29,17 @@ async function onPickSticker(item: any) {
   emojiPickerOpen.value = false
   try {
     await tg.sendSticker(chatId, item)
+  } catch (e) {
+    tg.notifyError(e instanceof Error ? e.message : String(e))
+  }
+}
+
+async function onPickAnimation(item: any) {
+  const chatId = tg.activeChatId
+  if (!chatId) return
+  emojiPickerOpen.value = false
+  try {
+    await tg.sendAnimation(chatId, item)
   } catch (e) {
     tg.notifyError(e instanceof Error ? e.message : String(e))
   }
@@ -943,7 +956,7 @@ const activeStatusText = computed(() => {
             <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
           </svg>
         </div>
-        <div class="text-xs">Выбери чат, чтобы начать общение</div>
+        <div class="text-xs">{{ t('Выбери чат, чтобы начать общение', 'Select a chat to start messaging') }}</div>
       </div>
     </div>
 
@@ -1133,7 +1146,7 @@ const activeStatusText = computed(() => {
           ref="chatSearchInputRef"
           v-model="chatSearchQuery"
           type="text"
-          placeholder="Поиск по сообщениям…"
+          :placeholder="t('Поиск по сообщениям…', 'Search messages…')"
           @keydown.enter.exact.prevent="stepChatSearch(1)"
           @keydown.shift.enter.exact.prevent="stepChatSearch(-1)"
           class="min-w-0 flex-1 bg-transparent text-[13px] text-white outline-none placeholder:text-white/40"
@@ -1376,6 +1389,7 @@ const activeStatusText = computed(() => {
             :open="emojiPickerOpen"
             @emoji="onPickEmoji"
             @sticker="onPickSticker"
+            @animation="onPickAnimation"
             @close="emojiPickerOpen = false"
           />
           <input ref="fileInputRef" type="file" multiple class="hidden" @change="handleFileSelect" />
@@ -1430,6 +1444,7 @@ const activeStatusText = computed(() => {
             </button>
             <button
               type="button"
+              data-emoji-trigger
               @click="emojiPickerOpen = !emojiPickerOpen"
               :class="[
                 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-95',
@@ -1450,7 +1465,7 @@ const activeStatusText = computed(() => {
               ref="messageInputRef"
               v-model="messageInput"
               rows="1"
-              :placeholder="tg.activeChat?.isChannel ? 'Публикация...' : 'Сообщение...'"
+              :placeholder="tg.activeChat?.isChannel ? t('Публикация...', 'Broadcast...') : t('Сообщение...', 'Message...')"
               @keydown.enter.exact.prevent="handleSend"
               class="max-h-32 flex-1 resize-none bg-transparent px-1 py-2 text-[14.5px] leading-5 text-white outline-none placeholder:text-white/35"
             />

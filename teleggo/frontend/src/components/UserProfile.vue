@@ -3,11 +3,13 @@ import { computed, ref, watch } from 'vue'
 import { Motion, AnimatePresence } from 'motion-v'
 import { useTelegramStore, type CatalogGift, type CollectibleInfo, type ProfileAudio, type ProfileGift } from '../stores/telegram'
 import { usePlayerStore } from '../stores/player'
+import { useI18n } from '../utils/i18n'
 import { getInitials } from '../utils/format'
 import TgsPlayer from './TgsPlayer.vue'
 
 const tg = useTelegramStore()
 const player = usePlayerStore()
+const { t } = useI18n()
 const copied = ref('')
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -62,13 +64,13 @@ watch(
   }
 )
 
-const profileTabs = [
-  { id: 'gifts', label: 'Подарки' },
-  { id: 'media', label: 'Медиа' },
-  { id: 'links', label: 'Ссылки' },
-  { id: 'voice', label: 'Голосовые' },
+const profileTabs = computed(() => [
+  { id: 'gifts', label: t('Подарки', 'Gifts') },
+  { id: 'media', label: t('Медиа', 'Media') },
+  { id: 'links', label: t('Ссылки', 'Links') },
+  { id: 'voice', label: t('Голосовые', 'Voice') },
   { id: 'gifs', label: 'GIF' },
-] as const
+] as const)
 
 const isMe = computed(() => !!tg.me && !!tg.profileUserId && tg.me.id === tg.profileUserId)
 const online = computed(() => !!tg.profileUserId && tg.userStatuses[tg.profileUserId] === 'в сети')
@@ -184,7 +186,7 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
                 <path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
-            <span class="text-[13px] font-medium text-white/85">{{ showPlaylist ? 'Плейлист' : 'Профиль' }}</span>
+            <span class="text-[13px] font-medium text-white/85">{{ showPlaylist ? t('Плейлист', 'Playlist') : t('Профиль', 'Profile') }}</span>
           </div>
           <div class="flex items-center gap-2">
             <span v-if="copied" class="rounded-full bg-[#30d158]/20 px-2.5 py-0.5 text-[10px] font-medium text-[#30d158]">
@@ -298,14 +300,14 @@ const selectedCatalogGift = computed<CatalogGift | undefined>(() =>
               @click="tg.openProfileChat(tg.profileUserId!)"
               class="flex flex-col items-center justify-center gap-1 rounded-2xl bg-[#0a84ff] py-2.5 text-xs font-medium text-white transition hover:bg-[#0a84ff]/90 active:scale-[0.98]"
             >
-              <span>Написать</span>
+              <span>{{ t('Написать', 'Message') }}</span>
             </button>
             <button
               type="button"
               @click="openPicker"
               class="flex flex-col items-center justify-center gap-1 rounded-2xl bg-white/[0.08] py-2.5 text-xs font-medium text-white/90 transition hover:bg-white/[0.12] active:scale-[0.98]"
             >
-              <span>Подарить</span>
+              <span>{{ t('Подарить', 'Gift') }}</span>
             </button>
           </div>
 

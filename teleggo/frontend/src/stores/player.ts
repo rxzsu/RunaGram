@@ -12,11 +12,42 @@ export const usePlayerStore = defineStore('player', () => {
   const duration = ref(0)
   const pendingFileId = ref<number | null>(null)
   const voicePlaybackRate = ref<1 | 1.5 | 2>(1)
+  const volume = ref(1)
+  const muted = ref(false)
+  const shuffle = ref(false)
+  const repeatMode = ref<'off' | 'all' | 'one'>('off')
 
   function cycleVoicePlaybackRate() {
     if (voicePlaybackRate.value === 1) voicePlaybackRate.value = 1.5
     else if (voicePlaybackRate.value === 1.5) voicePlaybackRate.value = 2
     else voicePlaybackRate.value = 1
+  }
+
+  function applyAudioVolume() {
+    if (!audio) return
+    audio.volume = muted.value ? 0 : Math.max(0, Math.min(1, volume.value))
+    audio.muted = muted.value
+  }
+
+  function setVolume(val: number) {
+    volume.value = Math.max(0, Math.min(1, val))
+    if (volume.value > 0 && muted.value) muted.value = false
+    applyAudioVolume()
+  }
+
+  function toggleMute() {
+    muted.value = !muted.value
+    applyAudioVolume()
+  }
+
+  function toggleShuffle() {
+    shuffle.value = !shuffle.value
+  }
+
+  function cycleRepeat() {
+    if (repeatMode.value === 'off') repeatMode.value = 'all'
+    else if (repeatMode.value === 'all') repeatMode.value = 'one'
+    else repeatMode.value = 'off'
   }
 
   let audio: HTMLAudioElement | null = null
@@ -35,6 +66,7 @@ export const usePlayerStore = defineStore('player', () => {
   function ensureAudio(): HTMLAudioElement {
     if (!audio) {
       audio = new Audio()
+      applyAudioVolume()
       audio.addEventListener('timeupdate', () => {
         if (audio) currentTime.value = audio.currentTime || 0
       })
@@ -44,7 +76,7 @@ export const usePlayerStore = defineStore('player', () => {
         }
       })
       audio.addEventListener('ended', () => {
-        playNext()
+        playNext(true)
       })
       audio.addEventListener('play', () => {
         isPlaying.value = true
@@ -63,6 +95,7 @@ export const usePlayerStore = defineStore('player', () => {
       return
     }
     const el = ensureAudio()
+    applyAudioVolume()
     if (el.src !== new URL(track.audioUrl, window.location.origin).href) {
       el.src = track.audioUrl
       currentTime.value = 0
@@ -77,12 +110,10 @@ export const usePlayerStore = defineStore('player', () => {
   function playQueue(tracks: ProfileAudio[], index: number) {
     if (!tracks.length || index < 0 || index >= tracks.length) return
     const clicked = tracks[index]
-    // Toggle play/pause if clicking the currently active track.
     if (currentTrack.value?.fileId === clicked.fileId) {
       togglePlay()
       return
     }
-    // Snapshot shallow copies so closing the profile doesn't clear the queue.
     queue.value = tracks.map((t) => ({ ...t }))
     currentIndex.value = index
     startTrack(queue.value[index])
@@ -105,12 +136,34 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
-  function playNext() {
+  function playNext(fromEnded = false) {
     if (queue.value.length === 0) return
-    const nextIdx = (currentIndex.value + 1) % queue.value.length
-    currentIndex.value = nextIdx
+    if (fromEnded && repeatMode.value === 'one') {
+      const el = ensureAudio()
+      el.currentTime = 0
+      currentTime.value = 0
+      void el.play().catch(() => {
+        isPlaying.value = false
+      })
+      return
+    }
+    if (shuffle.value && queue.value.length > 1) {
+      let nextIdx = currentIndex.value
+      while (nextIdx === currentIndex.value) {
+        nextIdx = Math.floor(Math.random() * queue.value.length)
+      }
+      currentIndex.value = nextIdx
+    } else {
+      const isLast = currentIndex.value >= queue.value.length - 1
+      if (fromEnded && isLast && repeatMode.value === 'off') {
+        isPlaying.value = false
+        currentTime.value = 0
+        return
+      }
+      currentIndex.value = (currentIndex.value + 1) % queue.value.length
+    }
     currentTime.value = 0
-    const next = queue.value[nextIdx]
+    const next = queue.value[currentIndex.value]
     duration.value = next.duration || 0
     startTrack(next)
   }
@@ -159,7 +212,6 @@ export const usePlayerStore = defineStore('player', () => {
     pendingFileId.value = null
   }
 
-  // Sync downloaded audioUrl updates even after the user closes the profile.
   watch(
     () => tg.profileAudioUrls,
     (urls) => {
@@ -190,7 +242,15 @@ export const usePlayerStore = defineStore('player', () => {
     duration,
     progress,
     voicePlaybackRate,
+    volume,
+    muted,
+    shuffle,
+    repeatMode,
     cycleVoicePlaybackRate,
+    setVolume,
+    toggleMute,
+    toggleShuffle,
+    cycleRepeat,
     playQueue,
     togglePlay,
     playNext,
