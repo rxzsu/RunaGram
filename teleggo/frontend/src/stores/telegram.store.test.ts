@@ -2320,3 +2320,112 @@ describe('shallow messages reactivity', () => {
     stopTexts()
   })
 })
+
+describe('folders, global search and poll voting in store', () => {
+  async function boot(updates: any[]) {
+    setActivePinia(createPinia())
+    const tg = useTelegramStore()
+    await tg.init()
+    sentRequests.length = 0
+    flushBatch(updates)
+    await wait(60)
+    return tg
+  }
+
+  test('folder infos and folder membership drive the folder tab', async () => {
+    const tg = await boot([
+      { '@type': 'updateChatFolders', chat_folders: [{ id: 4, name: { text: 'Личное' } }] },
+      { '@type': 'updateNewChat', chat: chat(70, 'Folder chat') },
+      {
+        '@type': 'updateChatAddedToList',
+        chat_id: 70,
+        chat_list: { '@type': 'chatListMain' },
+      },
+      {
+        '@type': 'updateChatAddedToList',
+        chat_id: 70,
+        chat_list: { '@type': 'chatListFolder', chat_folder_id: 4 },
+      },
+      { '@type': 'updateNewChat', chat: chat(71, 'Other chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 71, chat_list: { '@type': 'chatListMain' } },
+    ])
+    expect(tg.chatFolders).toEqual([{ id: 4, name: 'Личное', icon: undefined, colorId: undefined }])
+
+    tg.selectFolder(4)
+    expect(tg.activeTab).toBe('folder')
+    expect(tg.sortedChats.map((c) => c.id)).toEqual([70])
+
+    tg.selectFolder(null)
+    expect(tg.activeTab).toBe('all')
+    expect(tg.sortedChats.map((c) => c.id).sort()).toEqual([70, 71])
+  })
+
+  test('global search results arrive through foundMessages and open a message', async () => {
+    const tg = await boot([
+      { '@type': 'updateNewChat', chat: chat(72, 'Search target') },
+      { '@type': 'updateChatAddedToList', chat_id: 72, chat_list: { '@type': 'chatListMain' } },
+    ])
+    tg.openGlobalSearch('test')
+    const req = sentRequests.find((r) => r['@type'] === 'searchMessages')!
+    expect(req).toMatchObject({ query: 'test', '@extra': 'globalsearch:1' })
+
+    flushBatch([
+      {
+        '@type': 'foundMessages',
+        '@extra': 'globalsearch:1',
+        total_count: 1,
+        messages: [textMessage(72, 33, 'found', false)],
+        next_offset: '',
+      },
+    ])
+    await wait(60)
+    expect(tg.globalSearchResults.map((m) => m.id)).toEqual([33])
+    expect(tg.globalSearchTotal).toBe(1)
+
+    // Don't await: loadHistoryAround resolves only when TDLib answers.
+    void tg.gotoGlobalSearchResult(tg.globalSearchResults[0])
+    await wait(60)
+    expect(tg.globalSearchOpen).toBe(false)
+    expect(tg.activeChatId).toBe(72)
+    expect(sentRequests.some((r) => r['@type'] === 'getChatHistory' && r.from_message_id === 33)).toBe(true)
+  })
+
+  test('votePoll sends setPollAnswer and updates the chosen option', async () => {
+    const tg = await boot([
+      { '@type': 'updateNewChat', chat: chat(73, 'Poll chat') },
+      { '@type': 'updateChatAddedToList', chat_id: 73, chat_list: { '@type': 'chatListMain' } },
+    ])
+    await tg.selectChat(73)
+    await wait(40)
+    flushBatch([
+      {
+        '@type': 'updateNewMessage',
+        message: {
+          ...textMessage(73, 1, 'Опрос', false),
+          content: {
+            '@type': 'messagePoll',
+            poll: {
+              id: 99,
+              question: { text: 'Опрос' },
+              options: [
+                { id: 0, text: { text: 'a' }, voter_count: 0, vote_percentage: 0 },
+                { id: 1, text: { text: 'b' }, voter_count: 0, vote_percentage: 0 },
+              ],
+              total_voter_count: 0,
+              can_see_results: true,
+            },
+          },
+        },
+      },
+    ])
+    await wait(60)
+    await tg.votePoll(73, 1, '99', 1)
+    expect(sentRequests).toContainEqual({
+      '@type': 'setPollAnswer',
+      chat_id: 73,
+      message_id: 1,
+      option_ids: [1],
+    })
+    expect(tg.activeMessages[0].poll?.options.map((o) => o.isChosen)).toEqual([false, true])
+  })
+})

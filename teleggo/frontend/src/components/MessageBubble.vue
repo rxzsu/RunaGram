@@ -9,6 +9,7 @@ import { renderEmojiHtml, renderEmojiText } from '../utils/emoji'
 import { destroyTgsEmojis, hydrateTgsEmojis } from '../utils/customEmoji'
 import ForwardHeader from './ForwardHeader.vue'
 import MessageActions from './MessageActions.vue'
+import SpecialMessageCard from './SpecialMessageCard.vue'
 
 const tg = useTelegramStore()
 const player = usePlayerStore()
@@ -271,6 +272,10 @@ function scrollToReply() {
   const el = document.querySelector<HTMLElement>(`[data-message-id="${props.msg.replyToMessageId}"]`)
   el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
+
+const hasSpecialContent = computed(
+  () => !!(props.msg.poll || props.msg.location || props.msg.contact || props.msg.invoice || props.msg.game || props.msg.call)
+)
 
 const bodyHtml = computed(() =>
   renderEmojiHtml(
@@ -1053,6 +1058,8 @@ onBeforeUnmount(() => {
         </span>
       </template>
     </div>
+
+    <SpecialMessageCard v-if="hasSpecialContent" :msg="props.msg" />
 
     <div
       v-if="props.msg.text || (props.msg.isVoiceNote && !props.feed)"

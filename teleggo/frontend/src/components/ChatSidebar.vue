@@ -77,7 +77,9 @@ watch([() => tg.activeTab, () => tg.searchQuery], () => {
           data-search-input
           type="text"
           :placeholder="t('Поиск', 'Search')"
+          title="Enter — поиск по всем сообщениям"
           class="w-full bg-transparent text-[13px] text-white outline-none placeholder:text-white/35"
+          @keydown.enter.prevent="tg.openGlobalSearch(tg.searchQuery)"
         />
       </div>
       <button
@@ -139,7 +141,7 @@ watch([() => tg.activeTab, () => tg.searchQuery], () => {
         type="button"
         role="tab"
         :aria-selected="tg.activeTab === 'all'"
-        @click="tg.activeTab = 'all'"
+        @click="tg.selectFolder(null)"
         :class="[
           'flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full py-1.5 transition',
           tg.activeTab === 'all' ? 'active text-white' : 'text-white/55 hover:text-white/85',
@@ -157,7 +159,7 @@ watch([() => tg.activeTab, () => tg.searchQuery], () => {
         type="button"
         role="tab"
         :aria-selected="tg.activeTab === 'private'"
-        @click="tg.activeTab = 'private'"
+        @click="tg.activeFolderId = null; tg.activeTab = 'private'"
         :class="[
           'flex items-center justify-center whitespace-nowrap rounded-full py-1.5 transition',
           tg.activeTab === 'private' ? 'active text-white' : 'text-white/55 hover:text-white/85',
@@ -166,6 +168,26 @@ watch([() => tg.activeTab, () => tg.searchQuery], () => {
         {{ t('Личные', 'Private') }}
       </button>
     </nav>
+
+    <div
+      v-if="tg.chatFolders.length"
+      class="mb-2.5 flex gap-1.5 overflow-x-auto pb-0.5 text-[11px]"
+    >
+      <button
+        v-for="folder in [{ id: 0, name: t('Все', 'All') }, ...tg.chatFolders]"
+        :key="folder.id"
+        type="button"
+        @click="tg.selectFolder(folder.id || null)"
+        :class="[
+          'shrink-0 rounded-full px-2.5 py-1 font-medium transition',
+          (folder.id ? tg.activeFolderId === folder.id : tg.activeTab === 'all' && !tg.activeFolderId)
+            ? 'bg-[#0a84ff]/25 text-white'
+            : 'bg-white/[0.05] text-white/55 hover:bg-white/[0.1] hover:text-white/85',
+        ]"
+      >
+        {{ folder.name }}
+      </button>
+    </div>
 
     <template v-if="tg.activeForumChatId">
       <div class="mb-2.5 flex items-center gap-2.5 px-1">

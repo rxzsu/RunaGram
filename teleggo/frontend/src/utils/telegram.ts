@@ -124,6 +124,22 @@ export function extractText(content: any): string {
     return 'Документ'
   }
   if (content['@type'] === 'messageGift') return '🎁 Подарок'
+  if (content['@type'] === 'messagePoll') return content.poll?.question?.text || 'Опрос'
+  if (content['@type'] === 'messageLocation' || content['@type'] === 'messageLiveLocation') {
+    return content.venue?.title || '📍 Геопозиция'
+  }
+  if (content['@type'] === 'messageVenue') return content.venue?.title || '📍 Место'
+  if (content['@type'] === 'messageContact') {
+    return [content.contact?.first_name, content.contact?.last_name].filter(Boolean).join(' ') || 'Контакт'
+  }
+  if (content['@type'] === 'messageInvoice') return content.product_info?.title || '💳 Оплата'
+  if (content['@type'] === 'messageGame') return content.game?.title || '🎮 Игра'
+  if (content['@type'] === 'messageCall') {
+    const reason = content.discard_reason?.['@type']
+    return reason === 'callDiscardReasonMissed' || reason === 'callDiscardReasonDeclined'
+      ? 'Пропущенный звонок'
+      : content.is_video ? 'Видеозвонок' : 'Звонок'
+  }
   return `[${content['@type']?.replace('message', '') || 'Media'}]`
 }
 

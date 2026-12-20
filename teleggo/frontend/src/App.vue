@@ -5,6 +5,7 @@ import TitleBar from './components/TitleBar.vue'
 import AuthView from './components/AuthView.vue'
 import ChatSidebar from './components/ChatSidebar.vue'
 import ChatView from './components/ChatView.vue'
+import GlobalSearchPanel from './components/GlobalSearchPanel.vue'
 
 const tg = useTelegramStore()
 
@@ -29,6 +30,7 @@ onMounted(() => {
       <template v-if="tg.authState === 'ready'">
         <ChatSidebar />
         <ChatView />
+        <GlobalSearchPanel v-if="tg.globalSearchOpen" />
       </template>
 
       <template v-else-if="tg.authState === 'missing_credentials'">

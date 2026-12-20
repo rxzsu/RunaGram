@@ -13,6 +13,7 @@ interface DirectoryDeps {
   me: Ref<{ id: number; name: string; username?: string; phone?: string } | null>
   mainMembers: Set<number>
   archiveMembers: Set<number>
+  applyChatLists?: (chatId: number, lists: any[] | undefined) => void
   mainPositions: Map<number, { order: string; isPinned: boolean }>
   archivePositions: Map<number, { order: string; isPinned: boolean }>
   chatAvatarFiles: Map<number, any>
@@ -61,6 +62,7 @@ export function createDirectoryController(deps: DirectoryDeps) {
     me,
     mainMembers,
     archiveMembers,
+    applyChatLists,
     mainPositions,
     archivePositions,
     chatAvatarFiles,
@@ -130,6 +132,7 @@ export function createDirectoryController(deps: DirectoryDeps) {
     // TDLib 1.8.72 always carries empty chat_lists/positions, so an empty
     // snapshot must not wipe membership that was already reported.
     if (Array.isArray(c.chat_lists) && c.chat_lists.length > 0) {
+      applyChatLists?.(id, c.chat_lists)
       mainMembers.delete(id)
       archiveMembers.delete(id)
       for (const list of c.chat_lists) {

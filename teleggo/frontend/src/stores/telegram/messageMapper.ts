@@ -21,6 +21,12 @@ import { giftAnimKind, giftSticker } from './helpers'
 import type {
   ChatItem,
   ForwardInfo,
+  CallItem,
+  ContactItem,
+  GameItem,
+  InvoiceItem,
+  LocationItem,
+  PollItem,
   GiftBackground,
   GiftMessageInfo,
   MessageItem,
@@ -52,6 +58,85 @@ interface MessageMapperDeps {
   customEmojiIdOf: (sticker: any) => string
   registerCustomEmojiSticker: (sticker: any) => void
   registerCustomEmojis: (html: string | undefined) => void
+}
+
+// Content types that used to fall through to extractText() and render as an
+// empty bubble. Mapping them into a few compact fields keeps the render layer
+// simple and makes last-message previews readable.
+function specialFromContent(content: any): { text: string; fields: Partial<MessageItem> } | undefined {
+  const type = content?.['@type']
+  if (type === 'messagePoll') {
+    const poll = content.poll
+    const question = poll?.question?.text || 'Опрос'
+    const options = (Array.isArray(poll?.options) ? poll.options : []).map((o: any) => ({
+      id: Number(o.id) || 0,
+      text: o.text?.text || '',
+      voterCount: Number(o.voter_count) || 0,
+      votePercentage: Number(o.vote_percentage) || 0,
+      isChosen: !!o.is_chosen,
+    }))
+    const info: PollItem = {
+      id: String(poll?.id ?? ''),
+      question,
+      options,
+      totalVoterCount: Number(poll?.total_voter_count) || 0,
+      isQuiz: poll?.type?.['@type'] === 'pollTypeQuiz',
+      isClosed: !!poll?.is_closed,
+      canSeeResults: poll?.can_see_results !== false,
+      explanation: poll?.type?.explanation?.text || undefined,
+    }
+    return { text: question, fields: { poll: info } }
+  }
+  if (type === 'messageLocation' || type === 'messageLiveLocation' || type === 'messageVenue') {
+    const raw = content.location || content.venue?.location
+    const info: LocationItem = {
+      latitude: Number(raw?.latitude) || 0,
+      longitude: Number(raw?.longitude) || 0,
+      title: content.venue?.title || undefined,
+      address: content.venue?.address || undefined,
+      live: type === 'messageLiveLocation',
+    }
+    return { text: info.title || 'Геопозиция', fields: { location: info } }
+  }
+  if (type === 'messageContact') {
+    const c = content.contact
+    const info: ContactItem = {
+      name: [c?.first_name, c?.last_name].filter(Boolean).join(' ') || 'Контакт',
+      phoneNumber: c?.phone_number || '',
+      userId: c?.user_id || undefined,
+    }
+    return { text: info.name, fields: { contact: info } }
+  }
+  if (type === 'messageInvoice') {
+    const info: InvoiceItem = {
+      title: content.product_info?.title || 'Оплата',
+      description: content.product_info?.description?.text || '',
+      amount: Number(content.total_amount) || 0,
+      currency: content.currency || '',
+    }
+    return { text: info.title, fields: { invoice: info } }
+  }
+  if (type === 'messageGame') {
+    const info: GameItem = {
+      title: content.game?.title || 'Игра',
+      description: content.game?.description?.text || '',
+      shortName: content.game?.short_name || '',
+    }
+    return { text: info.title, fields: { game: info } }
+  }
+  if (type === 'messageCall') {
+    const reason = content.discard_reason?.['@type']
+    const info: CallItem = {
+      isVideo: !!content.is_video,
+      isMissed: reason === 'callDiscardReasonMissed' || reason === 'callDiscardReasonDeclined',
+      duration: Number(content.duration) || 0,
+    }
+    return {
+      text: info.isMissed ? 'Пропущенный звонок' : info.isVideo ? 'Видеозвонок' : 'Звонок',
+      fields: { call: info },
+    }
+  }
+  return undefined
 }
 
 export function createMessageMapper(deps: MessageMapperDeps) {
@@ -138,7 +223,8 @@ export function createMessageMapper(deps: MessageMapperDeps) {
 
   function applyMessageContent(msg: MessageItem, content: any) {
     const type = content?.['@type']
-    let text = extractText(content)
+    const special = specialFromContent(content)
+    let text = special?.text ?? extractText(content)
     let html: string | undefined
     if (type === 'messagePhoto' || type === 'messageVideo') {
       msg.hasSpoiler = !!content.has_spoiler
@@ -223,6 +309,13 @@ export function createMessageMapper(deps: MessageMapperDeps) {
     } else {
       msg.giftInfo = undefined
     }
+    msg.poll = undefined
+    msg.location = undefined
+    msg.contact = undefined
+    msg.invoice = undefined
+    msg.game = undefined
+    msg.call = undefined
+    if (special) Object.assign(msg, special.fields)
     msg.text = text
     msg.html = html
     registerCustomEmojis(html)
@@ -260,7 +353,8 @@ export function createMessageMapper(deps: MessageMapperDeps) {
     let documentUrl: string | undefined
     let voiceFile: any
     let giftInfo: GiftMessageInfo | undefined
-    let text = extractText(m.content)
+    const special = specialFromContent(m.content)
+    let text = special?.text ?? extractText(m.content)
     if (m.content?.['@type'] === 'messagePhoto') {
       text = m.content.caption?.text || ''
       html = formatTextHtml(text, m.content.caption?.entities)
@@ -545,6 +639,7 @@ export function createMessageMapper(deps: MessageMapperDeps) {
           ? String(m.media_album_id)
           : undefined,
       reactions: parseReactions(m.interaction_info?.reactions?.reactions),
+      ...special?.fields,
     })
   }
 

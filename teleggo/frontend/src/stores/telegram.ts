@@ -24,6 +24,14 @@ import { createStickersController } from './telegram/stickers'
 import { createSettingsPrivacyController } from './telegram/settingsPrivacy'
 import { createProfileController } from './telegram/profile'
 import { createSearchController } from './telegram/search'
+import { createFoldersController, type ChatFolderInfo } from './telegram/folders'
+import { createGlobalSearchController } from './telegram/globalSearch'
+import { createAuthController } from './telegram/auth'
+import { openMention, openTelegramLink } from './telegram/links'
+import { handleAuthUpdate } from './telegram/updateAuth'
+import { handleErrorUpdate } from './telegram/updateErrors'
+import { handleChatUpdate } from './telegram/updateChats'
+import { handleMessageUpdate } from './telegram/updateMessages'
 import { createPinnedController } from './telegram/pinned'
 import { createMessageMapper } from './telegram/messageMapper'
 import { createChatActionsController } from './telegram/chatActions'
@@ -141,7 +149,24 @@ export const useTelegramStore = defineStore('telegram', () => {
   const pendingGiftSend = ref(false)
   const replyingTo = ref<MessageItem | null>(null)
   const searchQuery = ref('')
-  const activeTab = ref<'all' | 'private' | 'groups' | 'channels' | 'unread' | 'archive'>('all')
+  const chatFolders = ref<ChatFolderInfo[]>([])
+  const activeFolderId = ref<number | null>(null)
+  const globalSearchOpen = ref(false)
+  const globalSearchQuery = ref('')
+  const globalSearchResults = shallowRef<MessageItem[]>([])
+  const globalSearchTotal = ref(0)
+  const globalSearchLoading = ref(false)
+  const globalSearchLoadingMore = ref(false)
+  const activeTab = ref<'all' | 'private' | 'groups' | 'channels' | 'unread' | 'archive' | 'folder'>('all')
+
+  const {
+    applyFolderInfos,
+    applyChatLists,
+    setMembership,
+    belongs: chatInFolder,
+    selectFolder,
+    reset: resetFolders,
+  } = createFoldersController({ chatFolders, activeFolderId, activeTab })
 
   const media = createMediaController(chats, messages, profiles, giftImages, userAvatars)
   const {
@@ -396,6 +421,53 @@ export const useTelegramStore = defineStore('telegram', () => {
     registerCustomEmojis,
   })
 
+  // ---- Global search across chats ----------------------------------------
+  const {
+    search: searchGlobal,
+    loadMore: loadMoreGlobalSearch,
+    applyResponse: applyGlobalSearchResponse,
+    applyError: applyGlobalSearchError,
+    clear: clearGlobalSearch,
+    hasMore: hasGlobalSearchMore,
+  } = createGlobalSearchController({
+    results: globalSearchResults,
+    total: globalSearchTotal,
+    loading: globalSearchLoading,
+    loadingMore: globalSearchLoadingMore,
+    mapMessage: (m) => mapMessage(m),
+    notifyError: (msg) => notifyError(msg),
+  })
+
+  function openGlobalSearch(query = '') {
+    globalSearchOpen.value = true
+    globalSearchQuery.value = query
+    if (query.trim()) searchGlobal(query)
+  }
+
+  function closeGlobalSearch() {
+    globalSearchOpen.value = false
+    clearGlobalSearch()
+  }
+
+  async function votePoll(chatId: number, messageId: number, pollId: string, optionId: number) {
+    void pollId
+    try {
+      await tdlib.setPollAnswer({ chat_id: chatId, message_id: messageId, option_ids: [optionId] })
+      const msg = findMessage(chatId, messageId)
+      if (msg?.poll) {
+        msg.poll.options = msg.poll.options.map((o) => ({ ...o, isChosen: o.id === optionId }))
+      }
+    } catch (e) {
+      notifyError(errorMessage(e))
+    }
+  }
+
+  async function gotoGlobalSearchResult(m: MessageItem) {
+    globalSearchOpen.value = false
+    await selectChat(m.chatId)
+    await loadHistoryAround(m.chatId, m.id)
+  }
+
   // ---- Chat & user directory ---------------------------------------------
   const {
     applyChatPositions,
@@ -415,6 +487,7 @@ export const useTelegramStore = defineStore('telegram', () => {
     me,
     mainMembers,
     archiveMembers,
+    applyChatLists,
     mainPositions,
     archivePositions,
     chatAvatarFiles,
@@ -482,6 +555,10 @@ export const useTelegramStore = defineStore('telegram', () => {
       .filter((c) => {
         if (c.isDirectoryOnly) return false
         if (activeTab.value === 'archive') return c.inArchiveList
+        if (activeTab.value === 'folder') {
+          if (!c.inMainList || c.isArchived || !chatInFolder(c.id)) return false
+          return !q || c.title.toLowerCase().includes(q)
+        }
         // Only chats that actually belong to the Main list are shown here.
         // TDLib also sends updateNewChat for chats that live only in folders
         // or are hidden from all lists; they must never leak into "Все чаты".
@@ -708,346 +785,83 @@ export const useTelegramStore = defineStore('telegram', () => {
     return true
   }
 
+  // Shared context for the extracted update handlers. Built once: TDLib can
+  // emit thousands of updates during startup and a fresh object per update is
+  // pure garbage.
+  const updateCtx = {
+    authState,
+    authError,
+    qrLink,
+    pinnedMessages,
+    chats,
+    messages,
+    allPinnedMessages,
+    replyPreviews,
+    chatMessageCounts,
+    topics,
+    activeForumChatId,
+    activeChatId,
+    sessionStartSec,
+    findMessage,
+    setChatMessages,
+    applyMessageContent,
+    registerCustomEmojis,
+    refreshChatPinned,
+    mapMessage,
+    isMessageInActiveView,
+    applyGlobalSearchResponse,
+    applySearchResponse,
+    handlePinnedListResponse,
+    handleJumpMessages,
+    pendingHistory,
+    historyLoaded,
+    historyExhausted,
+    setHistoryLoading,
+    historyRequestLimit,
+    getFullRichTarget: () => fullRichTarget,
+    clearFullRichTarget: () => { fullRichTarget = null },
+    typingChats,
+    typingTimers,
+    chatNotifSettings,
+    chatAvatarFiles,
+    mainMembers,
+    archiveMembers,
+    mainPositions,
+    archivePositions,
+    applyChat,
+    applyChatPositions,
+    refreshChatListState,
+    setMembership,
+    ensureChatAvatar,
+    clearAuthTransition,
+    setAuthTransitionTimer: (fn: () => void) => {
+      if (authTransitionTimer) clearTimeout(authTransitionTimer)
+      authTransitionTimer = setTimeout(fn, 900)
+    },
+    loadInitialChats,
+    preloadTopChats,
+    setOption: (value: boolean) => {
+      void tdlib.setOption({ name: 'prefer_ipv6', value: { '@type': 'optionValueBoolean', value } })
+    },
+    handleJumpError,
+    handlePinnedListError,
+    applyGlobalSearchError,
+    notifyError,
+    getChannelCheck: () => channelCheckChat,
+    clearChannelCheck: () => { channelCheckChat = null },
+  }
+
   function handleUpdate(u: any) {
+    if (handleChatUpdate(u, updateCtx)) return
+    if (handleMessageUpdate(u, updateCtx)) return
     switch (u['@type']) {
       case 'updateAuthorizationState': {
-        const st = u.authorization_state?.['@type']
-        authError.value = ''
-        clearAuthTransition()
-        if (st === 'authorizationStateWaitTdlibParameters') {
-          // Go answers this automatically so the database opens in parallel
-          // with webview startup; nothing to do here.
-        } else if (st === 'authorizationStateWaitPhoneNumber') {
-          authState.value = 'wait_phone'
-        } else if (st === 'authorizationStateWaitOtherDeviceConfirmation') {
-          authState.value = 'wait_qr'
-          qrLink.value = u.authorization_state?.link || ''
-        } else if (st === 'authorizationStateWaitCode') {
-          authState.value = 'wait_code'
-        } else if (st === 'authorizationStateWaitPassword') {
-          if (authState.value === 'wait_qr') {
-            authState.value = 'qr_success'
-            authTransitionTimer = setTimeout(() => {
-              authState.value = 'wait_password'
-            }, 900)
-          } else {
-            authState.value = 'wait_password'
-          }
-        } else if (st === 'authorizationStateReady') {
-          if (authState.value === 'wait_qr') {
-            authState.value = 'qr_success'
-            authTransitionTimer = setTimeout(() => {
-              authState.value = 'ready'
-              loadInitialChats()
-              void preloadTopChats()
-            }, 900)
-          } else {
-            authState.value = 'ready'
-            void tdlib.setOption({ name: 'prefer_ipv6', value: { '@type': 'optionValueBoolean', value: false } })
-            loadInitialChats()
-            void preloadTopChats()
-          }
-        } else if (st === 'authorizationStateClosing' || st === 'authorizationStateClosed') {
-          clearAuthTransition()
-          authState.value = 'wait_phone'
-        }
+        handleAuthUpdate(u, updateCtx)
         break
       }
 
       case 'error': {
-        const pinnedExtra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
-        if (pinnedExtra === 'custom-emoji') {
-          // Unavailable custom emoji simply keep their plain fallback glyph.
-          console.debug('[TDLib custom emoji error]', u.message)
-          break
-        }
-        if (pinnedExtra.startsWith('pinned:') && Number(pinnedExtra.slice(7))) {
-          // getChatPinnedMessage returns 404 when nothing is pinned any more.
-          pinnedMessages.value[Number(pinnedExtra.slice(7))] = null
-          break
-        }
-        if (pinnedExtra.startsWith('jump:')) {
-          handleJumpError(pinnedExtra, u)
-          break
-        }
-        if (pinnedExtra.startsWith('pinned-list:')) {
-          handlePinnedListError(pinnedExtra, u)
-          break
-        }
-        const historyExtra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
-        if (historyExtra.startsWith('mention:')) {
-          notifyError('Не удалось открыть профиль по этой ссылке')
-          break
-        }
-        if (historyExtra.startsWith('msgcount:')) {
-          // Chat message counters are optional UI sugar; failures stay silent.
-          console.debug('[TDLib msgcount error]', u.message)
-          break
-        }
-        if (historyExtra.startsWith('history:')) {
-          // A failed history request must release the loading lock, otherwise
-          // the chat stays blank forever on the next scroll to the top.
-          const key = historyExtra.slice(8)
-          setHistoryLoading(key, false)
-          historyRequestLimit.delete(key)
-          // Do NOT mark as loaded: a failed request must be retryable, e.g.
-          // when the user scrolls again after a transient network error.
-          const index = pendingHistory.indexOf(key)
-          if (index >= 0) pendingHistory.splice(index, 1)
-          console.debug('[TDLib history error]', key, u.message)
-          break
-        }
-        if (channelCheckChat !== null) {
-          // Auxiliary rights check (e.g. "Member list is inaccessible") must
-          // never surface as a toast or block the composer.
-          console.debug('[TDLib ignored error]', u.message)
-          channelCheckChat = null
-          break
-        }
-        const raw = String(u.message || '').trim()
-        const key = raw.split(/[:\s]/)[0].toUpperCase()
-        // 404 is how TDLib reports "nothing more to load" for loadChats and
-        // similar paginated requests — it must stay silent.
-        if (u.code === 404) {
-          console.debug('[TDLib ignored error]', raw)
-          break
-        }
-        // Stale requests and already-deleted messages are normal while the UI
-        // is catching up with TDLib. They must not pop up as error toasts.
-        const benign = new Set([
-          'MESSAGE_NOT_FOUND',
-          'MESSAGE_ID_INVALID',
-          'MESSAGE_NOT_MODIFIED',
-          'MESSAGE_CANT_BE_DELETED',
-          'MESSAGE_DELETE_FORBIDDEN',
-          'MESSAGE_CANT_BE_EDITED',
-          'MESSAGE_EDIT_TIME_EXPIRED',
-          'MESSAGE_TOO_OLD',
-          'MESSAGE_NOT_PINNED',
-          'CHAT_NOT_FOUND',
-          'CHAT_NOT_MODIFIED',
-          'CHAT_EMPTY',
-          'USER_NOT_FOUND',
-          'USER_NOT_PARTICIPANT',
-          'REQUEST_ABORTED',
-          'QUERY_ID_INVALID',
-          'FILE_REFERENCE_EXPIRED',
-          'REACTION_INVALID',
-        ])
-        if (benign.has(key)) {
-          console.debug('[TDLib ignored error]', raw)
-          break
-        }
-        console.error('[TDLib error]', u)
-        const known: Record<string, string> = {
-          PHONE_NUMBER_INVALID:
-            'Telegram не принял номер. Проверь код страны и цифры — нужно 11 цифр вида +7 999 123-45-67.',
-          PHONE_NUMBER_BANNED: 'Этот номер заблокирован в Telegram.',
-          PHONE_NUMBER_UNOCCUPIED: 'К этому номеру не привязан аккаунт Telegram.',
-          PHONE_CODE_INVALID: 'Неверный код подтверждения.',
-          PHONE_CODE_EXPIRED: 'Код истёк — запроси новый.',
-          PASSWORD_HASH_INVALID: 'Неверный облачный пароль.',
-          EMAIL_ADDRESS_INVALID: 'Такой email не подходит.',
-          EMAIL_CODE_INVALID: 'Неверный код из письма.',
-          EMAIL_CODE_EXPIRED: 'Код из письма истёк — запроси новый.',
-        }
-        let text = known[key]
-        if (!text) {
-          const flood = /^FLOOD_WAIT_(\d+)$/.exec(key)
-          if (flood) text = `Слишком много попыток. Подожди ~${Math.ceil(Number(flood[1]) / 60)} мин.`
-        }
-        const msg = text || `${u.code || ''} ${raw || 'Ошибка TDLib'}`.trim()
-        if (authState.value === 'ready') {
-          notifyError(msg)
-        } else {
-          authError.value = msg
-        }
-        break
-      }
-
-      case 'updateChatReadOutbox': {
-        const chat = chats.value[u.chat_id]
-        if (chat) {
-          chat.lastReadOutboxMessageId = u.last_read_outbox_message_id || 0
-        }
-        break
-      }
-
-      case 'updateChatNotificationSettings': {
-        const chat = chats.value[u.chat_id]
-        if (chat && u.notification_settings) {
-          chat.isMuted = (u.notification_settings.mute_for || 0) > 0
-          chatNotifSettings.set(u.chat_id, u.notification_settings)
-        }
-        break
-      }
-
-      case 'updateChatIsMarkedAsUnread': {
-        const chat = chats.value[u.chat_id]
-        if (chat) chat.isMarkedAsUnread = !!u.is_marked_as_unread
-        break
-      }
-
-      case 'updateChatAction': {
-        const chatId = u.chat_id
-        const text = u.action?.['@type'] === 'chatActionCancel' ? '' : formatChatAction(u.action)
-        const timer = typingTimers.get(chatId)
-        if (timer) {
-          clearTimeout(timer)
-          typingTimers.delete(chatId)
-        }
-        if (!text) {
-          delete typingChats.value[chatId]
-          break
-        }
-        typingChats.value[chatId] = text
-        typingTimers.set(
-          chatId,
-          setTimeout(() => {
-            delete typingChats.value[chatId]
-            typingTimers.delete(chatId)
-          }, 6000)
-        )
-        break
-      }
-
-      case 'chatMember': {
-        const chatId = channelCheckChat
-        if (chatId === null) break
-        channelCheckChat = null
-        const status = u.status?.['@type']
-        const canPost =
-          status === 'chatMemberStatusCreator' ||
-          (status === 'chatMemberStatusAdministrator' && !!u.status?.rights?.can_post_messages)
-        const chat = chats.value[chatId]
-        if (chat) chat.canSendMessages = canPost
-        break
-      }
-
-      case 'updateMessageIsPinned': {
-        const msg = findMessage(u.chat_id, u.message_id)
-        if (msg) msg.isPinned = !!u.is_pinned
-        if (u.is_pinned && msg) {
-          pinnedMessages.value[u.chat_id] = msg
-        } else if (pinnedMessages.value[u.chat_id]?.id === u.message_id) {
-          // The newest pinned message is gone: ask TDLib which one is next
-          // instead of hiding the bar while older pinned messages still exist.
-          pinnedMessages.value[u.chat_id] = null
-          refreshChatPinned(u.chat_id)
-        }
-        const cachedList = allPinnedMessages.value[u.chat_id]
-        if (cachedList) {
-          if (u.is_pinned) {
-            const pinnedItem = msg ?? cachedList.find((item) => item.id === u.message_id)
-            if (pinnedItem && !cachedList.some((item) => item.id === pinnedItem.id)) {
-              allPinnedMessages.value[u.chat_id] = [pinnedItem, ...cachedList]
-            }
-          } else {
-            allPinnedMessages.value[u.chat_id] = cachedList.filter((item) => item.id !== u.message_id)
-          }
-        }
-        break
-      }
-
-      case 'updateMessageContent': {
-        const msg = findMessage(u.chat_id, u.message_id)
-        if (msg) {
-          applyMessageContent(msg, u.new_content)
-        }
-        break
-      }
-
-      case 'updateMessageText': {
-        // Kept for TDLib builds that still emit this legacy update.
-        const msg = findMessage(u.chat_id, u.message_id)
-        if (msg) {
-          msg.text = u.new_text?.text || ''
-          msg.html = formatTextHtml(msg.text, u.new_text?.entities)
-          registerCustomEmojis(msg.html)
-        }
-        break
-      }
-
-      case 'updateMessageInteractionInfo': {
-        const msg = findMessage(u.chat_id, u.message_id)
-        if (msg) {
-          msg.reactions = parseReactions(u.interaction_info?.reactions?.reactions)
-        }
-        break
-      }
-
-      case 'updateNewChat': {
-        const c = u.chat
-        if (!c) return
-        applyChat(c)
-        break
-      }
-
-      case 'updateChatPosition': {
-        if (!u.chat_id || !u.position) break
-        // Positions carry ordering only. Membership is owned exclusively by
-        // updateChatAddedToList / updateChatRemovedFromList.
-        if (applyChatPositions(u.chat_id, [u.position])) refreshChatListState(u.chat_id)
-        break
-      }
-
-      case 'updateChatAddedToList': {
-        if (!u.chat_id) break
-        const kind = chatListKind(u.chat_list)
-        if (kind === 'main') {
-          mainMembers.add(u.chat_id)
-          archiveMembers.delete(u.chat_id)
-          archivePositions.delete(u.chat_id)
-        } else if (kind === 'archive') {
-          archiveMembers.add(u.chat_id)
-          // A chat can't be in Main and Archive at the same time. Dropping the
-          // main membership here removes the brief duplicate that used to make
-          // archived chats reappear in "All chats".
-          mainMembers.delete(u.chat_id)
-          mainPositions.delete(u.chat_id)
-        } else {
-          break
-        }
-        refreshChatListState(u.chat_id)
-        break
-      }
-
-      case 'updateChatRemovedFromList': {
-        if (!u.chat_id) break
-        const kind = chatListKind(u.chat_list)
-        if (kind === 'main') {
-          mainMembers.delete(u.chat_id)
-          mainPositions.delete(u.chat_id)
-        } else if (kind === 'archive') {
-          archiveMembers.delete(u.chat_id)
-          archivePositions.delete(u.chat_id)
-        } else {
-          break
-        }
-        refreshChatListState(u.chat_id)
-        break
-      }
-
-      case 'updateChatTitle': {
-        const chat = chats.value[u.chat_id]
-        if (chat && typeof u.title === 'string') chat.title = u.title || 'Без названия'
-        break
-      }
-
-      case 'updateChatReadInbox': {
-        const chat = chats.value[u.chat_id]
-        if (chat) chat.unreadCount = u.unread_count || 0
-        break
-      }
-
-      case 'updateChatPhoto': {
-        const chat = chats.value[u.chat_id]
-        if (chat && u.photo?.small) {
-          chat.photoFileId = u.photo.small.id
-          chat.avatarUrl = undefined
-          chatAvatarFiles.set(u.chat_id, u.photo.small)
-          ensureChatAvatar(u.chat_id)
-        }
+        handleErrorUpdate(u, updateCtx)
         break
       }
 
@@ -1084,24 +898,6 @@ export const useTelegramStore = defineStore('telegram', () => {
         const stickersExtra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
         if (stickersExtra === 'custom-emoji') {
           applyCustomEmojiStickers(Array.isArray(u.stickers) ? u.stickers : [])
-        }
-        break
-      }
-
-      case 'updateDeleteMessages': {
-        // Cached deletes matter too: ignoring them leaves deleted messages
-        // ("мусор") in the history until the app is restarted.
-        const list = messages.value[u.chat_id]
-        if (list && Array.isArray(u.message_ids)) {
-          const del = new Set<number>(u.message_ids)
-          setChatMessages(u.chat_id, list.filter((m) => !del.has(m.id)))
-          if (del.has(pinnedMessages.value[u.chat_id]?.id ?? -1)) {
-            pinnedMessages.value[u.chat_id] = null
-          }
-          const pinnedList = allPinnedMessages.value[u.chat_id]
-          if (pinnedList?.some((item) => del.has(item.id))) {
-            allPinnedMessages.value[u.chat_id] = pinnedList.filter((item) => !del.has(item.id))
-          }
         }
         break
       }
@@ -1171,21 +967,6 @@ export const useTelegramStore = defineStore('telegram', () => {
         break
       }
 
-      case 'updateChatLastMessage': {
-        const chat = chats.value[u.chat_id]
-        if (chat) {
-          const preview = lastMessageInfo(u.last_message?.content)
-          chat.lastMessage = preview.text
-          chat.lastMessageDate = u.last_message?.date || chat.lastMessageDate
-          chat.lastMessageId = u.last_message?.id || chat.lastMessageId
-          chat.lastMessageOutgoing = typeof u.last_message?.is_outgoing === 'boolean' ? u.last_message.is_outgoing : chat.lastMessageOutgoing
-          chat.lastMessagePhotoUrl = preview.photoUrl
-        }
-        // positions here are ordering only; list membership is unchanged.
-        if (applyChatPositions(u.chat_id, u.positions)) refreshChatListState(u.chat_id)
-        break
-      }
-
       case 'updateUser': {
         const usr = u.user
         if (usr?.id) {
@@ -1221,123 +1002,6 @@ export const useTelegramStore = defineStore('telegram', () => {
         break
       }
 
-      case 'forumTopics': {
-        const fId = activeForumChatId.value
-        if (!fId || !Array.isArray(u.topics)) break
-        topics.value[fId] = u.topics.map((t: any) => ({
-          id: t.info?.forum_topic_id || 0,
-          name: t.info?.name || 'General',
-          unreadCount: t.unread_count || 0,
-          isPinned: !!t.is_pinned,
-          ...lastMessageInfo(t.last_message?.content),
-          order: String(t.order ?? 0),
-          lastReadOutboxMessageId: t.last_read_outbox_message_id || 0,
-        }))
-        break
-      }
-
-      case 'updateForumTopic': {
-        const list = topics.value[u.chat_id]
-        const topic = list?.find((t) => t.id === u.forum_topic_id)
-        if (topic) {
-          topic.isPinned = !!u.is_pinned
-          topic.lastReadOutboxMessageId = u.last_read_outbox_message_id || 0
-        }
-        break
-      }
-
-      case 'updateNewMessage': {
-        const m = u.message
-        if (!m) return
-        let item: MessageItem
-        try {
-          item = mapMessage(m)
-        } catch (e) {
-          console.error('[mapMessage]', e, m)
-          return
-        }
-        const list = messages.value[m.chat_id] ?? []
-        if (!list.some((x) => x.id === m.id)) {
-          setChatMessages(m.chat_id, [...list, item])
-        }
-        if (item.isPinned) {
-          pinnedMessages.value[m.chat_id] = item
-          const cachedPinned = allPinnedMessages.value[m.chat_id]
-          if (cachedPinned && !cachedPinned.some((x) => x.id === item.id)) {
-            allPinnedMessages.value[m.chat_id] = [item, ...cachedPinned]
-          }
-        }
-        if (!m.is_outgoing && isMessageInActiveView(item)) {
-          tdlib.viewMessages({ chat_id: m.chat_id, message_ids: [m.id], force_read: true })
-        } else if (
-          !m.is_outgoing &&
-          authState.value === 'ready' &&
-          m.chat_id !== activeChatId.value &&
-          (m.date || 0) >= sessionStartSec &&
-          typeof Notification !== 'undefined' &&
-          Notification.permission === 'granted'
-        ) {
-          try {
-            const settings = useSettingsStore()
-            const enabled = !!settings.state.notificationsEnabled
-            const hidePreview = !!settings.state.hidePreview
-            const chat = chats.value[m.chat_id]
-            if (enabled && chat && !chat.isMuted) {
-              const body = hidePreview
-                ? 'Новое сообщение'
-                : item.text || (item.isVoiceNote ? 'Голосовое сообщение' : item.isSticker ? 'Стикер' : item.isAnimation ? 'GIF' : item.isVideo ? 'Видео' : item.photoUrl ? 'Фото' : item.audioTrack ? `${item.audioTrack.performer} – ${item.audioTrack.title}` : 'Новое сообщение')
-              const notification = new Notification(chat.title, { body, tag: `teleggo-${m.chat_id}` })
-              notification.onclick = () => {
-                window.focus()
-                void selectChat(m.chat_id)
-                notification.close()
-              }
-            }
-          } catch {
-            // ignore notification errors
-          }
-        }
-        break
-      }
-
-      case 'richMessage': {
-        const target = fullRichTarget
-        if (!target) break
-        const msg = findMessage(target.chatId, target.messageId)
-        if (msg) {
-          msg.text = richMessagePlainText(u)
-          msg.html = renderRichBlocks(u.blocks)
-          registerCustomEmojis(msg.html)
-        }
-        fullRichTarget = null
-        break
-      }
-
-      case 'supergroup':
-      case 'updateSupergroup': {
-        const sg = u.supergroup || u
-        const sgId = sg?.id
-        const count = typeof sg?.member_count === 'number' ? sg.member_count : 0
-        if (sgId && count > 0) {
-          for (const c of Object.values(chats.value)) {
-            if (c.supergroupId === sgId) c.memberCount = count
-          }
-        }
-        break
-      }
-
-      case 'supergroupFullInfo': {
-        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
-        if (extra.startsWith('sgfull:')) {
-          const chatId = Number(extra.slice(7))
-          const count = typeof u.member_count === 'number' ? u.member_count : 0
-          if (chatId && count > 0 && chats.value[chatId]) {
-            chats.value[chatId].memberCount = count
-          }
-        }
-        break
-      }
-
       case 'collectibleItemInfo': {
         applyCollectibleItemInfo(u)
         break
@@ -1363,109 +1027,11 @@ export const useTelegramStore = defineStore('telegram', () => {
         break
       }
 
-      case 'messageCount': {
-        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
-        if (extra.startsWith('msgcount:')) {
-          const key = extra.slice(9)
-          if (key) chatMessageCounts.value[key] = Number(u.message_count) || 0
-        }
+      case 'updateChatFolders': {
+        applyFolderInfos(u.chat_folders)
         break
       }
 
-      case 'message': {
-        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
-        if (extra.startsWith('pinned:') && u.chat_id) {
-          try {
-            pinnedMessages.value[u.chat_id] = mapMessage(u)
-          } catch {
-            pinnedMessages.value[u.chat_id] = null
-          }
-        } else if (extra.startsWith('reply:')) {
-          const key = extra.slice(6)
-          try {
-            replyPreviews.value[key] = mapMessage(u)
-          } catch {
-            // ignore unmappable reply
-          }
-        }
-        break
-      }
-
-      case 'foundChatMessages': {
-        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
-        if (extra.startsWith('search:')) {
-          applySearchResponse(extra, u)
-          break
-        }
-        handlePinnedListResponse(extra, u)
-        break
-      }
-
-      case 'messages': {
-        const arr = u.messages as any[] | undefined
-        const extra = typeof u['@extra'] === 'string' ? String(u['@extra']) : ''
-        if (extra.startsWith('jump:')) {
-          handleJumpMessages(extra, arr)
-          return
-        }
-        if (!arr || arr.length === 0) {
-          const key = extra.startsWith('history:')
-            ? extra.slice(8)
-            : pendingHistory.shift()
-          if (key) {
-            historyLoaded.add(key)
-            historyExhausted.add(key)
-            setHistoryLoading(key, false)
-            historyRequestLimit.delete(key)
-            const index = pendingHistory.indexOf(key)
-            if (index >= 0) pendingHistory.splice(index, 1)
-          }
-          return
-        }
-        const chatId = arr[0].chat_id
-        const rawTopicId = arr[0].topic_id ? toTopicId(arr[0].topic_id) ?? null : null
-        const key = extra.startsWith('history:')
-          ? extra.slice(8)
-          : historyKey(chatId, rawTopicId)
-        historyRequestLimit.delete(key)
-        historyLoaded.add(key)
-        setHistoryLoading(key, false)
-        const pendingIndex = pendingHistory.indexOf(key)
-        if (pendingIndex >= 0) pendingHistory.splice(pendingIndex, 1)
-
-        const mapped = arr
-          .filter((m) => !!m)
-          .map((m) => {
-            try {
-              return mapMessage(m)
-            } catch (e) {
-              console.error('[mapMessage]', e, m)
-              return null
-            }
-          })
-          .filter((m): m is MessageItem => m !== null)
-        if (mapped.length === 0) return
-
-        const existing = messages.value[chatId] ?? []
-        const seen = new Set(existing.map((x) => x.id))
-        const incoming = mapped
-          .filter((m) => !seen.has(m.id))
-          .reverse()
-        const next = [...incoming, ...existing]
-        setChatMessages(chatId, next)
-        const foundPinned = next.find((m) => m.isPinned)
-        if (foundPinned) pinnedMessages.value[chatId] = foundPinned
-
-        const visible = mapped.filter((m) => isMessageInActiveView(m))
-        if (visible.length > 0) {
-          tdlib.viewMessages({
-            chat_id: chatId,
-            message_ids: visible.map((m) => m.id),
-            force_read: true,
-          })
-        }
-        break
-      }
     }
   }
 
@@ -1485,51 +1051,6 @@ export const useTelegramStore = defineStore('telegram', () => {
       profileChatTimer = undefined
     }, 10000)
     void tdlib.createPrivateChat({ user_id: userId, force: false })
-  }
-
-  function openMention(username: string) {
-    const name = (username || '').trim().replace(/^@/, '')
-    if (!name) return
-    void tdlib.searchPublicChat({
-      username: name,
-      '@extra': `mention:${name.toLowerCase()}`,
-    } as any)
-  }
-
-  // Opens Telegram links (t.me/username, tg://resolve?domain=...) inside the
-  // app instead of handing them to the system browser.
-  function openTelegramLink(href: string): boolean {
-    const raw = (href || '').trim()
-    if (!raw) return false
-    let url: URL
-    try {
-      url = new URL(raw.startsWith('http') || raw.startsWith('tg:') ? raw : `https://${raw}`)
-    } catch {
-      return false
-    }
-    if (url.protocol === 'tg:') {
-      const domain = url.searchParams.get('domain') || ''
-      if (domain) {
-        openMention(domain)
-        return true
-      }
-      return false
-    }
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
-    const host = url.hostname.toLowerCase().replace(/^(www\.|web\.)/, '')
-    if (host !== 't.me' && host !== 'telegram.me' && host !== 'telegram.dog') return false
-    const parts = url.pathname.split('/').filter(Boolean)
-    const first = parts[0] || ''
-    if (!first) return false
-    const reserved = new Set([
-      'joinchat', 'addstickers', 'addemoji', 'addtheme', 'addlist', 'proxy', 'socks',
-      'share', 'iv', 'login', 'confirmphone', 'giftcode', 'invoice', 'bg',
-      'setlanguage', 'contact', 'boost', 'hashtag', 's',
-    ])
-    if (reserved.has(first.toLowerCase()) || first.startsWith('+')) return false
-    if (!/^[A-Za-z][A-Za-z0-9_]{2,31}$/.test(first)) return false
-    openMention(first)
-    return true
   }
 
   function openVideoNote(msg: MessageItem) {
@@ -1636,38 +1157,14 @@ export const useTelegramStore = defineStore('telegram', () => {
     }
   }
 
-  function showPhoneAuth() {
-    clearAuthTransition()
-    authError.value = ''
-    authState.value = 'wait_phone'
-  }
-
-  async function requestQrAuth() {
-    if (authState.value === 'wait_qr') return
-    authError.value = ''
-    authState.value = 'wait_qr'
-    await tdlib.requestQrCodeAuthentication({ other_user_ids: [] })
-  }
-
-  async function refreshQr() {
-    authError.value = ''
-    await tdlib.requestQrCodeAuthentication({ other_user_ids: [] })
-  }
-
-  async function submitPhone(phone: string) {
-    authError.value = ''
-    await tdlib.setAuthenticationPhoneNumber({ phone_number: phone })
-  }
-
-  async function submitCode(code: string) {
-    authError.value = ''
-    await tdlib.checkAuthenticationCode({ code })
-  }
-
-  async function submitPassword(password: string) {
-    authError.value = ''
-    await tdlib.checkAuthenticationPassword({ password })
-  }
+  const {
+    showPhoneAuth,
+    requestQrAuth,
+    refreshQr,
+    submitPhone,
+    submitCode,
+    submitPassword,
+  } = createAuthController({ authState, authError, clearAuthTransition })
 
   function refreshChannelRights(chatId: number) {
     const chat = chats.value[chatId]
@@ -1822,6 +1319,8 @@ export const useTelegramStore = defineStore('telegram', () => {
         flushTimer = undefined
       }
       activeTab.value = 'all'
+      resetFolders()
+      closeGlobalSearch()
       typingChats.value = {}
       for (const timer of typingTimers.values()) clearTimeout(timer)
       typingTimers.clear()
@@ -1843,6 +1342,15 @@ export const useTelegramStore = defineStore('telegram', () => {
     qrLink,
     searchQuery,
     activeTab,
+    chatFolders,
+    activeFolderId,
+    selectFolder,
+    globalSearchOpen,
+    globalSearchQuery,
+    globalSearchResults,
+    globalSearchTotal,
+    globalSearchLoading,
+    globalSearchLoadingMore,
     chats,
     users,
     profiles,
@@ -1946,6 +1454,13 @@ export const useTelegramStore = defineStore('telegram', () => {
     searchChatMessages,
     loadMoreChatSearch,
     clearChatSearch,
+    openGlobalSearch,
+    closeGlobalSearch,
+    gotoGlobalSearchResult,
+    votePoll,
+    searchGlobal,
+    loadMoreGlobalSearch,
+    hasGlobalSearchMore,
     loadPrivacySettings,
     setPrivacySetting,
     terminateSession,

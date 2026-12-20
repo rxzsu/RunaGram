@@ -810,3 +810,117 @@ describe('messageMapper: gift animation kinds', () => {
     })
   })
 })
+
+describe('messageMapper: polls, locations, contacts, invoices, games and calls', () => {
+  test('maps poll content with options and quiz explanation', () => {
+    const ctx = makeMapper()
+    const msg = ctx.mapper.mapMessage(
+      baseMessage({
+        content: {
+          '@type': 'messagePoll',
+          poll: {
+            id: 123,
+            question: { text: 'Куда идём?' },
+            options: [
+              { id: 0, text: { text: 'В кино' }, voter_count: 2, vote_percentage: 40, is_chosen: true },
+              { id: 1, text: { text: 'Домой' }, voter_count: 3, vote_percentage: 60, is_chosen: false },
+            ],
+            total_voter_count: 5,
+            can_see_results: true,
+            is_closed: false,
+            type: { '@type': 'pollTypeQuiz', explanation: { text: 'Правильно — домой' } },
+          },
+        },
+      })
+    )
+    expect(msg.text).toBe('Куда идём?')
+    expect(msg.poll).toMatchObject({
+      id: '123',
+      question: 'Куда идём?',
+      totalVoterCount: 5,
+      isQuiz: true,
+      explanation: 'Правильно — домой',
+    })
+    expect(msg.poll?.options).toEqual([
+      { id: 0, text: 'В кино', voterCount: 2, votePercentage: 40, isChosen: true },
+      { id: 1, text: 'Домой', voterCount: 3, votePercentage: 60, isChosen: false },
+    ])
+  })
+
+  test('maps location, contact, invoice, game and call content', () => {
+    const ctx = makeMapper()
+    const cases: Array<[any, keyof MessageItem, string]> = [
+      [
+        { '@type': 'messageLocation', location: { latitude: 55.75, longitude: 37.61 } },
+        'location',
+        'Геопозиция',
+      ],
+      [
+        {
+          '@type': 'messageVenue',
+          venue: { location: { latitude: 1, longitude: 2 }, title: 'Кафе', address: 'ул. 1' },
+        },
+        'location',
+        'Кафе',
+      ],
+      [
+        {
+          '@type': 'messageContact',
+          contact: { first_name: 'Иван', last_name: 'Иванов', phone_number: '+7999', user_id: 7 },
+        },
+        'contact',
+        'Иван Иванов',
+      ],
+      [
+        {
+          '@type': 'messageInvoice',
+          product_info: { title: 'Подписка', description: { text: 'Месяц' } },
+          total_amount: 499,
+          currency: 'RUB',
+        },
+        'invoice',
+        'Подписка',
+      ],
+      [
+        {
+          '@type': 'messageGame',
+          game: { title: 'Игра', description: { text: 'Описание' }, short_name: 'game' },
+        },
+        'game',
+        'Игра',
+      ],
+      [
+        { '@type': 'messageCall', is_video: true, duration: 65, discard_reason: { '@type': 'callDiscardReasonHungUp' } },
+        'call',
+        'Видеозвонок',
+      ],
+    ]
+    for (const [content, field, text] of cases) {
+      const msg = ctx.mapper.mapMessage(baseMessage({ content }))
+      expect(msg.text).toBe(text)
+      expect(msg[field]).toBeDefined()
+    }
+
+    const missed = ctx.mapper.mapMessage(
+      baseMessage({
+        content: { '@type': 'messageCall', is_video: false, duration: 0, discard_reason: { '@type': 'callDiscardReasonMissed' } },
+      })
+    )
+    expect(missed.text).toBe('Пропущенный звонок')
+    expect(missed.call).toMatchObject({ isMissed: true, isVideo: false })
+  })
+
+  test('applyMessageContent updates special fields and clears stale ones', () => {
+    const ctx = makeMapper()
+    const msg = { text: 'old', poll: { id: '1' } } as MessageItem
+    ctx.mapper.applyMessageContent(msg, {
+      '@type': 'messageInvoice',
+      product_info: { title: 'Счёт' },
+      total_amount: 100,
+      currency: 'XTR',
+    })
+    expect(msg.text).toBe('Счёт')
+    expect(msg.invoice).toMatchObject({ amount: 100, currency: 'XTR' })
+    expect(msg.poll).toBeUndefined()
+  })
+})

@@ -326,3 +326,16 @@ describe('telegram utils: extra coverage', () => {
     expect(toTopicId({ '@type': 'messageTopicForum', forum_topic_id: 0 })).toBeUndefined()
   })
 })
+
+describe('extractText: special content previews', () => {
+  test('uses readable labels instead of raw type names', () => {
+    expect(extractText({ '@type': 'messagePoll', poll: { question: { text: 'Вопрос?' } } })).toBe('Вопрос?')
+    expect(extractText({ '@type': 'messageLocation', location: {} })).toBe('📍 Геопозиция')
+    expect(extractText({ '@type': 'messageVenue', venue: { title: 'Музей' } })).toBe('Музей')
+    expect(extractText({ '@type': 'messageContact', contact: { first_name: 'A', last_name: 'B' } })).toBe('A B')
+    expect(extractText({ '@type': 'messageInvoice', product_info: { title: 'Товар' } })).toBe('Товар')
+    expect(extractText({ '@type': 'messageGame', game: { title: 'Гонки' } })).toBe('Гонки')
+    expect(extractText({ '@type': 'messageCall', is_video: true, duration: 12, discard_reason: { '@type': 'callDiscardReasonHungUp' } })).toBe('Видеозвонок')
+    expect(extractText({ '@type': 'messageCall', discard_reason: { '@type': 'callDiscardReasonMissed' } })).toBe('Пропущенный звонок')
+  })
+})

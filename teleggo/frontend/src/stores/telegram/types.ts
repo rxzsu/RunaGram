@@ -186,6 +186,58 @@ export interface GiftMessageInfo {
   backdropName?: string
 }
 
+export interface PollOptionItem {
+  id: number
+  text: string
+  voterCount: number
+  votePercentage: number
+  isChosen: boolean
+}
+
+export interface PollItem {
+  id: string
+  question: string
+  options: PollOptionItem[]
+  totalVoterCount: number
+  isQuiz: boolean
+  isClosed: boolean
+  canSeeResults: boolean
+  explanation?: string
+}
+
+export interface LocationItem {
+  latitude: number
+  longitude: number
+  title?: string
+  address?: string
+  live?: boolean
+}
+
+export interface ContactItem {
+  name: string
+  phoneNumber: string
+  userId?: number
+}
+
+export interface InvoiceItem {
+  title: string
+  description: string
+  amount: number
+  currency: string
+}
+
+export interface GameItem {
+  title: string
+  description: string
+  shortName: string
+}
+
+export interface CallItem {
+  isVideo: boolean
+  isMissed: boolean
+  duration: number
+}
+
 export interface MessageItem {
   mediaAlbumId?: string
   id: number
@@ -237,6 +289,12 @@ export interface MessageItem {
   replyToMessageId?: number
   isPinned?: boolean
   reactions?: ReactionItem[]
+  poll?: PollItem
+  location?: LocationItem
+  contact?: ContactItem
+  invoice?: InvoiceItem
+  game?: GameItem
+  call?: CallItem
 }
 
 export type AuthState =

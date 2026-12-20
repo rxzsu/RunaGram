@@ -8,11 +8,15 @@ import EmojiStickerPicker from './EmojiStickerPicker.vue'
 import { TeleggoService } from '../../bindings/teleggo'
 import { formatDateLabel, formatTime, getInitials } from '../utils/format'
 import { renderEmojiText } from '../utils/emoji'
+import { isShortcut } from '../utils/shortcuts'
 import MessageBubble from './MessageBubble.vue'
 import ChannelPost from './ChannelPost.vue'
 import ImagePreview from './ImagePreview.vue'
 import UserProfile from './UserProfile.vue'
 import ChatActionLabel from './ChatActionLabel.vue'
+import { useChatSearch } from './chat/useChatSearch'
+import { useVoiceRecording } from './chat/useVoiceRecording'
+import { useAttachments, type PendingAttachment } from './chat/useAttachments'
 
 const tg = useTelegramStore()
 const player = usePlayerStore()
@@ -44,14 +48,6 @@ async function onPickAnimation(item: any) {
   } catch (e) {
     tg.notifyError(e instanceof Error ? e.message : String(e))
   }
-}
-
-interface PendingAttachment {
-  id: number
-  path: string
-  name: string
-  kind: 'photo' | 'document'
-  previewUrl?: string
 }
 
 const messageInput = ref('')
@@ -353,7 +349,6 @@ const pinnedBarText = computed(() => {
 })
 
 const chatMenuOpen = ref(false)
-const chatSearchOpen = ref(false)
 
 function closeChatMenuOnOutsideClick(e: MouseEvent) {
   if (!chatMenuOpen.value) return
@@ -362,69 +357,25 @@ function closeChatMenuOnOutsideClick(e: MouseEvent) {
   chatMenuOpen.value = false
 }
 
-const SEARCH_PAGE_SIZE = 5
-const chatSearchQuery = ref('')
-const chatSearchIdx = ref(0)
-const chatSearchInputRef = ref<HTMLInputElement | null>(null)
-const searchListRef = ref<HTMLElement | null>(null)
-const searchVisibleCount = ref(SEARCH_PAGE_SIZE)
-let chatSearchTimer: ReturnType<typeof setTimeout> | undefined
-
-const chatSearchMatches = computed(() => {
-  const q = chatSearchQuery.value.trim().toLowerCase()
-  if (!q) return []
-  const seen = new Set<number>()
-  const merged: MessageItem[] = []
-  // Server-side TDLib results cover the entire chat history (newest first).
-  for (const m of tg.chatSearchResults) {
-    if (!seen.has(m.id)) {
-      seen.add(m.id)
-      merged.push(m)
-    }
-  }
-  // Also include local in-memory matches immediately before TDLib responds.
-  for (let i = tg.activeMessages.length - 1; i >= 0; i--) {
-    const m = tg.activeMessages[i]
-    if (!seen.has(m.id) && (m.text || '').toLowerCase().includes(q)) {
-      seen.add(m.id)
-      merged.push(m)
-    }
-  }
-  return merged
-})
-
-const visibleSearchResults = computed(() =>
-  chatSearchMatches.value.slice(0, searchVisibleCount.value)
-)
-
-const activeMessageCount = computed<number | null>(() => {
-  if (!tg.activeChatId) return null
-  const key = tg.activeTopicId ? `${tg.activeChatId}:${tg.activeTopicId}` : String(tg.activeChatId)
-  const count = tg.chatMessageCounts[key]
-  return typeof count === 'number' ? count : null
-})
-
-function loadMoreSearchResults() {
-  if (searchVisibleCount.value < chatSearchMatches.value.length) {
-    searchVisibleCount.value += SEARCH_PAGE_SIZE
-    return
-  }
-  if (tg.chatSearchHasMore && !tg.chatSearchLoadingMore) {
-    searchVisibleCount.value += SEARCH_PAGE_SIZE
-    tg.loadMoreChatSearch()
-  }
-}
-
-function onSearchResultsScroll(e: Event) {
-  const el = e.target as HTMLElement | null
-  if (!el) return
-  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 24) loadMoreSearchResults()
-}
-
-function selectSearchResult(index: number) {
-  chatSearchIdx.value = index
-  scrollToSearchMatch(index)
-}
+// In-chat search and voice recording live in composables so ChatView stays
+// focused on layout and message wiring.
+const {
+  chatSearchOpen,
+  chatSearchQuery,
+  chatSearchIdx,
+  searchVisibleCount,
+  chatSearchInputRef,
+  searchListRef,
+  chatSearchMatches,
+  visibleSearchResults,
+  activeMessageCount,
+  loadMoreSearchResults,
+  onSearchResultsScroll,
+  selectSearchResult,
+  openChatSearch,
+  closeChatSearch,
+  stepChatSearch,
+} = useChatSearch({ chatMenuOpen, flashMessage, jumpToMessage })
 
 function flashMessage(id: number, duration = 1200) {
   flashMessageId.value = id
@@ -435,221 +386,14 @@ function flashMessage(id: number, duration = 1200) {
   }, duration)
 }
 
-function scrollToSearchMatch(index: number) {
-  const chatId = tg.activeChatId
-  const target = chatSearchMatches.value[index]
-  if (!chatId || !target) return
-  void jumpToMessage(chatId, target, 'Сообщение не удалось загрузить')
-}
-
-function openChatSearch() {
-  chatSearchOpen.value = true
-  chatMenuOpen.value = false
-  searchVisibleCount.value = SEARCH_PAGE_SIZE
-  void nextTick(() => {
-    chatSearchInputRef.value?.focus()
-    chatSearchInputRef.value?.select()
-    if (chatSearchQuery.value.trim() && chatSearchMatches.value.length) {
-      chatSearchIdx.value = 0
-      scrollToSearchMatch(0)
-    }
-  })
-}
-
-function closeChatSearch() {
-  chatSearchOpen.value = false
-  chatSearchQuery.value = ''
-  chatSearchIdx.value = 0
-  searchVisibleCount.value = SEARCH_PAGE_SIZE
-  if (chatSearchTimer) clearTimeout(chatSearchTimer)
-  tg.clearChatSearch()
-}
-
-function stepChatSearch(delta: number) {
-  const list = chatSearchMatches.value
-  if (list.length === 0) return
-  chatSearchIdx.value = (chatSearchIdx.value + delta + list.length) % list.length
-  scrollToSearchMatch(chatSearchIdx.value)
-}
-
-watch(chatSearchQuery, (val) => {
-  chatSearchIdx.value = 0
-  searchVisibleCount.value = SEARCH_PAGE_SIZE
-  if (chatSearchTimer) clearTimeout(chatSearchTimer)
-  const q = val.trim()
-  if (!chatSearchOpen.value || !q || !tg.activeChatId) {
-    tg.clearChatSearch()
-    return
-  }
-  const chatId = tg.activeChatId
-  chatSearchTimer = setTimeout(() => {
-    tg.searchChatMessages(chatId, q)
-  }, 250)
-})
-
-watch(() => tg.activeChatId, () => {
-  if (chatSearchOpen.value) closeChatSearch()
-})
-
-const isRecordingVoice = ref(false)
-const recordingSeconds = ref(0)
-const WAVE_BARS = 28
-const recordingWave = ref<number[]>(Array.from({ length: WAVE_BARS }, () => 18))
-let mediaRecorder: MediaRecorder | null = null
-let recordingStream: MediaStream | null = null
-let recordingChunks: BlobPart[] = []
-let recordingTimer: ReturnType<typeof setInterval> | undefined
-let waveAudioCtx: AudioContext | null = null
-let waveAnalyser: AnalyserNode | null = null
-let waveRaf: number | undefined
-let waveLastTick = 0
-
-function formatRecTime(sec: number): string {
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return `${m}:${String(s).padStart(2, '0')}`
-}
-
-function startWaveform(stream: MediaStream) {
-  stopWaveform()
-  recordingWave.value = Array.from({ length: WAVE_BARS }, () => 18)
-  try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext
-    if (!AudioCtx) return
-    waveAudioCtx = new AudioCtx()
-    const source = waveAudioCtx.createMediaStreamSource(stream)
-    waveAnalyser = waveAudioCtx.createAnalyser()
-    waveAnalyser.fftSize = 64
-    source.connect(waveAnalyser)
-    const data = new Uint8Array(waveAnalyser.frequencyBinCount)
-    const tick = (now: number) => {
-      if (!waveAnalyser || !isRecordingVoice.value) return
-      if (now - waveLastTick >= 85) {
-        waveLastTick = now
-        waveAnalyser.getByteFrequencyData(data)
-        let sum = 0
-        for (let i = 0; i < data.length; i++) sum += data[i]
-        const avg = data.length ? sum / data.length : 0
-        const level = Math.max(16, Math.min(100, Math.round(16 + (avg / 140) * 84)))
-        recordingWave.value = [...recordingWave.value.slice(1), level]
-      }
-      waveRaf = requestAnimationFrame(tick)
-    }
-    waveRaf = requestAnimationFrame(tick)
-  } catch {
-    // ignore Web Audio errors
-  }
-}
-
-function stopWaveform() {
-  if (waveRaf !== undefined) cancelAnimationFrame(waveRaf)
-  waveRaf = undefined
-  waveAnalyser = null
-  if (waveAudioCtx) {
-    try {
-      void waveAudioCtx.close()
-    } catch {
-      // already closed
-    }
-    waveAudioCtx = null
-  }
-}
-
-// Chromium-based WebViews cannot record OGG/Opus; pick whatever the engine
-// supports and fall back to a regular file when it is not a voice-note format.
-const VOICE_MIME_CANDIDATES = ['audio/ogg;codecs=opus', 'audio/ogg', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
-
-function pickRecordingMime(): string {
-  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return ''
-  return VOICE_MIME_CANDIDATES.find((type) => MediaRecorder.isTypeSupported(type)) ?? ''
-}
-
-function stopRecordingTracks() {
-  stopWaveform()
-  recordingStream?.getTracks().forEach((t) => t.stop())
-  recordingStream = null
-}
-
-function cancelVoiceRecording() {
-  if (recordingTimer) clearInterval(recordingTimer)
-  recordingTimer = undefined
-  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-    recordingChunks = []
-    mediaRecorder.onstop = null
-    try {
-      mediaRecorder.stop()
-    } catch {
-      // already stopped
-    }
-  }
-  mediaRecorder = null
-  stopRecordingTracks()
-  isRecordingVoice.value = false
-  recordingSeconds.value = 0
-}
-
-async function toggleVoiceRecording() {
-  if (isRecordingVoice.value && mediaRecorder) {
-    mediaRecorder.stop()
-    return
-  }
-  if (!navigator.mediaDevices?.getUserMedia) {
-    tg.notifyError('Микрофон недоступен')
-    return
-  }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    const mime = pickRecordingMime()
-    recordingChunks = []
-    recordingStream = stream
-    const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream)
-    mediaRecorder = recorder
-    const actualMime = recorder.mimeType || mime || 'audio/webm'
-    recorder.ondataavailable = (ev) => {
-      if (ev.data.size > 0) recordingChunks.push(ev.data)
-    }
-    recorder.onstop = async () => {
-      const chatId = tg.activeChatId
-      stopRecordingTracks()
-      if (recordingTimer) clearInterval(recordingTimer)
-      recordingTimer = undefined
-      const dur = recordingSeconds.value
-      const chunks = recordingChunks
-      recordingChunks = []
-      mediaRecorder = null
-      isRecordingVoice.value = false
-      recordingSeconds.value = 0
-      if (!chatId) return
-      const blob = new Blob(chunks, { type: actualMime })
-      if (blob.size < 100) return
-      const isOgg = actualMime.includes('ogg')
-      const ext = isOgg ? 'ogg' : actualMime.includes('mp4') ? 'm4a' : 'webm'
-      try {
-        const buf = new Uint8Array(await blob.arrayBuffer())
-        let bin = ''
-        for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i])
-        const b64 = btoa(bin)
-        const path = await TeleggoService.SaveTempFileBase64(`voice_${Date.now()}.${ext}`, b64)
-        if (!path) return
-        if (isOgg || path.toLowerCase().endsWith('.ogg')) {
-          await tg.sendVoiceNote(chatId, path, Math.max(1, dur))
-        } else {
-          await tg.sendDocument(path, '')
-        }
-      } catch (e) {
-        tg.notifyError(e instanceof Error ? e.message : String(e))
-      }
-    }
-    recorder.start()
-    isRecordingVoice.value = true
-    recordingSeconds.value = 0
-    startWaveform(stream)
-    recordingTimer = setInterval(() => { recordingSeconds.value++ }, 1000)
-  } catch {
-    stopRecordingTracks()
-    tg.notifyError('Нет доступа к микрофону')
-  }
-}
+const {
+  isRecordingVoice,
+  recordingSeconds,
+  recordingWave,
+  formatRecTime,
+  cancelVoiceRecording,
+  toggleVoiceRecording,
+} = useVoiceRecording()
 
 const onReply = (chatId: number, messageId: number) => {
   const msg = tg.activeMessages.find((m) => m.id === messageId && m.chatId === chatId)
@@ -712,61 +456,13 @@ watch(
   }
 )
 
-const imageExtensions = /\.(png|jpe?g|gif|webp|bmp|heic|avif)$/i
-
-const isImageFile = (file: File) =>
-  file.type.startsWith('image/') || imageExtensions.test(file.name)
-
-const isImagePath = (path: string) => imageExtensions.test(path)
-
 const focusInput = () => nextTick(() => messageInputRef.value?.focus())
 
-const removeAttachment = (id: number) => {
-  pendingAttachments.value = pendingAttachments.value.filter((a) => a.id !== id)
-  focusInput()
-}
-
-const stagePath = async (path: string, name: string, kind: 'photo' | 'document') => {
-  if (pendingAttachments.value.some((a) => a.path === path)) return
-  const attachment: PendingAttachment = { id: ++attachmentSeq, path, name, kind }
-  if (kind === 'photo') {
-    try {
-      attachment.previewUrl = await TeleggoService.ReadLocalFileDataURL(path)
-    } catch {
-      // Keep the draft even if the thumbnail cannot be generated.
-    }
-  }
-  pendingAttachments.value.push(attachment)
-  focusInput()
-}
-
-const stageFile = async (file: File) => {
-  try {
-    const base64 = await new Promise<string | null>((resolve) => {
-      const reader = new FileReader()
-      reader.onload = () => {
-        const res = reader.result as string
-        resolve(res.split(',')[1] ?? null)
-      }
-      reader.onerror = () => resolve(null)
-      reader.readAsDataURL(file)
-    })
-    if (!base64) return
-    const kind = isImageFile(file) ? 'photo' : 'document'
-    const name = file.name || (kind === 'photo' ? 'screenshot.png' : 'file.bin')
-    const path = await TeleggoService.SaveTempFileBase64(name, base64)
-    await stagePath(path, name, kind)
-  } catch (e) {
-    tg.notifyError(e instanceof Error ? e.message : String(e))
-  }
-}
-
-const stageClipboardPaths = async (paths: string[]) => {
-  for (const path of paths) {
-    const name = path.split(/[\\/]/).pop() || 'file'
-    await stagePath(path, name, isImagePath(path) ? 'photo' : 'document')
-  }
-}
+const { removeAttachment, stageFile, stageClipboardPaths } = useAttachments({
+  pendingAttachments,
+  focusInput,
+  notifyError: (msg) => tg.notifyError(msg),
+})
 
 const handleSend = async () => {
   const text = messageInput.value
@@ -854,6 +550,19 @@ const isUiModalOpen = () =>
   !!document.querySelector('[data-ui-modal]')
 
 const handleKeydown = (e: KeyboardEvent) => {
+  // The global search panel owns its own keyboard handling.
+  if (tg.globalSearchOpen) return
+
+  if (isShortcut(e, 'k', { ctrl: true })) {
+    e.preventDefault()
+    tg.openGlobalSearch(tg.searchQuery)
+    return
+  }
+  if (isShortcut(e, 'm', { ctrl: true, shift: true }) && tg.activeChatId) {
+    e.preventDefault()
+    void tg.toggleMute(tg.activeChatId)
+    return
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
     if (!tg.activeChatId) {
       e.preventDefault()
@@ -866,6 +575,19 @@ const handleKeydown = (e: KeyboardEvent) => {
     e.preventDefault()
     openChatSearch()
     return
+  }
+  if (chatSearchOpen.value) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); stepChatSearch(1); return }
+    if (e.key === 'ArrowUp') { e.preventDefault(); stepChatSearch(-1); return }
+    if (e.key === 'Enter' && chatSearchMatches.value[chatSearchIdx.value]) {
+      e.preventDefault()
+      void jumpToMessage(
+        tg.activeChatId!,
+        chatSearchMatches.value[chatSearchIdx.value],
+        'Сообщение не удалось загрузить'
+      )
+      return
+    }
   }
   if (e.key === 'Escape' && chatSearchOpen.value) {
     e.preventDefault()

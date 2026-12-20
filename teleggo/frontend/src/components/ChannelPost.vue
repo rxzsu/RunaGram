@@ -7,6 +7,7 @@ import { renderEmojiHtml } from '../utils/emoji'
 import { destroyTgsEmojis, hydrateTgsEmojis } from '../utils/customEmoji'
 import ForwardHeader from './ForwardHeader.vue'
 import MessageActions from './MessageActions.vue'
+import SpecialMessageCard from './SpecialMessageCard.vue'
 
 const props = defineProps<{
   msg: MessageItem
@@ -138,6 +139,10 @@ const emit = defineEmits<{
 }>()
 
 const tg = useTelegramStore()
+const hasSpecialContent = computed(
+  () => !!(props.msg.poll || props.msg.location || props.msg.contact || props.msg.invoice || props.msg.game || props.msg.call)
+)
+
 const bodyHtml = computed(() =>
   renderEmojiHtml(
     resolveEmojiHtml(props.msg.html ?? escapeHtml(props.msg.text), tg.customEmojiAssets)
@@ -375,7 +380,8 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="props.msg.text" class="min-w-0 px-3 pt-1">
-        <span class="message-text rich-text block min-w-0 whitespace-pre-wrap break-words text-[13.5px] leading-[1.35] text-white/95" v-html="bodyHtml" @click="onRichTextClick" />
+        <SpecialMessageCard v-if="hasSpecialContent" :msg="props.msg" />
+        <span v-if="props.msg.text" class="message-text rich-text block min-w-0 whitespace-pre-wrap break-words text-[13.5px] leading-[1.35] text-white/95" v-html="bodyHtml" @click="onRichTextClick" />
       </div>
 
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-1.5 pt-1.5 text-[11px] text-white/45">
