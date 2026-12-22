@@ -1,0 +1,18 @@
+[package]
+name = "runagram"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rune = { path = "vendor/rune/crates/rune", default-features = true }
+libloading = "0.9"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.dev]
+debug = 1
+
+# Keep Rune rendering, text, and layout fast during `cargo run` while keeping
+# incremental rebuilds of `runagram` itself near-instant.
+[profile.dev.package."*"]
+opt-level = 2

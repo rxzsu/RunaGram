@@ -1,0 +1,107 @@
+use rune::tok::{self, motion, type_};
+use rune::{Color, El, Tx, col, el, row, text};
+
+pub const TITLEBAR_HEIGHT: f32 = 36.0;
+
+pub fn title_bar<S: 'static>(maximized: bool, connected: bool) -> El {
+    let t = tok::theme(true);
+    let bg = Color::srgb_u8(0x10, 0x11, 0x15);
+    let border = Color::srgb_u8(0x1E, 0x20, 0x28);
+    let dot_color = if connected {
+        Color::srgb_u8(0x34, 0xC7, 0x59)
+    } else {
+        Color::srgb_u8(0x2A, 0xAB, 0xEE)
+    };
+
+    let brand = row()
+        .h_full()
+        .px(12.0)
+        .gap(8.0)
+        .center_y()
+        .child(
+            el().size(18.0, 18.0)
+                .radius(9.0)
+                .fill(Color::srgb_u8(0x2A, 0xAB, 0xEE))
+                .center()
+                .child(text("R").font(type_::LABEL).color(Color::WHITE)),
+        )
+        .child(text("RunaGram").font(type_::LABEL).color(t.text))
+        .child(
+            el().key("conn-dot")
+                .size(6.0, 6.0)
+                .radius(3.0)
+                .fill(dot_color),
+        );
+
+    let drag_spacer = el().key("titlebar-drag").grow(1.0).h_full().window_drag();
+
+    let min_btn = caption_button::<S>(
+        "win-min",
+        "Свернуть",
+        "—",
+        t.text_secondary,
+        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14),
+        |tx: &mut Tx| tx.minimize(),
+    );
+
+    let max_glyph = if maximized { "❐" } else { "□" };
+    let max_label = if maximized {
+        "Восстановить"
+    } else {
+        "Развернуть"
+    };
+    let max_btn = caption_button::<S>(
+        "win-max",
+        max_label,
+        max_glyph,
+        t.text_secondary,
+        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14),
+        |tx: &mut Tx| tx.toggle_maximized(),
+    );
+
+    let close_btn = caption_button::<S>(
+        "win-close",
+        "Закрыть",
+        "✕",
+        t.text_secondary,
+        Color::srgb_u8(0xE8, 0x11, 0x23),
+        |tx: &mut Tx| tx.close_window(),
+    );
+
+    let bar = row()
+        .key("titlebar")
+        .w_full()
+        .h(TITLEBAR_HEIGHT)
+        .fill(bg)
+        .center_y()
+        .window_drag()
+        .child(brand)
+        .child(drag_spacer)
+        .child(row().h_full().child(min_btn).child(max_btn).child(close_btn));
+
+    col()
+        .w_full()
+        .child(bar)
+        .child(el().w_full().h(1.0).fill(border))
+}
+
+fn caption_button<S: 'static>(
+    key: &'static str,
+    label: &'static str,
+    glyph: &'static str,
+    fg: Color,
+    hover_fill: Color,
+    action: fn(&mut Tx),
+) -> El {
+    el().key(key)
+        .role("button")
+        .label(label)
+        .w(44.0)
+        .h_full()
+        .center()
+        .hover(hover_fill)
+        .press(hover_fill.alpha(0.8))
+        .motion(motion::SNAPPY)
+        .on_press(move |_s: &mut S, tx: &mut Tx| action(tx))
+        .child(text(glyph).font(type_::LABEL).color(fg).a11y_hidden())
+}
