@@ -366,6 +366,7 @@ fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
     if list.is_empty() {
         return empty_state("Подарков пока нет", t);
     }
+    s.media.lottie.begin_visible_frame();
     let row_count = list.len().div_ceil(5);
     col()
         .key(format!("gifts-vgrid-{chat_id}"))
@@ -387,8 +388,7 @@ fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
                 let mut r = row().w_full().min_w(0.0).gap(8.0);
                 for (offset, g) in list[start..end].iter().enumerate() {
                     let idx = start + offset;
-                    let is_live = s.profile.selected_gift == Some(idx);
-                    r = r.child(gift_card(s, t, g, idx, is_live));
+                    r = r.child(gift_card(s, t, g, idx));
                 }
                 for _ in (end - start)..5 {
                     r = r.child(el().grow(1.0).shrink().min_w(0.0));
@@ -398,9 +398,12 @@ fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
         )
 }
 
-fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize, is_live: bool) -> El {
-    let visual = if is_live
-        && let Some(p) = &g.sticker_path
+fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
+    if let Some(p) = &g.sticker_path {
+        s.media.lottie.note_visible(p);
+    }
+    let visual = if let Some(p) = &g.sticker_path
+        && s.media.lottie.is_live(p)
         && let Some(ctrl) = s.media.lottie.control(p)
     {
         el().size(64.0, 64.0)

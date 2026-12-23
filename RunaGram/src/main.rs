@@ -140,15 +140,19 @@ fn main() {
             changed = true;
         }
         changed |= s.drain_events();
-        if s.profile.open
-            && s.profile.profile_tab == tdlib::ProfileTab::Gifts
-            && let Some(idx) = s.profile.selected_gift
-            && let Some(chat_id) = s.chat.selected_chat
-            && let Some((_, gifts)) = s.profile.gifts.get(&chat_id)
-            && let Some(g) = gifts.get(idx)
-            && let Some(p) = g.sticker_path.as_deref()
-        {
-            s.media.lottie.step_visible(std::iter::once(p));
+        let gifts_open = s.profile.open && s.profile.profile_tab == tdlib::ProfileTab::Gifts;
+        if gifts_open {
+            let modal_gift = s
+                .profile
+                .selected_gift
+                .and_then(|idx| {
+                    let chat_id = s.chat.selected_chat?;
+                    s.profile.gifts.get(&chat_id)?.1.get(idx)
+                })
+                .and_then(|g| g.sticker_path.clone());
+            changed |= s.media.lottie.sync_and_step(modal_gift);
+        } else {
+            changed |= s.media.lottie.clear_live();
         }
         changed
     });

@@ -583,11 +583,6 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                         .and_then(|v| v.as_str())
                                         .unwrap_or("🎁")
                                         .to_string();
-                                    let is_tgs = sticker
-                                        .and_then(|s| s.get("format"))
-                                        .and_then(|f| f.get("@type"))
-                                        .and_then(|t| t.as_str())
-                                        == Some("stickerFormatTgs");
                                     let (sticker_file_id, sticker_path, _) = sticker
                                         .and_then(|s| s.get("sticker"))
                                         .map(extract_td_file)
@@ -645,7 +640,6 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                         star_count,
                                         number,
                                         is_upgraded,
-                                        is_tgs,
                                         is_private,
                                         date,
                                         text,

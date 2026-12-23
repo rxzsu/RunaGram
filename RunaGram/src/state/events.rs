@@ -43,9 +43,6 @@ impl State {
             for g in list.iter_mut() {
                 if g.sticker_file_id == Some(file_id) {
                     g.sticker_path = Some(path.clone());
-                    if g.is_tgs || path.to_string_lossy().to_lowercase().ends_with(".json") {
-                        self.media.lottie.request(path.clone());
-                    }
                 }
                 if g.thumb_file_id == Some(file_id) {
                     g.thumb_path = Some(path.clone());
@@ -233,11 +230,9 @@ impl State {
             } => {
                 let mut dl = Vec::new();
                 for g in &mut gifts {
-                    if let Some(p) = &g.sticker_path {
-                        if g.is_tgs || p.to_string_lossy().to_lowercase().ends_with(".json") {
-                            self.media.lottie.request(p.clone());
-                        }
-                    } else if let Some(fid) = g.sticker_file_id {
+                    if g.sticker_path.is_none()
+                        && let Some(fid) = g.sticker_file_id
+                    {
                         dl.push((fid, 16));
                     }
                     if let Some(p) = &g.thumb_path {

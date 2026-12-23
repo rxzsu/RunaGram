@@ -72,7 +72,6 @@ pub struct GiftItem {
     pub star_count: i64,
     pub number: i32,
     pub is_upgraded: bool,
-    pub is_tgs: bool,
     pub is_private: bool,
     pub date: i64,
     pub text: String,

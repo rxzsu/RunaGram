@@ -6,9 +6,17 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 
+/// Maximum number of gift animations stepped at once (modal gift + visible grid cards).
+const MAX_LIVE_LOTTIES: usize = 6;
+/// Maximum number of parsed animations kept in memory; off-screen ones are evicted.
+const MAX_LOTTIE_HANDLES: usize = 16;
+/// Gifts include heavy 512x512 Lottie models; default limit (131072) rejects some of them.
+const GIFT_MAX_TOTAL_VERTICES: usize = 524_288;
+
 pub struct LottieStore {
     cache: Option<LottieCache>,
     handles: HashMap<PathBuf, Lottie>,
+    handle_order: Vec<PathBuf>,
     pending_tgs: HashSet<PathBuf>,
     failed: HashSet<PathBuf>,
     tgs_tx: mpsc::Sender<PathBuf>,
@@ -16,6 +24,10 @@ pub struct LottieStore {
     waker_slot: Arc<Mutex<Option<Waker>>>,
     start_instant: std::time::Instant,
     last_step: Option<std::time::Instant>,
+    /// Gift sticker paths mounted by the last view build (filled by `note_visible`).
+    visible: Mutex<Vec<PathBuf>>,
+    /// Paths currently stepped and rendered live.
+    live: Vec<PathBuf>,
 }
 
 impl Default for LottieStore {
@@ -52,6 +64,7 @@ impl Default for LottieStore {
         Self {
             cache: None,
             handles: HashMap::new(),
+            handle_order: Vec::new(),
             pending_tgs: HashSet::new(),
             failed: HashSet::new(),
             tgs_tx,
@@ -59,6 +72,8 @@ impl Default for LottieStore {
             waker_slot,
             start_instant: std::time::Instant::now(),
             last_step: None,
+            visible: Mutex::new(Vec::new()),
+            live: Vec::new(),
         }
     }
 }
@@ -70,23 +85,11 @@ impl LottieStore {
         }
         if self.cache.is_none() {
             let mut cfg = LottieCacheConfig::default();
-            cfg.max_entries = 48;
+            cfg.max_entries = 24;
             cfg.max_bytes = 24 * 1024 * 1024;
+            cfg.limits.lottie.max_total_vertices = GIFT_MAX_TOTAL_VERTICES;
             self.cache = Some(LottieCache::with_config(waker, cfg));
         }
-    }
-
-    pub fn request(&mut self, path: PathBuf) {
-        if self.handles.contains_key(&path)
-            || self.pending_tgs.contains(&path)
-            || self.failed.contains(&path)
-        {
-            return;
-        }
-        // Always inspect magic bytes off the UI thread so `.tgs` files without
-        // a `.tgs` extension are still gzip-decompressed before Lottie loading.
-        self.pending_tgs.insert(path.clone());
-        let _ = self.tgs_tx.send(path);
     }
 
     pub fn drain(&mut self) -> bool {
@@ -100,6 +103,9 @@ impl LottieStore {
                         if let Some(ctrl) = handle.control() {
                             ctrl.set_looping(true);
                             ctrl.set_fps(30.0);
+                        }
+                        if !self.handles.contains_key(&path) {
+                            self.handle_order.push(path.clone());
                         }
                         self.handles.insert(path, handle);
                         changed = true;
@@ -131,10 +137,116 @@ impl LottieStore {
         self.handles.get(path).and_then(Lottie::animation).cloned()
     }
 
-    /// Steps only the currently visible Lottie animations at ~30 FPS using monotonic time.
-    /// `LottieControl::step` bumps `rev` directly so `canvas_with_live` repaints without
-    /// triggering a full UI tree rebuild.
-    pub fn step_visible<'a>(&mut self, paths: impl Iterator<Item = &'a Path>) {
+    /// Resets the per-view list of mounted gift cards. Called at the start of `gifts_grid`.
+    pub fn begin_visible_frame(&self) {
+        if let Ok(mut g) = self.visible.lock() {
+            g.clear();
+        }
+    }
+
+    /// Records a gift card that was actually built by the virtualized grid (visible rows only).
+    pub fn note_visible(&self, path: &Path) {
+        if let Ok(mut g) = self.visible.lock()
+            && !g.iter().any(|p| p == path)
+        {
+            g.push(path.to_path_buf());
+        }
+    }
+
+    pub fn is_live(&self, path: &Path) -> bool {
+        self.live.iter().any(|p| p == path)
+    }
+
+    /// Recomputes the live set (modal gift first, then visible grid cards up to the budget),
+    /// lazily loads only those animations, evicts off-screen handles and steps the live set
+    /// at ~30 FPS. Returns true when the live set changed and the view should be rebuilt.
+    pub fn sync_and_step(&mut self, modal: Option<PathBuf>) -> bool {
+        let mut desired: Vec<PathBuf> = Vec::with_capacity(MAX_LIVE_LOTTIES);
+        if let Some(p) = modal {
+            desired.push(p);
+        }
+        if let Ok(g) = self.visible.lock() {
+            for p in g.iter() {
+                if desired.len() >= MAX_LIVE_LOTTIES {
+                    break;
+                }
+                if !desired.iter().any(|d| d == p) {
+                    desired.push(p.clone());
+                }
+            }
+        }
+        let changed = desired != self.live;
+        self.live = desired;
+        for p in &self.live {
+            if !self.handles.contains_key(p)
+                && !self.pending_tgs.contains(p)
+                && !self.failed.contains(p)
+            {
+                self.pending_tgs.insert(p.clone());
+                let _ = self.tgs_tx.send(p.clone());
+            }
+        }
+        self.evict_handles();
+        self.step_live();
+        changed
+    }
+
+    /// Stops all animations and drops parsed handles when the Gifts tab is closed.
+    pub fn clear_live(&mut self) -> bool {
+        let changed = !self.live.is_empty() || !self.handles.is_empty();
+        self.live.clear();
+        if !self.handles.is_empty() {
+            if let Some(cache) = &self.cache {
+                for h in self.handles.values() {
+                    cache.evict(h.id());
+                }
+            }
+            self.handles.clear();
+            self.handle_order.clear();
+        }
+        changed
+    }
+
+    fn evict_handles(&mut self) {
+        if self.handles.len() <= MAX_LOTTIE_HANDLES {
+            return;
+        }
+        let mut keep: Vec<PathBuf> = self
+            .live
+            .iter()
+            .filter(|p| self.handles.contains_key(*p))
+            .cloned()
+            .collect();
+        for p in self.handle_order.iter().rev() {
+            if keep.len() >= MAX_LOTTIE_HANDLES {
+                break;
+            }
+            if self.handles.contains_key(p) && !keep.iter().any(|k| k == p) {
+                keep.push(p.clone());
+            }
+        }
+        let removed: Vec<PathBuf> = self
+            .handles
+            .keys()
+            .filter(|p| !keep.iter().any(|k| k == *p))
+            .cloned()
+            .collect();
+        for p in removed {
+            if let Some(h) = self.handles.remove(&p)
+                && let Some(cache) = &self.cache
+            {
+                cache.evict(h.id());
+            }
+        }
+        self.handle_order.retain(|p| self.handles.contains_key(p));
+    }
+
+    /// Steps the live animations at ~30 FPS using monotonic time. `LottieControl::step` bumps
+    /// `rev` directly so `canvas_with_live` repaints without triggering a full UI tree rebuild.
+    fn step_live(&mut self) {
+        if self.live.is_empty() {
+            return;
+        }
         let now_inst = std::time::Instant::now();
         if let Some(prev) = self.last_step
             && now_inst.duration_since(prev).as_millis() < 33
@@ -143,7 +255,7 @@ impl LottieStore {
         }
         self.last_step = Some(now_inst);
         let elapsed = now_inst.duration_since(self.start_instant).as_secs_f64();
-        for p in paths {
+        for p in &self.live {
             if let Some(ctrl) = self.handles.get(p).and_then(Lottie::control) {
                 ctrl.set_looping(true);
                 ctrl.set_fps(30.0);
@@ -302,3 +414,4 @@ fn decode_file(path: &Path, is_avatar: bool) -> Option<DecodedImage> {
         })
     }
 }
+
