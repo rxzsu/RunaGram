@@ -18,8 +18,7 @@ concurrency:
 
 env:
   RUNE_COMMIT: "080b6271e3f0d3e15b2d7c0a718265217a6a8084"
-  TDLIB_VERSION: "1.8.72"
-  TDLIB_RELEASE_TAG: "tdlib-v1.8.72-ba53e6a"
+  TDLIB_REPO: "rxzsu/tdjson-builds"
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -113,13 +112,25 @@ jobs:
       - name: Build release binary
         run: cargo build --manifest-path RunaGram/Cargo.toml --release
 
-      - name: Download prebuilt TDLib
+      - name: Download latest prebuilt TDLib (with SHA256 check)
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl.exe -fL --retry 3 --retry-delay 2 `
-            -o tdlib.zip `
-            https://github.com/${{ github.repository }}/releases/download/${{ env.TDLIB_RELEASE_TAG }}/tdlib-v${{ env.TDLIB_VERSION }}-windows-x64.zip
-          Expand-Archive -Path tdlib.zip -DestinationPath tdlib_extract -Force
+          $meta = gh release view --repo ${{ env.TDLIB_REPO }} --json tagName,assets | ConvertFrom-Json
+          $asset = $meta.assets | Where-Object { $_.name -like "tdlib-v*-windows-x64.zip" } | Select-Object -First 1
+          if (-not $asset) { throw "No windows-x64 zip found in $($meta.tagName)" }
+          Write-Host "Using TDLib release: $($meta.tagName) ($($asset.name))"
+          gh release download $meta.tagName --repo ${{ env.TDLIB_REPO }} --pattern $asset.name --pattern "SHA256SUMS" --dir tdlib_dl
+          $zipPath = Join-Path "tdlib_dl" $asset.name
+          $sumsLine = Get-Content "tdlib_dl/SHA256SUMS" | Where-Object { $_ -match [regex]::Escape($asset.name) } | Select-Object -First 1
+          if (-not $sumsLine) { throw "Missing SHA256 entry for $($asset.name)" }
+          $expected = ($sumsLine -split '\s+')[0].ToUpper()
+          $actual = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToUpper()
+          if ($expected -ne $actual) { throw "SHA256 mismatch: expected $expected, got $actual" }
+          Write-Host "SHA256 verified: $actual"
+          Expand-Archive -Path $zipPath -DestinationPath tdlib_extract -Force
+          "TDLIB_TAG=$($meta.tagName)" | Add-Content -Path $env:GITHUB_ENV
 
       - name: Package and upload release
         shell: pwsh
