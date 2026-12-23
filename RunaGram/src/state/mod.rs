@@ -3,13 +3,14 @@ mod events;
 mod media;
 mod profile;
 mod proxy;
+mod settings;
 mod sidebar;
 
 use crate::media::{ImageCache, LottieStore};
 use crate::proxy::{self as proxy_settings, ProxyType};
 use crate::tdlib::{
-    ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, GroupFullProfile, ProfileTab, TdClient,
-    TdEvent, UserFullProfile,
+    ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, GroupFullProfile, MeProfile, ProfileTab,
+    TdClient, TdEvent, UserFullProfile,
 };
 use rune::{Color, Live, TextEdit, Waker};
 use std::collections::{HashMap, HashSet};
@@ -149,9 +150,53 @@ pub struct MediaState {
     pub lightbox_path: Option<PathBuf>,
 }
 
-/// Модалка настроек прокси.
-pub struct ProxyState {
+/// Окно настроек: вкладки и данные аккаунта.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SettingsTab {
+    #[default]
+    Account,
+    Proxy,
+    About,
+}
+
+impl SettingsTab {
+    pub fn label(self) -> &'static str {
+        match self {
+            SettingsTab::Account => "Аккаунт",
+            SettingsTab::Proxy => "Прокси",
+            SettingsTab::About => "О приложении",
+        }
+    }
+}
+
+pub struct SettingsState {
     pub open: bool,
+    pub tab: SettingsTab,
+    pub me: Option<MeProfile>,
+    pub name_input: TextEdit,
+    pub bio_input: TextEdit,
+    pub name_loaded: bool,
+    pub bio_loaded: bool,
+    pub status: String,
+}
+
+impl Default for SettingsState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            tab: SettingsTab::Account,
+            me: None,
+            name_input: TextEdit::new(""),
+            bio_input: TextEdit::new(""),
+            name_loaded: false,
+            bio_loaded: false,
+            status: String::new(),
+        }
+    }
+}
+
+/// Форма прокси на вкладке настроек.
+pub struct ProxyState {
     pub proxy_type: ProxyType,
     pub server: TextEdit,
     pub port: TextEdit,
@@ -165,7 +210,6 @@ impl Default for ProxyState {
     fn default() -> Self {
         let p = proxy_settings::load_proxy_settings();
         Self {
-            open: false,
             proxy_type: p.proxy_type,
             server: TextEdit::new(p.server),
             port: TextEdit::new(p.port.to_string()),
@@ -188,6 +232,7 @@ pub struct State {
     pub chat: ChatState,
     pub profile: ProfileState,
     pub media: MediaState,
+    pub settings: SettingsState,
     pub proxy: ProxyState,
 }
 
@@ -204,6 +249,7 @@ impl Default for State {
             chat: ChatState::default(),
             profile: ProfileState::default(),
             media: MediaState::default(),
+            settings: SettingsState::default(),
             proxy: ProxyState::default(),
         }
     }

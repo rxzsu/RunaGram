@@ -391,5 +391,52 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
     })
 }
 
+pub(super) fn parse_me(user: &Value) -> Option<MeProfile> {
+    let id = user.get("id")?.as_i64()?;
+    let first_name = user
+        .get("first_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let last_name = user
+        .get("last_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let username = user
+        .get("usernames")
+        .and_then(|u| u.get("active_usernames"))
+        .and_then(|a| a.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+            user.get("usernames")
+                .and_then(|u| u.get("editable_username"))
+                .and_then(|v| v.as_str())
+        })
+        .unwrap_or("")
+        .to_string();
+    let phone = user
+        .get("phone_number")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let (photo_file_id, photo_path) = user
+        .get("profile_photo")
+        .and_then(|p| p.get("small"))
+        .map(extract_td_file)
+        .map(|(fid, path, _)| (fid, path))
+        .unwrap_or((None, None));
+    Some(MeProfile {
+        id,
+        first_name,
+        last_name,
+        username,
+        phone,
+        photo_file_id,
+        photo_path,
+    })
+}
+
 mod updates;
 pub(crate) use updates::parse_update;

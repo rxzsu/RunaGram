@@ -67,8 +67,38 @@ impl TdClient {
         }));
     }
 
-    pub fn load_chats(&self, limit: i32) {
+    pub fn get_me(&self) {
         self.send_json(json!({
+            "@type": "getMe",
+            "@extra": "me"
+        }));
+    }
+
+    pub fn set_name(&self, first_name: &str, last_name: &str) {
+        self.send_json(json!({
+            "@type": "setName",
+            "first_name": first_name,
+            "last_name": last_name,
+            "@extra": "setName"
+        }));
+    }
+
+    pub fn set_bio(&self, bio: &str) {
+        self.send_json(json!({
+            "@type": "setBio",
+            "bio": bio,
+            "@extra": "setBio"
+        }));
+    }
+
+    pub fn disable_proxy(&self) {
+        self.send_json(json!({
+            "@type": "disableProxy",
+            "@extra": "disableProxy"
+        }));
+    }
+
+    pub fn load_chats(&self, limit: i32) {        self.send_json(json!({
             "@type": "loadChats",
             "@extra": "loadChats",
             "chat_list": { "@type": "chatListMain" },

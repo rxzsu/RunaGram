@@ -14,6 +14,17 @@ impl State {
         if need_avatar {
             self.media.images.request(path.clone(), true);
         }
+        if self
+            .settings
+            .me
+            .as_ref()
+            .is_some_and(|m| m.photo_file_id == Some(file_id))
+        {
+            if let Some(me) = self.settings.me.as_mut() {
+                me.photo_path = Some(path.clone());
+            }
+            self.media.images.request(path.clone(), true);
+        }
         let mut need_photo = false;
         for msgs in self.chat.messages.values_mut() {
             for msg in msgs.iter_mut() {
@@ -203,7 +214,14 @@ impl State {
                 if !info.bio.is_empty() {
                     self.profile.user_bios.insert(user_id, info.bio.clone());
                 }
+                let bio = info.bio.clone();
                 self.profile.user_full_profiles.insert(user_id, info);
+                if self.settings.me.as_ref().is_some_and(|m| m.id == user_id)
+                    && !self.settings.bio_loaded
+                {
+                    self.settings.bio_input = TextEdit::new(bio);
+                    self.settings.bio_loaded = true;
+                }
             }
             TdEvent::GroupFullInfo { chat_id, info } => {
                 self.profile.group_full_profiles.insert(chat_id, info);
@@ -372,6 +390,26 @@ impl State {
             }
             TdEvent::PublicChatsFound { chat_ids } => {
                 self.sidebar.public_chat_ids = chat_ids;
+            }
+            TdEvent::Me(me) => {
+                if let Some(p) = &me.photo_path {
+                    self.media.images.request(p.clone(), true);
+                } else if let Some(fid) = me.photo_file_id {
+                    self.request_file(fid, 4);
+                }
+                if !self.settings.name_loaded {
+                    let full = format!("{} {}", me.first_name, me.last_name);
+                    self.settings.name_input = TextEdit::new(full.trim());
+                    self.settings.name_loaded = true;
+                }
+                let me_id = me.id;
+                self.settings.me = Some(me);
+                if let Some(td) = &self.td {
+                    td.get_user_full_info(me_id);
+                }
+            }
+            TdEvent::AccountStatus(msg) => {
+                self.settings.status = msg;
             }
             TdEvent::Error(err) => {
                 self.status_hint = err;

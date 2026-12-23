@@ -1,6 +1,6 @@
 use crate::bubble::tg_checkmarks;
 use crate::format;
-use crate::state::{ChatFilter, State, tg_blue};
+use crate::state::{ChatFilter, SettingsTab, State, tg_blue};
 use rune::tok::{self, Theme, motion, radius, type_};
 use rune::{
     Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, Transition, col, el, row, text,
@@ -69,9 +69,9 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                 .justify_between()
                 .child(text("Чаты").font(type_::TITLE).color(t.text))
                 .child(
-                    el().key("proxy-open-btn")
+                    el().key("settings-open-btn")
                         .role("button")
-                        .label("Настройки прокси")
+                        .label("Настройки")
                         .px(10.0)
                         .h(28.0)
                         .radius(14.0)
@@ -80,11 +80,8 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                         .press_scale(0.94)
                         .motion(motion::SNAPPY)
                         .center()
-                        .child(text("Прокси").font(type_::LABEL).color(t.text_secondary))
-                        .on_press(|s: &mut State| {
-                            s.proxy.status.clear();
-                            s.proxy.open = true;
-                        }),
+                        .child(text("Настройки").font(type_::LABEL).color(t.text_secondary))
+                        .on_press(|s: &mut State| s.open_settings(SettingsTab::Account)),
                 ),
         )
         .child(

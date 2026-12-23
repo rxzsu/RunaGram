@@ -773,10 +773,24 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             events.push(TdEvent::PublicChatsFound { chat_ids });
                         }
                     }
+                    Some("user") => {
+                        if val.get("@extra").and_then(|v| v.as_str()) == Some("me")
+                            && let Some(me) = parse_me(val)
+                        {
+                            events.push(TdEvent::Me(me));
+                        }
+                    }
+                    Some("ok") => {
+                        let extra = val.get("@extra").and_then(|v| v.as_str());
+                        if matches!(extra, Some("setName" | "setBio")) {
+                            events.push(TdEvent::AccountStatus("Сохранено".into()));
+                        }
+                    }
                     Some("error") => {
                         let code = val.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
-                        let is_load_chats_end = code == 404
-                            && val.get("@extra").and_then(|v| v.as_str()) == Some("loadChats");
+                        let extra = val.get("@extra").and_then(|v| v.as_str());
+                        let is_load_chats_end = code == 404 && extra == Some("loadChats");
+                        let is_account_save = matches!(extra, Some("setName" | "setBio"));
                         if !is_load_chats_end {
                             let msg = val
                                 .get("message")
@@ -784,7 +798,11 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                 .unwrap_or("TDLib error")
                                 .to_string();
                             eprintln!("[TDLib] error: {msg}");
-                            events.push(TdEvent::Error(msg));
+                            if is_account_save {
+                                events.push(TdEvent::AccountStatus(format!("Ошибка: {msg}")));
+                            } else {
+                                events.push(TdEvent::Error(msg));
+                            }
                         }
                     }
         _ => {}

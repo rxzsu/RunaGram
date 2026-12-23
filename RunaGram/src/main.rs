@@ -8,6 +8,7 @@ mod overlays;
 mod paths;
 mod profile_panel;
 mod proxy;
+mod settings_panel;
 mod sidebar;
 mod state;
 mod tdlib;
@@ -73,8 +74,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     {
         body_stack = body_stack.child(modal);
     }
-    if s.proxy.open {
-        body_stack = body_stack.child(overlays::proxy_modal(s));
+    if s.settings.open {
+        body_stack = body_stack.child(settings_panel::settings_modal(s));
     }
     let active_title = s
         .chat
@@ -91,8 +92,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 if s.media.lightbox_path.take().is_some() {
                     return true;
                 }
-                if s.proxy.open {
-                    s.proxy.open = false;
+                if s.settings.open {
+                    s.close_settings();
                     return true;
                 }
                 if s.chat.chat_search_open {

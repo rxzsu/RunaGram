@@ -1,8 +1,8 @@
 //! Headless screenshot fixtures used exclusively via `--snap <path>.png --scene <name>`.
 //! Never called during normal app startup.
 
-use crate::state::{Screen, State};
-use crate::tdlib::{ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, ReactionInfo};
+use crate::state::{Screen, SettingsTab, State};
+use crate::tdlib::{ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, MeProfile, ReactionInfo};
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("auth", auth_scene),
@@ -11,6 +11,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("profile", profile_scene),
     ("gift", gift_scene),
     ("proxy", proxy_scene),
+    ("settings", settings_scene),
+    ("about", about_scene),
 ];
 
 fn auth_scene(s: &mut State) {
@@ -39,7 +41,39 @@ fn gift_scene(s: &mut State) {
 
 fn proxy_scene(s: &mut State) {
     demo_chats(s);
-    s.proxy.open = true;
+    s.open_settings(SettingsTab::Proxy);
+}
+
+fn settings_scene(s: &mut State) {
+    demo_chats(s);
+    let me = MeProfile {
+        id: 100,
+        first_name: "Pavel".into(),
+        last_name: "Durov".into(),
+        username: "durov".into(),
+        phone: "+7 999 000-00-00".into(),
+        photo_file_id: None,
+        photo_path: None,
+    };
+    s.profile.user_full_profiles.insert(
+        me.id,
+        crate::tdlib::UserFullProfile {
+            bio: "Нативный Telegram-клиент на Rust и Rune.".into(),
+            birthdate: String::new(),
+        },
+    );
+    s.settings.me = Some(me);
+    s.settings.name_input = rune::TextEdit::new("Pavel Durov");
+    s.settings.bio_input = rune::TextEdit::new("Нативный Telegram-клиент на Rust и Rune.");
+    s.settings.name_loaded = true;
+    s.settings.bio_loaded = true;
+    s.settings.open = true;
+    s.settings.tab = SettingsTab::Account;
+}
+
+fn about_scene(s: &mut State) {
+    demo_chats(s);
+    s.open_settings(SettingsTab::About);
 }
 
 fn demo_chats(s: &mut State) {

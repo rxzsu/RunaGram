@@ -1,4 +1,4 @@
-use crate::state::{State, tg_blue};
+use crate::state::{SettingsTab, State, tg_blue};
 use rune::tok::{Theme, motion, radius, type_};
 use rune::{Color, El, col, el, row, text, text_input};
 
@@ -47,8 +47,7 @@ pub fn auth_card(t: Theme, title: &str, subtitle: &str, body: El) -> El {
                             .color(t.text_secondary),
                     )
                     .on_press(|s: &mut State| {
-                        s.proxy.status.clear();
-                        s.proxy.open = true;
+                        s.open_settings(SettingsTab::Proxy);
                     }),
             ),
         );

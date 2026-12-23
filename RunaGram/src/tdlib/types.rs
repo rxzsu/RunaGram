@@ -247,7 +247,20 @@ pub enum TdEvent {
     PublicChatsFound {
         chat_ids: Vec<i64>,
     },
+    Me(MeProfile),
+    AccountStatus(String),
     Error(String),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct MeProfile {
+    pub id: i64,
+    pub first_name: String,
+    pub last_name: String,
+    pub username: String,
+    pub phone: String,
+    pub photo_file_id: Option<i32>,
+    pub photo_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]

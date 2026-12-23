@@ -159,6 +159,10 @@ impl TdClient {
                             if let Ok(c_req) = CString::new(req.to_string()) {
                                 unsafe { rx_send(rx_client_id, c_req.as_ptr()) };
                             }
+                        } else {
+                            for ev in parse_update(&val) {
+                                emit(ev);
+                            }
                         }
                     }
                     _ => {
