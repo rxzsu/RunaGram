@@ -1,0 +1,274 @@
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct TdConfig {
+    pub api_id: i32,
+    pub api_hash: String,
+    #[serde(default)]
+    pub use_test_dc: bool,
+    #[serde(default = "default_db_dir")]
+    pub database_directory: String,
+    #[serde(default = "default_files_dir")]
+    pub files_directory: String,
+}
+
+fn default_db_dir() -> String {
+    "tdlib_data".to_string()
+}
+
+fn default_files_dir() -> String {
+    "tdlib_files".to_string()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChatKind {
+    #[default]
+    Private,
+    Group,
+    Channel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ProfileTab {
+    #[default]
+    Gifts,
+    Media,
+    Files,
+    Voice,
+    Links,
+}
+
+impl ProfileTab {
+    pub fn key(self) -> &'static str {
+        match self {
+            ProfileTab::Gifts => "gifts",
+            ProfileTab::Media => "media",
+            ProfileTab::Files => "files",
+            ProfileTab::Voice => "voice",
+            ProfileTab::Links => "links",
+        }
+    }
+
+    pub fn from_key(s: &str) -> Option<Self> {
+        match s {
+            "gifts" => Some(ProfileTab::Gifts),
+            "media" => Some(ProfileTab::Media),
+            "files" => Some(ProfileTab::Files),
+            "voice" => Some(ProfileTab::Voice),
+            "links" => Some(ProfileTab::Links),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ProfileTab::Gifts => "Подарки",
+            ProfileTab::Media => "Медиа",
+            ProfileTab::Files => "Файлы",
+            ProfileTab::Voice => "ГС",
+            ProfileTab::Links => "Ссылки",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct GiftItem {
+    pub id: String,
+    pub title: String,
+    pub emoji: String,
+    pub star_count: i64,
+    pub number: i32,
+    pub is_upgraded: bool,
+    pub is_tgs: bool,
+    pub is_private: bool,
+    pub date: i64,
+    pub text: String,
+    pub sender_user_id: Option<i64>,
+    pub sender_chat_id: Option<i64>,
+    pub sticker_file_id: Option<i32>,
+    pub sticker_path: Option<PathBuf>,
+    pub thumb_file_id: Option<i32>,
+    pub thumb_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct UserFullProfile {
+    pub bio: String,
+    pub birthdate: String,
+    pub gift_count: i32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct GroupFullProfile {
+    pub description: String,
+    pub member_count: i32,
+    pub gift_count: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatFolderInfo {
+    pub id: i32,
+    pub title: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatSummary {
+    pub id: i64,
+    pub user_id: Option<i64>,
+    pub supergroup_id: Option<i64>,
+    pub basic_group_id: Option<i64>,
+    pub kind: ChatKind,
+    pub title: String,
+    pub last_message: String,
+    pub unread_count: i32,
+    pub order: i64,
+    pub is_pinned: bool,
+    pub folder_positions: HashMap<i32, (i64, bool)>,
+    pub last_read_outbox_message_id: i64,
+    pub photo_file_id: Option<i32>,
+    pub photo_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ReactionInfo {
+    pub emoji: String,
+    pub count: i32,
+    pub is_chosen: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatMessage {
+    pub id: i64,
+    pub chat_id: i64,
+    pub sender_user_id: Option<i64>,
+    pub sender_chat_id: Option<i64>,
+    pub text: String,
+    pub date: i64,
+    pub is_outgoing: bool,
+    pub photo_file_id: Option<i32>,
+    pub photo_path: Option<PathBuf>,
+    pub media_kind: Option<String>,
+    pub file_name: Option<String>,
+    pub file_size: Option<i64>,
+    pub duration: Option<i32>,
+    pub video_file_id: Option<i32>,
+    pub video_path: Option<PathBuf>,
+    pub reply_to_message_id: Option<i64>,
+    pub reactions: Vec<ReactionInfo>,
+}
+
+#[derive(Debug, Clone)]
+pub enum TdEvent {
+    AuthState(AuthStateEvent),
+    ChatUpdate(ChatSummary),
+    MessagesLoaded {
+        chat_id: i64,
+        messages: Vec<ChatMessage>,
+        is_empty: bool,
+    },
+    NewMessage(ChatMessage),
+    MessageSendSucceeded {
+        old_message_id: i64,
+        message: ChatMessage,
+    },
+    FileDownloaded {
+        file_id: i32,
+        path: PathBuf,
+    },
+    FileProgress {
+        file_id: i32,
+        downloaded: i64,
+        total: i64,
+    },
+    UserStatus {
+        user_id: i64,
+        status: String,
+    },
+    UserBio {
+        user_id: i64,
+        bio: String,
+    },
+    UserIdentity {
+        user_id: i64,
+        name: String,
+        username: String,
+        phone: String,
+    },
+    UserFullInfo {
+        user_id: i64,
+        info: UserFullProfile,
+    },
+    GroupFullInfo {
+        chat_id: i64,
+        info: GroupFullProfile,
+    },
+    ReceivedGifts {
+        owner_chat_id: i64,
+        total_count: i32,
+        gifts: Vec<GiftItem>,
+    },
+    ProfileTabMessages {
+        chat_id: i64,
+        tab: ProfileTab,
+        messages: Vec<ChatMessage>,
+    },
+    ChatPosition {
+        chat_id: i64,
+        folder_id: Option<i32>,
+        order: i64,
+        is_pinned: bool,
+    },
+    ChatFoldersUpdated(Vec<ChatFolderInfo>),
+    ChatLastMessage {
+        chat_id: i64,
+        text: String,
+        order: Option<i64>,
+        is_pinned: Option<bool>,
+    },
+    ChatUnreadCount {
+        chat_id: i64,
+        unread_count: i32,
+    },
+    ChatReadOutbox {
+        chat_id: i64,
+        last_read_outbox_message_id: i64,
+    },
+    PinnedMessage {
+        chat_id: i64,
+        message: ChatMessage,
+    },
+    ChatAction {
+        chat_id: i64,
+        action: Option<String>,
+    },
+    MessagesDeleted {
+        chat_id: i64,
+        message_ids: Vec<i64>,
+    },
+    MessageReactions {
+        chat_id: i64,
+        message_id: i64,
+        reactions: Vec<ReactionInfo>,
+    },
+    ChatSearchResults {
+        chat_id: i64,
+        message_ids: Vec<i64>,
+        messages: Vec<ChatMessage>,
+    },
+    PublicChatsFound {
+        chat_ids: Vec<i64>,
+    },
+    Error(String),
+}
+
+#[derive(Debug, Clone)]
+pub enum AuthStateEvent {
+    WaitPhoneNumber,
+    WaitCode,
+    WaitPassword,
+    WaitOtherDeviceConfirmation(String),
+    Ready,
+    Closed,
+}

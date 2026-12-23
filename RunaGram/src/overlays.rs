@@ -10,8 +10,8 @@ use std::path::PathBuf;
 
 pub fn photo_lightbox(s: &State, path: &PathBuf) -> El {
     let t = tok::theme(true);
-    let image_el = if let Some(decoded) = s.images.get(path, false) {
-        let (pw, ph) = s.images.fit_size(path, 960.0, 620.0);
+    let image_el = if let Some(decoded) = s.media.images.get(path, false) {
+        let (pw, ph) = s.media.images.fit_size(path, 960.0, 620.0);
         el().key("lightbox-img")
             .size(pw, ph)
             .radius(12.0)
@@ -44,7 +44,7 @@ pub fn photo_lightbox(s: &State, path: &PathBuf) -> El {
         .motion(motion::SNAPPY)
         .center()
         .child(text("Esc  ·  Закрыть").font(type_::LABEL).color(Color::WHITE))
-        .on_press(|s: &mut State| s.lightbox_path = None);
+        .on_press(|s: &mut State| s.media.lightbox_path = None);
 
     col()
         .key("lightbox-overlay")
@@ -54,7 +54,7 @@ pub fn photo_lightbox(s: &State, path: &PathBuf) -> El {
         .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xD8))
         .transition(Transition::opacity())
         .motion(motion::SNAPPY)
-        .on_press(|s: &mut State| s.lightbox_path = None)
+        .on_press(|s: &mut State| s.media.lightbox_path = None)
         .child(
             row()
                 .w_full()
@@ -80,9 +80,9 @@ pub fn proxy_modal(s: &State) -> El {
     let type_tabs = row()
         .w_full()
         .gap(6.0)
-        .child(type_tab(s.proxy_type, ProxyType::Socks5, t))
-        .child(type_tab(s.proxy_type, ProxyType::Http, t))
-        .child(type_tab(s.proxy_type, ProxyType::Mtproto, t));
+        .child(type_tab(s.proxy.proxy_type, ProxyType::Socks5, t))
+        .child(type_tab(s.proxy.proxy_type, ProxyType::Http, t))
+        .child(type_tab(s.proxy.proxy_type, ProxyType::Mtproto, t));
 
     let server_row = row()
         .w_full()
@@ -96,9 +96,9 @@ pub fn proxy_modal(s: &State) -> El {
                     "proxy-server",
                     "Сервер прокси",
                     "127.0.0.1",
-                    &s.proxy_server,
+                    &s.proxy.server,
                     t,
-                    |s: &mut State| &mut s.proxy_server,
+                    |s: &mut State| &mut s.proxy.server,
                 )),
         )
         .child(
@@ -110,13 +110,13 @@ pub fn proxy_modal(s: &State) -> El {
                     "proxy-port",
                     "Порт прокси",
                     "1080",
-                    &s.proxy_port,
+                    &s.proxy.port,
                     t,
-                    |s: &mut State| &mut s.proxy_port,
+                    |s: &mut State| &mut s.proxy.port,
                 )),
         );
 
-    let creds = if s.proxy_type == ProxyType::Mtproto {
+    let creds = if s.proxy.proxy_type == ProxyType::Mtproto {
         col()
             .w_full()
             .gap(4.0)
@@ -125,9 +125,9 @@ pub fn proxy_modal(s: &State) -> El {
                 "proxy-secret",
                 "MTProto Secret",
                 "dd...",
-                &s.proxy_secret,
+                &s.proxy.secret,
                 t,
-                |s: &mut State| &mut s.proxy_secret,
+                |s: &mut State| &mut s.proxy.secret,
             ))
     } else {
         row()
@@ -142,9 +142,9 @@ pub fn proxy_modal(s: &State) -> El {
                         "proxy-user",
                         "Логин прокси",
                         "опционально",
-                        &s.proxy_user,
+                        &s.proxy.user,
                         t,
-                        |s: &mut State| &mut s.proxy_user,
+                        |s: &mut State| &mut s.proxy.user,
                     )),
             )
             .child(
@@ -156,17 +156,17 @@ pub fn proxy_modal(s: &State) -> El {
                         "proxy-pass",
                         "Пароль прокси",
                         "опционально",
-                        &s.proxy_pass,
+                        &s.proxy.pass,
                         t,
-                        |s: &mut State| &mut s.proxy_pass,
+                        |s: &mut State| &mut s.proxy.pass,
                     )),
             )
     };
 
-    let status_el = if s.proxy_status.is_empty() {
+    let status_el = if s.proxy.status.is_empty() {
         el().size(0.0, 0.0)
     } else {
-        text(s.proxy_status.clone())
+        text(s.proxy.status.clone())
             .font(type_::LABEL)
             .color(tg_blue())
     };
@@ -188,7 +188,7 @@ pub fn proxy_modal(s: &State) -> El {
                 .motion(motion::SNAPPY)
                 .center()
                 .child(text("Отмена").font(type_::LABEL).color(t.text))
-                .on_press(|s: &mut State| s.proxy_open = false),
+                .on_press(|s: &mut State| s.proxy.open = false),
         )
         .child(
             el().key("proxy-save")
@@ -234,7 +234,7 @@ pub fn proxy_modal(s: &State) -> El {
         .transition(Transition::opacity())
         .motion(motion::SNAPPY)
         .center()
-        .on_press(|s: &mut State| s.proxy_open = false)
+        .on_press(|s: &mut State| s.proxy.open = false)
         .child(card)
 }
 
@@ -255,7 +255,7 @@ fn type_tab(active: ProxyType, kind: ProxyType, t: Theme) -> El {
                 .font(type_::LABEL)
                 .color(if selected { Color::WHITE } else { t.text_secondary }),
         )
-        .on_press(move |s: &mut State| s.proxy_type = kind)
+        .on_press(move |s: &mut State| s.proxy.proxy_type = kind)
 }
 
 fn modal_input(
@@ -282,23 +282,23 @@ fn modal_input(
 
 pub fn gift_modal(s: &State, chat_id: i64, idx: usize) -> Option<El> {
     let t = tok::theme(true);
-    let (_, list) = s.gifts.get(&chat_id)?;
+    let (_, list) = s.profile.gifts.get(&chat_id)?;
     let g = list.get(idx)?;
 
     let visual = if let Some(p) = &g.sticker_path
-        && let Some(ctrl) = s.lottie.control(p)
+        && let Some(ctrl) = s.media.lottie.control(p)
     {
         el().size(120.0, 120.0)
             .child(lottie_fit(&ctrl, VectorFit::Contain).w_full().h_full())
     } else if let Some(p) = &g.thumb_path
-        && let Some(decoded) = s.images.get(p, true).or_else(|| s.images.get(p, false))
+        && let Some(decoded) = s.media.images.get(p, true).or_else(|| s.media.images.get(p, false))
     {
         el().size(120.0, 120.0)
             .radius(16.0)
             .clip_rounded(16.0)
             .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
     } else if let Some(p) = &g.sticker_path
-        && let Some(anim) = s.lottie.animation(p)
+        && let Some(anim) = s.media.lottie.animation(p)
     {
         el().size(120.0, 120.0)
             .child(lottie_static(anim, 0.0, VectorFit::Contain).w_full().h_full())
@@ -329,17 +329,19 @@ pub fn gift_modal(s: &State, chat_id: i64, idx: usize) -> Option<El> {
             .child(text("Аноним").font(type_::BODY).color(tg_blue()))
     } else if let Some(uid) = g.sender_user_id {
         let name = s
+            .profile
             .user_names
             .get(&uid)
             .cloned()
             .unwrap_or_else(|| "Пользователь".into());
         let avatar_path = s
+            .sidebar
             .chats
             .values()
             .find(|c| c.user_id == Some(uid))
             .and_then(|c| c.photo_path.as_ref());
         let avatar = if let Some(p) = avatar_path
-            && let Some(decoded) = s.images.get(p, true)
+            && let Some(decoded) = s.media.images.get(p, true)
         {
             el().size(24.0, 24.0)
                 .radius(12.0)
@@ -366,12 +368,13 @@ pub fn gift_modal(s: &State, chat_id: i64, idx: usize) -> Option<El> {
     } else {
         let cid = g.sender_chat_id.unwrap_or(0);
         let name = s
+            .sidebar
             .chats
             .get(&cid)
             .map(|c| c.title.clone())
             .unwrap_or_else(|| "Чат".into());
-        let avatar = if let Some(p) = s.chats.get(&cid).and_then(|c| c.photo_path.as_ref())
-            && let Some(decoded) = s.images.get(p, true)
+        let avatar = if let Some(p) = s.sidebar.chats.get(&cid).and_then(|c| c.photo_path.as_ref())
+            && let Some(decoded) = s.media.images.get(p, true)
         {
             el().size(24.0, 24.0)
                 .radius(12.0)
@@ -470,7 +473,7 @@ pub fn gift_modal(s: &State, chat_id: i64, idx: usize) -> Option<El> {
                             .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
                             .center()
                             .child(text("✕").font(type_::LABEL).color(t.text_secondary))
-                            .on_press(|s: &mut State| s.selected_gift = None),
+                            .on_press(|s: &mut State| s.profile.selected_gift = None),
                     ),
                 )
                 .child(visual)
@@ -495,7 +498,7 @@ pub fn gift_modal(s: &State, chat_id: i64, idx: usize) -> Option<El> {
                         .motion(motion::SNAPPY)
                         .center()
                         .child(text("OK").font(type_::BODY).color(Color::WHITE))
-                        .on_press(|s: &mut State| s.selected_gift = None),
+                        .on_press(|s: &mut State| s.profile.selected_gift = None),
                 ),
         );
 
@@ -508,7 +511,7 @@ pub fn gift_modal(s: &State, chat_id: i64, idx: usize) -> Option<El> {
             .transition(Transition::opacity())
             .motion(motion::SNAPPY)
             .center()
-            .on_press(|s: &mut State| s.selected_gift = None)
+            .on_press(|s: &mut State| s.profile.selected_gift = None)
             .child(card),
     )
 }

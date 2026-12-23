@@ -1,0 +1,331 @@
+use super::*;
+use crate::tdlib::ReactionInfo;
+use rune::Tx;
+
+impl State {
+    pub fn select_chat(&mut self, chat_id: i64) {
+        self.chat.selected_chat = Some(chat_id);
+        self.chat.selected_msg = None;
+        self.profile.selected_gift = None;
+        self.media.lottie.trim_unused();
+        self.chat.reply_to = None;
+        self.chat.editing = None;
+        self.chat.chat_search_open = false;
+        self.chat.chat_search_matches.clear();
+        self.chat.chat_search_index = 0;
+        self.chat.chat_search_last_query.clear();
+        self.chat.chat_search_input = TextEdit::new("");
+        self.chat.scroll_btn_opacity.set(0.0);
+        self.chat.scroll_btn_scale.set(0.75);
+        if let Some(td) = &self.td {
+            td.get_chat_history(chat_id, 0, 40);
+            td.get_chat_pinned_message(chat_id);
+        }
+        self.request_profile_data(chat_id);
+        self.mark_chat_read(chat_id);
+    }
+
+    pub fn mark_chat_read(&mut self, chat_id: i64) {
+        let ids: Vec<i64> = self
+            .chat
+            .messages
+            .get(&chat_id)
+            .map(|list| {
+                list.iter()
+                    .rev()
+                    .take(25)
+                    .filter(|m| m.id > 0 && !m.is_outgoing)
+                    .map(|m| m.id)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(td) = &self.td
+            && !ids.is_empty()
+        {
+            td.view_messages(chat_id, ids);
+        }
+        if let Some(c) = self.sidebar.chats.get_mut(&chat_id)
+            && c.unread_count > 0
+        {
+            c.unread_count = 0;
+        }
+    }
+
+    pub fn load_older_messages(&mut self, chat_id: i64) {
+        if self.chat.loading_more.contains(&chat_id)
+            || self.chat.history_exhausted.contains(&chat_id)
+        {
+            return;
+        }
+        let Some(oldest_id) = self
+            .chat
+            .messages
+            .get(&chat_id)
+            .and_then(|list| list.iter().find(|m| m.id > 0))
+            .map(|m| m.id)
+        else {
+            return;
+        };
+        if let Some(td) = &self.td {
+            self.chat.loading_more.insert(chat_id);
+            td.get_chat_history(chat_id, oldest_id, 40);
+        }
+    }
+
+    pub fn maybe_send_typing(&mut self) {
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        if self.chat.composer.text.trim().is_empty() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let should_send = match self.chat.last_typing_sent {
+            Some((prev_chat, at)) if prev_chat == chat_id => {
+                now.duration_since(at).as_secs_f32() >= 4.0
+            }
+            _ => true,
+        };
+        if should_send {
+            self.chat.last_typing_sent = Some((chat_id, now));
+            if let Some(td) = &self.td {
+                td.send_chat_action(chat_id, "chatActionTyping");
+            }
+        }
+    }
+
+    pub fn toggle_reaction(&mut self, chat_id: i64, msg_id: i64, emoji: &str) {
+        let Some(entry) = self.chat.messages.get_mut(&chat_id) else {
+            return;
+        };
+        let Some(msg) = entry.iter_mut().find(|m| m.id == msg_id) else {
+            return;
+        };
+        let mut removing = false;
+        if let Some(r) = msg.reactions.iter_mut().find(|r| r.emoji == emoji) {
+            if r.is_chosen {
+                r.is_chosen = false;
+                r.count -= 1;
+                removing = true;
+            } else {
+                r.is_chosen = true;
+                r.count += 1;
+            }
+        } else {
+            msg.reactions.push(ReactionInfo {
+                emoji: emoji.to_string(),
+                count: 1,
+                is_chosen: true,
+            });
+        }
+        msg.reactions.retain(|r| r.count > 0);
+        if msg_id > 0
+            && let Some(td) = &self.td
+        {
+            if removing {
+                td.remove_reaction(chat_id, msg_id, emoji);
+            } else {
+                td.add_reaction(chat_id, msg_id, emoji);
+            }
+        }
+    }
+
+    pub fn run_chat_search(&mut self) {
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        let q = self.chat.chat_search_input.text.trim().to_string();
+        if q.is_empty() {
+            self.chat.chat_search_last_query.clear();
+            self.chat.chat_search_matches.clear();
+            self.chat.chat_search_index = 0;
+            return;
+        }
+        self.chat.chat_search_last_query = q.clone();
+        // Immediate local match while TDLib fetches full server history.
+        let ql = q.to_lowercase();
+        if let Some(list) = self.chat.messages.get(&chat_id) {
+            let ids: Vec<i64> = list
+                .iter()
+                .rev()
+                .filter(|m| m.text.to_lowercase().contains(&ql))
+                .map(|m| m.id)
+                .collect();
+            if !ids.is_empty() {
+                self.chat.chat_search_matches = ids;
+                self.chat.chat_search_index = 0;
+            }
+        }
+        if let Some(td) = &self.td {
+            td.search_chat_messages(chat_id, &q);
+        }
+    }
+
+    pub fn sender_display_name(&self, msg: &ChatMessage) -> String {
+        if msg.is_outgoing {
+            return "Вы".into();
+        }
+        if let Some(uid) = msg.sender_user_id
+            && let Some(name) = self.profile.user_names.get(&uid)
+            && !name.is_empty()
+        {
+            return name.clone();
+        }
+        if let Some(cid) = msg.sender_chat_id
+            && let Some(chat) = self.sidebar.chats.get(&cid)
+        {
+            return chat.title.clone();
+        }
+        if let Some(chat) = self.sidebar.chats.get(&msg.chat_id) {
+            return chat.title.clone();
+        }
+        "Сообщение".into()
+    }
+
+    pub fn jump_to_message(&mut self, msg_id: i64, tx: &mut Tx) {
+        self.chat.reply_highlight_msg = Some((msg_id, std::time::Instant::now()));
+        let render_key = self
+            .chat
+            .stable_msg_keys
+            .get(&msg_id)
+            .copied()
+            .unwrap_or(msg_id);
+        tx.release_stick_bottom("messages");
+        tx.scroll_center_in("messages", format!("msg-{render_key}"));
+    }
+
+    pub fn step_chat_search(&mut self, delta: isize, tx: &mut Tx) {
+        let len = self.chat.chat_search_matches.len();
+        if len == 0 {
+            return;
+        }
+        let next =
+            (self.chat.chat_search_index as isize + delta).rem_euclid(len as isize) as usize;
+        self.chat.chat_search_index = next;
+        let msg_id = self.chat.chat_search_matches[next];
+        let render_key = self
+            .chat
+            .stable_msg_keys
+            .get(&msg_id)
+            .copied()
+            .unwrap_or(msg_id);
+        tx.scroll_center_in("messages", format!("msg-{render_key}"));
+    }
+
+    pub fn send_attached_files(&mut self, paths: Vec<PathBuf>, tx: &mut Tx) {
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        let caption = self.chat.composer.text.trim().to_string();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let mut last_temp_id = None;
+        for (idx, path) in paths.into_iter().enumerate() {
+            let cap = if idx == 0 { caption.as_str() } else { "" };
+            let path_str = path.to_string_lossy().to_string();
+            let file_name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Файл".into());
+            let file_size = std::fs::metadata(&path).ok().map(|m| m.len() as i64);
+            let lower = path_str.to_lowercase();
+            let is_image = lower.ends_with(".png")
+                || lower.ends_with(".jpg")
+                || lower.ends_with(".jpeg")
+                || lower.ends_with(".webp");
+            if is_image {
+                self.media.images.request(path.clone(), false);
+            }
+            let temp_id = self.chat.next_temp_id;
+            self.chat.next_temp_id -= 1;
+            last_temp_id = Some(temp_id);
+            self.chat.messages.entry(chat_id).or_default().push(ChatMessage {
+                id: temp_id,
+                chat_id,
+                sender_user_id: None,
+                sender_chat_id: None,
+                text: cap.to_string(),
+                date: now,
+                is_outgoing: true,
+                photo_file_id: None,
+                photo_path: if is_image { Some(path) } else { None },
+                media_kind: Some(if is_image { "photo" } else { "document" }.into()),
+                file_name: if is_image { None } else { Some(file_name) },
+                file_size: if is_image { None } else { file_size },
+                duration: None,
+                video_file_id: None,
+                video_path: None,
+                reply_to_message_id: None,
+                reactions: Vec::new(),
+            });
+            if let Some(td) = &self.td {
+                td.send_file_message(chat_id, &path_str, cap);
+            }
+        }
+        if let Some(tid) = last_temp_id {
+            tx.scroll_to_bottom("messages");
+            tx.launch_rising("attach-btn", format!("msg-{tid}"), 18.0);
+            self.chat.composer = TextEdit::new("");
+        }
+    }
+
+    pub fn send_current_message(&mut self, tx: &mut Tx) {
+        let body = self.chat.composer.text.trim().to_string();
+        if body.is_empty() {
+            return;
+        }
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        if let Some((edit_id, _)) = self.chat.editing.take() {
+            if let Some(td) = &self.td {
+                td.edit_message_text(chat_id, edit_id, &body);
+            }
+            if let Some(list) = self.chat.messages.get_mut(&chat_id)
+                && let Some(m) = list.iter_mut().find(|m| m.id == edit_id)
+            {
+                m.text = body;
+            }
+        } else {
+            let reply_id = self.chat.reply_to.take().map(|(id, _)| id);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            let temp_id = self.chat.next_temp_id;
+            self.chat.next_temp_id -= 1;
+
+            self.chat.messages.entry(chat_id).or_default().push(ChatMessage {
+                id: temp_id,
+                chat_id,
+                sender_user_id: None,
+                sender_chat_id: None,
+                text: body.clone(),
+                date: now,
+                is_outgoing: true,
+                photo_file_id: None,
+                photo_path: None,
+                media_kind: None,
+                file_name: None,
+                file_size: None,
+                duration: None,
+                video_file_id: None,
+                video_path: None,
+                reply_to_message_id: reply_id,
+                reactions: Vec::new(),
+            });
+            if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
+                chat.last_message = body.clone();
+            }
+            tx.scroll_to_bottom("messages");
+            tx.launch_rising("composer-input", format!("msg-{temp_id}"), 18.0);
+
+            if let Some(td) = &self.td {
+                td.send_text_message_reply(chat_id, &body, reply_id);
+            }
+        }
+        self.chat.composer = TextEdit::new("");
+    }
+}

@@ -1,0 +1,37 @@
+use super::*;
+
+impl State {
+    pub fn request_profile_data(&mut self, chat_id: i64) {
+        let Some(chat) = self.sidebar.chats.get(&chat_id).cloned() else {
+            return;
+        };
+        if let Some(td) = &self.td {
+            if let Some(uid) = chat.user_id {
+                td.get_user_full_info(uid);
+                td.get_received_gifts(chat_id, Some(uid));
+            } else {
+                if let Some(sgid) = chat.supergroup_id {
+                    td.get_supergroup_full_info(chat_id, sgid);
+                } else if let Some(bgid) = chat.basic_group_id {
+                    td.get_basic_group_full_info(chat_id, bgid);
+                }
+                td.get_received_gifts(chat_id, None);
+            }
+            td.search_profile_tab(chat_id, self.profile.profile_tab);
+        }
+    }
+
+    pub fn set_profile_tab(&mut self, tab: ProfileTab) {
+        self.profile.profile_tab = tab;
+        if let Some(chat_id) = self.chat.selected_chat {
+            if tab == ProfileTab::Gifts {
+                let uid = self.sidebar.chats.get(&chat_id).and_then(|c| c.user_id);
+                if let Some(td) = &self.td {
+                    td.get_received_gifts(chat_id, uid);
+                }
+            } else if let Some(td) = &self.td {
+                td.search_profile_tab(chat_id, tab);
+            }
+        }
+    }
+}

@@ -34,8 +34,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         Screen::Ready => {
             let side = sidebar::sidebar(s, t);
-            let pane = if let Some(chat_id) = s.selected_chat {
-                if s.profile_open
+            let pane = if let Some(chat_id) = s.chat.selected_chat {
+                if s.profile.open
                     && let Some(profile) = profile_panel::profile_panel(s, t, chat_id)
                 {
                     profile
@@ -63,22 +63,23 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .shrink()
         .min_h(0.0)
         .child(content);
-    if let Some(path) = &s.lightbox_path {
+    if let Some(path) = &s.media.lightbox_path {
         body_stack = body_stack.child(overlays::photo_lightbox(s, path));
     }
-    if s.profile_open
-        && let Some(chat_id) = s.selected_chat
-        && let Some(idx) = s.selected_gift
+    if s.profile.open
+        && let Some(chat_id) = s.chat.selected_chat
+        && let Some(idx) = s.profile.selected_gift
         && let Some(modal) = overlays::gift_modal(s, chat_id, idx)
     {
         body_stack = body_stack.child(modal);
     }
-    if s.proxy_open {
+    if s.proxy.open {
         body_stack = body_stack.child(overlays::proxy_modal(s));
     }
     let active_title = s
+        .chat
         .selected_chat
-        .and_then(|id| s.chats.get(&id))
+        .and_then(|id| s.sidebar.chats.get(&id))
         .map(|c| c.title.as_str());
     col()
         .w_full()
@@ -87,30 +88,30 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(Color::srgb_u8(0x0D, 0x0D, 0x11))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.key == Key::Escape && !tx.key_repeat() {
-                if s.lightbox_path.take().is_some() {
+                if s.media.lightbox_path.take().is_some() {
                     return true;
                 }
-                if s.proxy_open {
-                    s.proxy_open = false;
+                if s.proxy.open {
+                    s.proxy.open = false;
                     return true;
                 }
-                if s.chat_search_open {
-                    s.chat_search_open = false;
-                    s.chat_search_matches.clear();
-                    s.chat_search_index = 0;
-                    s.chat_search_last_query.clear();
+                if s.chat.chat_search_open {
+                    s.chat.chat_search_open = false;
+                    s.chat.chat_search_matches.clear();
+                    s.chat.chat_search_index = 0;
+                    s.chat.chat_search_last_query.clear();
                     return true;
                 }
-                if s.selected_gift.take().is_some() {
+                if s.profile.selected_gift.take().is_some() {
                     return true;
                 }
-                if s.profile_open {
-                    s.profile_open = false;
+                if s.profile.open {
+                    s.profile.open = false;
                     return true;
                 }
-                if s.selected_msg.take().is_some()
-                    || s.reply_to.take().is_some()
-                    || s.editing.take().is_some()
+                if s.chat.selected_msg.take().is_some()
+                    || s.chat.reply_to.take().is_some()
+                    || s.chat.editing.take().is_some()
                 {
                     return true;
                 }
@@ -138,15 +139,15 @@ fn main() {
             changed = true;
         }
         changed |= s.drain_events();
-        if s.profile_open
-            && s.profile_tab == tdlib::ProfileTab::Gifts
-            && let Some(idx) = s.selected_gift
-            && let Some(chat_id) = s.selected_chat
-            && let Some((_, gifts)) = s.gifts.get(&chat_id)
+        if s.profile.open
+            && s.profile.profile_tab == tdlib::ProfileTab::Gifts
+            && let Some(idx) = s.profile.selected_gift
+            && let Some(chat_id) = s.chat.selected_chat
+            && let Some((_, gifts)) = s.profile.gifts.get(&chat_id)
             && let Some(g) = gifts.get(idx)
             && let Some(p) = g.sticker_path.as_deref()
         {
-            s.lottie.step_visible(std::iter::once(p));
+            s.media.lottie.step_visible(std::iter::once(p));
         }
         changed
     });

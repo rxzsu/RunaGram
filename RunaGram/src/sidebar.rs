@@ -6,7 +6,7 @@ use rune::{
 };
 
 pub fn sidebar(s: &State, t: Theme) -> El {
-    let chat_list = if s.chat_order.is_empty() {
+    let chat_list = if s.sidebar.chat_order.is_empty() {
         col().key("chat-list-empty").w_full().center().py(24.0).child(
             text("Нет чатов в этой папке")
                 .font(type_::LABEL)
@@ -21,15 +21,15 @@ pub fn sidebar(s: &State, t: Theme) -> El {
             .pb(8.0)
             .growth(GrowthSpec::default())
             .virtual_rows(
-                s.chat_order.len(),
+                s.sidebar.chat_order.len(),
                 60.0,
-                |s: &State, i| format!("chat-{}", s.chat_order[i]).into(),
-                |s: &State, i| chat_row_view(s, s.chat_order[i]),
+                |s: &State, i| format!("chat-{}", s.sidebar.chat_order[i]).into(),
+                |s: &State, i| chat_row_view(s, s.sidebar.chat_order[i]),
             )
     };
 
     let mut scroll_body = col().w_full().child(chat_list);
-    if !s.public_chat_ids.is_empty() && s.search.text.trim().chars().count() >= 3 {
+    if !s.sidebar.public_chat_ids.is_empty() && s.sidebar.search.text.trim().chars().count() >= 3 {
         let mut pub_col = col()
             .key("public-chats")
             .w_full()
@@ -44,8 +44,8 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                         .color(tg_blue()),
                 ),
             );
-        for &pid in &s.public_chat_ids {
-            if !s.chat_order.contains(&pid) {
+        for &pid in &s.sidebar.public_chat_ids {
+            if !s.sidebar.chat_order.contains(&pid) {
                 pub_col = pub_col.child(chat_row_view(s, pid));
             }
         }
@@ -80,14 +80,14 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                         .center()
                         .child(text("Прокси").font(type_::LABEL).color(t.text_secondary))
                         .on_press(|s: &mut State| {
-                            s.proxy_status.clear();
-                            s.proxy_open = true;
+                            s.proxy.status.clear();
+                            s.proxy.open = true;
                         }),
                 ),
         )
         .child(
             el().w_full().px(10.0).pb(8.0).child(
-                text_input(&s.search, type_::BODY)
+                text_input(&s.sidebar.search, type_::BODY)
                     .key("search-input")
                     .label("Поиск чатов")
                     .placeholder("Поиск чатов…", t.text_secondary)
@@ -98,20 +98,20 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                     .py(7.0)
                     .radius(17.0)
                     .fill(t.card)
-                    .on_edit(|s: &mut State| &mut s.search),
+                    .on_edit(|s: &mut State| &mut s.sidebar.search),
             ),
         );
-    if !s.folders.is_empty() {
+    if !s.sidebar.folders.is_empty() {
         let mut pills = row()
             .key("chat-filters")
             .w_full()
             .px(10.0)
             .pb(8.0)
             .gap(4.0)
-            .child(folder_pill(s.chat_filter, ChatFilter::All, "Все", t));
-        for f in &s.folders {
+            .child(folder_pill(s.sidebar.chat_filter, ChatFilter::All, "Все", t));
+        for f in &s.sidebar.folders {
             pills = pills.child(folder_pill(
-                s.chat_filter,
+                s.sidebar.chat_filter,
                 ChatFilter::Folder(f.id),
                 &f.title,
                 t,
@@ -161,10 +161,10 @@ pub fn with_online_dot(avatar: El, size: f32, online: bool, ring_color: Color) -
 
 fn chat_row_view(s: &State, id: i64) -> El {
     let t = tok::theme(true);
-    let Some(chat) = s.chats.get(&id) else {
+    let Some(chat) = s.sidebar.chats.get(&id) else {
         return el().h(58.0);
     };
-    let selected = s.selected_chat == Some(id);
+    let selected = s.chat.selected_chat == Some(id);
     let initial = chat
         .title
         .chars()
@@ -174,10 +174,10 @@ fn chat_row_view(s: &State, id: i64) -> El {
         .to_string();
     let is_online = chat
         .user_id
-        .and_then(|uid| s.user_statuses.get(&uid))
+        .and_then(|uid| s.profile.user_statuses.get(&uid))
         .is_some_and(|st| st == "в сети");
     let avatar_base = if let Some(path) = &chat.photo_path
-        && let Some(decoded) = s.images.get(path, true)
+        && let Some(decoded) = s.media.images.get(path, true)
     {
         el().size(40.0, 40.0)
             .radius(20.0)
@@ -191,7 +191,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
             .child(text(initial).font(type_::LABEL).color(Color::WHITE))
     };
     let avatar = with_online_dot(avatar_base, 40.0, is_online, Color::srgb_u8(0x14, 0x15, 0x19));
-    let is_pinned = match s.chat_filter {
+    let is_pinned = match s.sidebar.chat_filter {
         ChatFilter::All => chat.is_pinned,
         ChatFilter::Folder(fid) => chat
             .folder_positions
@@ -204,7 +204,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
             .color(t.text)
             .truncate(),
     );
-    let typing = s.chat_actions.get(&chat.id).cloned();
+    let typing = s.chat.chat_actions.get(&chat.id).cloned();
     let preview_text = typing
         .clone()
         .unwrap_or_else(|| chat.last_message.clone());

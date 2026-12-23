@@ -20,31 +20,31 @@ fn auth_scene(s: &mut State) {
 
 fn search_scene(s: &mut State) {
     demo_chats(s);
-    s.chat_search_open = true;
-    s.chat_search_input = rune::TextEdit::new("Rune");
-    s.chat_search_matches = vec![10];
-    s.chat_search_index = 0;
+    s.chat.chat_search_open = true;
+    s.chat.chat_search_input = rune::TextEdit::new("Rune");
+    s.chat.chat_search_matches = vec![10];
+    s.chat.chat_search_index = 0;
 }
 
 fn profile_scene(s: &mut State) {
     demo_chats(s);
-    s.profile_open = true;
+    s.profile.open = true;
 }
 
 fn gift_scene(s: &mut State) {
     demo_chats(s);
-    s.profile_open = true;
-    s.selected_gift = Some(0);
+    s.profile.open = true;
+    s.profile.selected_gift = Some(0);
 }
 
 fn proxy_scene(s: &mut State) {
     demo_chats(s);
-    s.proxy_open = true;
+    s.proxy.open = true;
 }
 
 fn demo_chats(s: &mut State) {
     s.screen = Screen::Ready;
-    s.folders = vec![
+    s.sidebar.folders = vec![
         ChatFolderInfo {
             id: 2,
             title: "Личные".into(),
@@ -54,7 +54,7 @@ fn demo_chats(s: &mut State) {
             title: "Работа".into(),
         },
     ];
-    s.chats.insert(
+    s.sidebar.chats.insert(
         1,
         ChatSummary {
             id: 1,
@@ -73,7 +73,7 @@ fn demo_chats(s: &mut State) {
             photo_path: None,
         },
     );
-    s.chats.insert(
+    s.sidebar.chats.insert(
         2,
         ChatSummary {
             id: 2,
@@ -92,7 +92,7 @@ fn demo_chats(s: &mut State) {
             photo_path: None,
         },
     );
-    s.chats.insert(
+    s.sidebar.chats.insert(
         3,
         ChatSummary {
             id: 3,
@@ -111,13 +111,13 @@ fn demo_chats(s: &mut State) {
             photo_path: None,
         },
     );
-    s.selected_chat = Some(2);
-    s.user_statuses.insert(100, "в сети".into());
-    s.user_statuses.insert(101, "в сети".into());
-    s.user_names.insert(100, "Pavel Durov".into());
-    s.user_bios
+    s.chat.selected_chat = Some(2);
+    s.profile.user_statuses.insert(100, "в сети".into());
+    s.profile.user_statuses.insert(101, "в сети".into());
+    s.profile.user_names.insert(100, "Pavel Durov".into());
+    s.profile.user_bios
         .insert(101, "Нативный Telegram-клиент на Rust и Rune.".into());
-    s.group_full_profiles.insert(
+    s.profile.group_full_profiles.insert(
         2,
         crate::tdlib::GroupFullProfile {
             description: "Нативный Telegram-клиент на Rust и Rune.".into(),
@@ -125,7 +125,7 @@ fn demo_chats(s: &mut State) {
             gift_count: 5,
         },
     );
-    s.gifts.insert(
+    s.profile.gifts.insert(
         2,
         (
             3,
@@ -187,12 +187,12 @@ fn demo_chats(s: &mut State) {
             ],
         ),
     );
-    s.chat_actions.insert(1, "печатает…".into());
+    s.chat.chat_actions.insert(1, "печатает…".into());
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(1_797_970_000);
-    s.pinned_messages.insert(
+    s.chat.pinned_messages.insert(
         2,
         ChatMessage {
             id: 10,
@@ -214,7 +214,7 @@ fn demo_chats(s: &mut State) {
             reactions: Vec::new(),
         },
     );
-    s.messages.insert(
+    s.chat.messages.insert(
         2,
         vec![
             ChatMessage {

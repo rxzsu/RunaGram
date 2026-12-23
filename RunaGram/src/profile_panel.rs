@@ -9,10 +9,10 @@ use rune::{
 };
 
 pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
-    let chat = s.chats.get(&chat_id)?;
+    let chat = s.sidebar.chats.get(&chat_id)?;
     let avatar_size = 112.0;
     let avatar_el = if let Some(path) = &chat.photo_path
-        && let Some(decoded) = s.images.get(path, true)
+        && let Some(decoded) = s.media.images.get(path, true)
     {
         el().size(avatar_size, avatar_size)
             .radius(avatar_size * 0.5)
@@ -33,16 +33,16 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             .child(text(initial).font(type_::TITLE).color(Color::WHITE))
     };
 
-    let group_info = s.group_full_profiles.get(&chat_id);
+    let group_info = s.profile.group_full_profiles.get(&chat_id);
     let user_full = chat
         .user_id
-        .and_then(|uid| s.user_full_profiles.get(&uid));
+        .and_then(|uid| s.profile.user_full_profiles.get(&uid));
     let identity = chat
         .user_id
-        .and_then(|uid| s.user_identities.get(&uid));
+        .and_then(|uid| s.profile.user_identities.get(&uid));
 
     let status_text = if let Some(uid) = chat.user_id {
-        s.user_statuses
+        s.profile.user_statuses
             .get(&uid)
             .cloned()
             .unwrap_or_else(|| "был(а) недавно".into())
@@ -66,7 +66,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         .filter(|b| !b.is_empty())
         .or_else(|| {
             chat.user_id
-                .and_then(|uid| s.user_bios.get(&uid).map(String::as_str))
+                .and_then(|uid| s.profile.user_bios.get(&uid).map(String::as_str))
                 .filter(|b| !b.is_empty())
         })
         .or_else(|| group_info.map(|g| g.description.as_str()).filter(|b| !b.is_empty()))
@@ -139,7 +139,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                         .motion(motion::SNAPPY)
                         .center()
                         .child(back_icon(t.text))
-                        .on_press(|s: &mut State| s.profile_open = false),
+                        .on_press(|s: &mut State| s.profile.open = false),
                 ),
         )
         .child(avatar_el)
@@ -211,7 +211,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     ];
     let mut tab_bar = row().key("profile-tabs").gap(6.0).pt(8.0).pb(6.0).center();
     for tab in tabs {
-        let active = s.profile_tab == tab;
+        let active = s.profile.profile_tab == tab;
         tab_bar = tab_bar.child(
             el().key(format!("ptab-{}", tab.key()))
                 .role("button")
@@ -242,7 +242,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     }
     content = content.child(row().w_full().center().child(tab_bar));
 
-    let tab_content = match s.profile_tab {
+    let tab_content = match s.profile.profile_tab {
         ProfileTab::Gifts => gifts_grid(s, t, chat_id),
         ProfileTab::Media => media_grid(s, t, chat_id),
         ProfileTab::Files => files_list(s, t, chat_id),
@@ -306,7 +306,7 @@ fn action_card(key: &'static str, label: &'static str, icon: El, t: Theme, close
                 .truncate(),
         );
     if closes {
-        base.on_press(|s: &mut State| s.profile_open = false)
+        base.on_press(|s: &mut State| s.profile.open = false)
     } else {
         base
     }
@@ -360,7 +360,7 @@ fn format_phone(raw: &str) -> String {
 }
 
 fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
-    let Some((_, list)) = s.gifts.get(&chat_id) else {
+    let Some((_, list)) = s.profile.gifts.get(&chat_id) else {
         return empty_state("Подарков пока нет", t);
     };
     if list.is_empty() {
@@ -378,7 +378,7 @@ fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
             120.0,
             move |_s: &State, row_idx| format!("gift-row-{chat_id}-{row_idx}").into(),
             move |s: &State, row_idx| {
-                let Some((_, list)) = s.gifts.get(&chat_id) else {
+                let Some((_, list)) = s.profile.gifts.get(&chat_id) else {
                     return el().h(112.0);
                 };
                 let start = row_idx * 5;
@@ -387,7 +387,7 @@ fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
                 let mut r = row().w_full().min_w(0.0).gap(8.0);
                 for (offset, g) in list[start..end].iter().enumerate() {
                     let idx = start + offset;
-                    let is_live = s.selected_gift == Some(idx);
+                    let is_live = s.profile.selected_gift == Some(idx);
                     r = r.child(gift_card(s, t, g, idx, is_live));
                 }
                 for _ in (end - start)..5 {
@@ -401,19 +401,19 @@ fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
 fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize, is_live: bool) -> El {
     let visual = if is_live
         && let Some(p) = &g.sticker_path
-        && let Some(ctrl) = s.lottie.control(p)
+        && let Some(ctrl) = s.media.lottie.control(p)
     {
         el().size(64.0, 64.0)
             .child(lottie_fit(&ctrl, VectorFit::Contain).w_full().h_full())
     } else if let Some(p) = &g.thumb_path
-        && let Some(decoded) = s.images.get(p, true).or_else(|| s.images.get(p, false))
+        && let Some(decoded) = s.media.images.get(p, true).or_else(|| s.media.images.get(p, false))
     {
         el().size(64.0, 64.0)
             .radius(10.0)
             .clip_rounded(10.0)
             .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
     } else if let Some(p) = &g.sticker_path
-        && let Some(anim) = s.lottie.animation(p)
+        && let Some(anim) = s.media.lottie.animation(p)
     {
         el().size(64.0, 64.0)
             .child(lottie_static(anim, 0.0, VectorFit::Contain).w_full().h_full())
@@ -456,7 +456,7 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize, is_live: bool) -> El
         .motion(motion::SNAPPY)
         .center()
         .on_press(move |s: &mut State| {
-            s.selected_gift = Some(idx);
+            s.profile.selected_gift = Some(idx);
         })
         .child(visual)
         .child(
@@ -472,12 +472,12 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize, is_live: bool) -> El
 }
 
 fn tab_messages<'a>(s: &'a State, chat_id: i64, tab: ProfileTab) -> Vec<&'a ChatMessage> {
-    if let Some(items) = s.profile_tab_items.get(&(chat_id, tab))
+    if let Some(items) = s.profile.profile_tab_items.get(&(chat_id, tab))
         && !items.is_empty()
     {
         return items.iter().collect();
     }
-    let Some(msgs) = s.messages.get(&chat_id) else {
+    let Some(msgs) = s.chat.messages.get(&chat_id) else {
         return Vec::new();
     };
     msgs.iter()
@@ -517,7 +517,7 @@ fn media_grid(s: &State, t: Theme, chat_id: i64) -> El {
                 .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
                 .center();
             if let Some(p) = &path
-                && let Some(decoded) = s.images.get(p, false)
+                && let Some(decoded) = s.media.images.get(p, false)
             {
                 tile = tile.pixels_fit(&decoded.pixels, SurfaceFit::Fit);
             } else {
@@ -530,7 +530,7 @@ fn media_grid(s: &State, t: Theme, chat_id: i64) -> El {
             }
             if let Some(p) = path {
                 tile = tile.on_press(move |s: &mut State| {
-                    s.lightbox_path = Some(p.clone());
+                    s.media.lightbox_path = Some(p.clone());
                 });
             }
             r = r.child(tile);

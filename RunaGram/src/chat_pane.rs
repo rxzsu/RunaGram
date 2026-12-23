@@ -10,19 +10,21 @@ use rune::{
 
 pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
     let title = s
+        .sidebar
         .chats
         .get(&chat_id)
         .map(|c| c.title.as_str())
         .unwrap_or("Чат");
     let header_online = s
+        .sidebar
         .chats
         .get(&chat_id)
         .and_then(|c| c.user_id)
-        .and_then(|uid| s.user_statuses.get(&uid))
+        .and_then(|uid| s.profile.user_statuses.get(&uid))
         .is_some_and(|st| st == "в сети");
-    let header_avatar = if let Some(chat) = s.chats.get(&chat_id) {
+    let header_avatar = if let Some(chat) = s.sidebar.chats.get(&chat_id) {
         let base = if let Some(path) = &chat.photo_path
-            && let Some(decoded) = s.images.get(path, true)
+            && let Some(decoded) = s.media.images.get(path, true)
         {
             el().size(34.0, 34.0)
                 .radius(17.0)
@@ -47,14 +49,15 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         el().size(0.0, 0.0)
     };
     let status_info = s
+        .chat
         .chat_actions
         .get(&chat_id)
         .map(|a| (a.clone(), true))
         .or_else(|| {
-            s.chats
+            s.sidebar.chats
                 .get(&chat_id)
                 .and_then(|c| c.user_id)
-                .and_then(|uid| s.user_statuses.get(&uid))
+                .and_then(|uid| s.profile.user_statuses.get(&uid))
                 .map(|st| (st.clone(), st == "в сети"))
         });
     let header_meta = if let Some((sub, accent)) = status_info {
@@ -87,8 +90,8 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .center()
         .child(text("‹").font(type_::TITLE).color(t.text))
         .on_press(|s: &mut State| {
-            s.selected_chat = None;
-            s.profile_open = false;
+            s.chat.selected_chat = None;
+            s.profile.open = false;
         });
 
     let search_btn = el()
@@ -97,7 +100,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .label("Поиск по чату")
         .size(34.0, 34.0)
         .radius(17.0)
-        .fill(if s.chat_search_open {
+        .fill(if s.chat.chat_search_open {
             tg_blue().alpha(0.28)
         } else {
             Color::TRANSPARENT
@@ -106,17 +109,17 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .press_scale(0.92)
         .motion(motion::SNAPPY)
         .center()
-        .child(search_icon(if s.chat_search_open {
+        .child(search_icon(if s.chat.chat_search_open {
             tg_blue()
         } else {
             t.text_secondary
         }))
         .on_press(|s: &mut State| {
-            s.chat_search_open = !s.chat_search_open;
-            if !s.chat_search_open {
-                s.chat_search_matches.clear();
-                s.chat_search_index = 0;
-                s.chat_search_input = TextEdit::new("");
+            s.chat.chat_search_open = !s.chat.chat_search_open;
+            if !s.chat.chat_search_open {
+                s.chat.chat_search_matches.clear();
+                s.chat.chat_search_index = 0;
+                s.chat.chat_search_input = TextEdit::new("");
             }
         });
 
@@ -131,7 +134,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .motion(motion::SNAPPY)
         .center()
         .child(text("⋯").font(type_::TITLE).color(t.text_secondary))
-        .on_press(|s: &mut State| s.profile_open = !s.profile_open);
+        .on_press(|s: &mut State| s.profile.open = !s.profile.open);
 
     let header_pill = row()
         .key("chat-header")
@@ -153,7 +156,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 .shrink()
                 .gap(10.0)
                 .center_y()
-                .on_press(|s: &mut State| s.profile_open = !s.profile_open)
+                .on_press(|s: &mut State| s.profile.open = !s.profile.open)
                 .child(header_avatar)
                 .child(header_meta),
         )
@@ -166,16 +169,16 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .gap(8.0)
         .child(header_pill);
 
-    let has_search = s.chat_search_open;
+    let has_search = s.chat.chat_search_open;
     if has_search {
-        let counter = if s.chat_search_matches.is_empty() {
-            if s.chat_search_input.text.trim().is_empty() {
+        let counter = if s.chat.chat_search_matches.is_empty() {
+            if s.chat.chat_search_input.text.trim().is_empty() {
                 String::new()
             } else {
                 "0 / 0".to_string()
             }
         } else {
-            format!("{} / {}", s.chat_search_index + 1, s.chat_search_matches.len())
+            format!("{} / {}", s.chat.chat_search_index + 1, s.chat.chat_search_matches.len())
         };
         let mut sbar = row()
             .key("chat-search-pill")
@@ -194,14 +197,14 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             .motion(motion::SNAPPY)
             .child(search_icon(t.text_secondary))
             .child(
-                text_input(&s.chat_search_input, type_::BODY)
+                text_input(&s.chat.chat_search_input, type_::BODY)
                     .key("chat-search-input")
                     .label("Поиск сообщений в чате")
                     .placeholder("Поиск в чате…", t.text_secondary)
                     .color(t.text)
                     .grow(1.0)
                     .shrink()
-                    .on_edit(|s: &mut State| &mut s.chat_search_input)
+                    .on_edit(|s: &mut State| &mut s.chat.chat_search_input)
                     .on_submit(|s: &mut State, tx: &mut Tx| {
                         s.run_chat_search();
                         s.step_chat_search(0, tx);
@@ -243,17 +246,17 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                     .center()
                     .child(text("✕").font(type_::LABEL).color(t.text_secondary))
                     .on_press(|s: &mut State| {
-                        s.chat_search_open = false;
-                        s.chat_search_matches.clear();
-                        s.chat_search_index = 0;
-                        s.chat_search_input = TextEdit::new("");
+                        s.chat.chat_search_open = false;
+                        s.chat.chat_search_matches.clear();
+                        s.chat.chat_search_index = 0;
+                        s.chat.chat_search_input = TextEdit::new("");
                     }),
             );
         top_overlay = top_overlay.child(sbar);
     }
 
-    let has_pin = s.pinned_messages.contains_key(&chat_id);
-    if let Some(pin) = s.pinned_messages.get(&chat_id) {
+    let has_pin = s.chat.pinned_messages.contains_key(&chat_id);
+    if let Some(pin) = s.chat.pinned_messages.get(&chat_id) {
         let pin_id = pin.id;
         let preview = if pin.text.is_empty() {
             pin.media_kind
@@ -279,7 +282,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             .motion(motion::SNAPPY)
             .child(el().w(3.0).h(24.0).radius(2.0).fill(tg_blue()));
         if let Some(ppath) = &pin.photo_path
-            && let Some(decoded) = s.images.get(ppath, false)
+            && let Some(decoded) = s.media.images.get(ppath, false)
         {
             pin_row = pin_row.child(
                 el().size(30.0, 30.0)
@@ -321,13 +324,14 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                         if let Some(td) = &s.td {
                             td.unpin_chat_message(chat_id, pin_id);
                         }
-                        s.pinned_messages.remove(&chat_id);
+                        s.chat.pinned_messages.remove(&chat_id);
                     }),
             );
         top_overlay = top_overlay.child(pin_row);
     }
 
     let last_read_outbox = s
+        .sidebar
         .chats
         .get(&chat_id)
         .map(|c| c.last_read_outbox_message_id)
@@ -349,8 +353,8 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .px(16.0)
         .growth(GrowthSpec::default());
 
-    let active_match_id = s.chat_search_matches.get(s.chat_search_index).copied();
-    if let Some(list) = s.messages.get(&chat_id) {
+    let active_match_id = s.chat.chat_search_matches.get(s.chat.chat_search_index).copied();
+    if let Some(list) = s.chat.messages.get(&chat_id) {
         let mut last_day: Option<i64> = None;
         for msg in list {
             let dkey = format::day_key(msg.date);
@@ -381,20 +385,20 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         }
     }
 
-    let compose_banner = if let Some((_, preview)) = &s.editing {
+    let compose_banner = if let Some((_, preview)) = &s.chat.editing {
         compose_mode_banner("Редактирование", preview, t, |s: &mut State| {
-            s.editing = None;
-            s.composer = TextEdit::new("");
+            s.chat.editing = None;
+            s.chat.composer = TextEdit::new("");
         })
-    } else if let Some((_, preview)) = &s.reply_to {
+    } else if let Some((_, preview)) = &s.chat.reply_to {
         compose_mode_banner("Ответ", preview, t, |s: &mut State| {
-            s.reply_to = None;
+            s.chat.reply_to = None;
         })
     } else {
         el().size(0.0, 0.0)
     };
 
-    let composer_field = text_input(&s.composer, type_::BODY)
+    let composer_field = text_input(&s.chat.composer, type_::BODY)
         .key("composer-input")
         .label("Сообщение")
         .placeholder("Написать сообщение…", t.text_secondary)
@@ -402,7 +406,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .w_full()
         .on_edit(|s: &mut State| {
             s.maybe_send_typing();
-            &mut s.composer
+            &mut s.chat.composer
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.send_current_message(tx))
         .motion(motion::SNAPPY);
@@ -476,8 +480,8 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .child(compose_banner)
         .child(composer);
 
-    let scroll_btn_opacity_live = s.scroll_btn_opacity.clone();
-    let scroll_btn_scale_live = s.scroll_btn_scale.clone();
+    let scroll_btn_opacity_live = s.chat.scroll_btn_opacity.clone();
+    let scroll_btn_scale_live = s.chat.scroll_btn_scale.clone();
     let scroll_bottom_btn = el()
         .key("scroll-bottom-btn")
         .role("button")
@@ -492,8 +496,8 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .hover(Color::srgba_u8(0x22, 0x25, 0x30, 0xC8))
         .press_scale(0.9)
         .motion(motion::SNAPPY)
-        .live_opacity(&s.scroll_btn_opacity)
-        .live_scale(&s.scroll_btn_scale)
+        .live_opacity(&s.chat.scroll_btn_opacity)
+        .live_scale(&s.chat.scroll_btn_scale)
         .center()
         .child(chevron_down_icon(t.text_secondary))
         .on_press(|_s: &mut State, tx: &mut Tx| {

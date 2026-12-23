@@ -1,0 +1,284 @@
+mod chat;
+mod events;
+mod media;
+mod profile;
+mod proxy;
+mod sidebar;
+
+use crate::media::{ImageCache, LottieStore};
+use crate::proxy::{self as proxy_settings, ProxyType};
+use crate::tdlib::{
+    ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, GroupFullProfile, ProfileTab, TdClient,
+    TdEvent, UserFullProfile,
+};
+use rune::{Color, Live, TextEdit, Waker};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Arc, mpsc};
+
+pub fn tg_blue() -> Color {
+    Color::srgb_u8(0x2A, 0xAB, 0xEE)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChatFilter {
+    #[default]
+    All,
+    Folder(i32),
+}
+
+#[derive(Debug, Clone)]
+pub enum Screen {
+    Connecting,
+    AuthPhone,
+    AuthCode,
+    AuthPassword,
+    AuthQr(String),
+    Ready,
+    Error(String),
+}
+
+/// Поля ввода экранов входа: телефон, код, 2FA-пароль.
+pub struct AuthState {
+    pub phone: TextEdit,
+    pub code: TextEdit,
+    pub password: TextEdit,
+}
+
+impl Default for AuthState {
+    fn default() -> Self {
+        Self {
+            phone: TextEdit::new("+7"),
+            code: TextEdit::new(""),
+            password: TextEdit::new(""),
+        }
+    }
+}
+
+/// Список чатов: кэш чатов, порядок, папки, поиск.
+#[derive(Default)]
+pub struct SidebarState {
+    pub chats: HashMap<i64, ChatSummary>,
+    pub chat_order: Vec<i64>,
+    pub public_chat_ids: Vec<i64>,
+    pub last_search_text: String,
+    pub last_public_query: String,
+    pub chat_filter: ChatFilter,
+    pub folders: Vec<ChatFolderInfo>,
+    pub search: TextEdit,
+}
+
+/// Открытый чат: сообщения, composer, поиск по чату, выделение.
+pub struct ChatState {
+    pub selected_chat: Option<i64>,
+    pub messages: HashMap<i64, Vec<ChatMessage>>,
+    pub loading_more: HashSet<i64>,
+    pub history_exhausted: HashSet<i64>,
+    pub preloaded_chats: HashSet<i64>,
+    pub composer: TextEdit,
+    pub reply_to: Option<(i64, String)>,
+    pub editing: Option<(i64, String)>,
+    pub selected_msg: Option<i64>,
+    pub reply_highlight_msg: Option<(i64, std::time::Instant)>,
+    pub chat_search_open: bool,
+    pub chat_search_input: TextEdit,
+    pub chat_search_last_query: String,
+    pub chat_search_matches: Vec<i64>,
+    pub chat_search_index: usize,
+    pub next_temp_id: i64,
+    pub stable_msg_keys: HashMap<i64, i64>,
+    pub chat_actions: HashMap<i64, String>,
+    pub pinned_messages: HashMap<i64, ChatMessage>,
+    pub last_typing_sent: Option<(i64, std::time::Instant)>,
+    pub scroll_btn_opacity: Live<f32>,
+    pub scroll_btn_scale: Live<f32>,
+}
+
+impl Default for ChatState {
+    fn default() -> Self {
+        Self {
+            selected_chat: None,
+            messages: HashMap::new(),
+            loading_more: HashSet::new(),
+            history_exhausted: HashSet::new(),
+            preloaded_chats: HashSet::new(),
+            composer: TextEdit::new(""),
+            reply_to: None,
+            editing: None,
+            selected_msg: None,
+            reply_highlight_msg: None,
+            chat_search_open: false,
+            chat_search_input: TextEdit::new(""),
+            chat_search_last_query: String::new(),
+            chat_search_matches: Vec::new(),
+            chat_search_index: 0,
+            next_temp_id: -1,
+            stable_msg_keys: HashMap::new(),
+            chat_actions: HashMap::new(),
+            pinned_messages: HashMap::new(),
+            last_typing_sent: None,
+            scroll_btn_opacity: Live::new(0.0),
+            scroll_btn_scale: Live::new(0.75),
+        }
+    }
+}
+
+/// Профиль: статусы/био/имена пользователей, full-инфо, подарки, вкладки.
+#[derive(Default)]
+pub struct ProfileState {
+    pub open: bool,
+    pub selected_gift: Option<usize>,
+    pub profile_tab: ProfileTab,
+    pub user_statuses: HashMap<i64, String>,
+    pub user_bios: HashMap<i64, String>,
+    pub user_names: HashMap<i64, String>,
+    pub user_identities: HashMap<i64, (String, String)>,
+    pub user_full_profiles: HashMap<i64, UserFullProfile>,
+    pub group_full_profiles: HashMap<i64, GroupFullProfile>,
+    pub gifts: HashMap<i64, (i32, Vec<GiftItem>)>,
+    pub profile_tab_items: HashMap<(i64, ProfileTab), Vec<ChatMessage>>,
+}
+
+/// Кэши медиа и файлов, лайтбокс.
+#[derive(Default)]
+pub struct MediaState {
+    pub images: ImageCache,
+    pub lottie: LottieStore,
+    pub requested_files: HashSet<i32>,
+    pub pending_open_files: HashSet<i32>,
+    pub lightbox_path: Option<PathBuf>,
+}
+
+/// Модалка настроек прокси.
+pub struct ProxyState {
+    pub open: bool,
+    pub proxy_type: ProxyType,
+    pub server: TextEdit,
+    pub port: TextEdit,
+    pub user: TextEdit,
+    pub pass: TextEdit,
+    pub secret: TextEdit,
+    pub status: String,
+}
+
+impl Default for ProxyState {
+    fn default() -> Self {
+        let p = proxy_settings::load_proxy_settings();
+        Self {
+            open: false,
+            proxy_type: p.proxy_type,
+            server: TextEdit::new(p.server),
+            port: TextEdit::new(p.port.to_string()),
+            user: TextEdit::new(p.username),
+            pass: TextEdit::new(p.password),
+            secret: TextEdit::new(p.secret),
+            status: String::new(),
+        }
+    }
+}
+
+pub struct State {
+    pub screen: Screen,
+    pub status_hint: String,
+    pub td: Option<Arc<TdClient>>,
+    pub rx: Option<mpsc::Receiver<TdEvent>>,
+    pub font_applied: bool,
+    pub auth: AuthState,
+    pub sidebar: SidebarState,
+    pub chat: ChatState,
+    pub profile: ProfileState,
+    pub media: MediaState,
+    pub proxy: ProxyState,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            screen: Screen::Connecting,
+            status_hint: "Подключение к TDLib…".into(),
+            td: None,
+            rx: None,
+            font_applied: false,
+            auth: AuthState::default(),
+            sidebar: SidebarState::default(),
+            chat: ChatState::default(),
+            profile: ProfileState::default(),
+            media: MediaState::default(),
+            proxy: ProxyState::default(),
+        }
+    }
+}
+
+impl State {
+    pub fn start_tdlib(&mut self, waker: Waker) {
+        self.media.images.set_waker(waker.clone());
+        self.media.lottie.set_waker(waker.clone());
+        if self.td.is_some() || self.rx.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+        match TdClient::start(tx, Some(waker)) {
+            Ok(client) => {
+                let p = proxy_settings::load_proxy_settings();
+                if !p.server.trim().is_empty() && p.port > 0 {
+                    client.add_proxy(&p);
+                }
+                self.td = Some(client);
+            }
+            Err(err) => {
+                self.screen = Screen::Error(err.clone());
+                self.status_hint = err;
+            }
+        }
+    }
+
+    pub fn request_file(&mut self, file_id: i32, priority: i32) {
+        if file_id == 0 || !self.media.requested_files.insert(file_id) {
+            return;
+        }
+        if let Some(td) = &self.td {
+            td.download_file(file_id, priority);
+        }
+    }
+
+    pub fn drain_events(&mut self) -> bool {
+        let mut changed = self.media.images.drain() | self.media.lottie.drain();
+        if let Some((_, at)) = self.chat.reply_highlight_msg
+            && at.elapsed().as_secs_f32() >= 1.6
+        {
+            self.chat.reply_highlight_msg = None;
+            changed = true;
+        }
+        let Some(rx) = self.rx.as_ref() else {
+            return changed;
+        };
+        let mut drained = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            drained.push(ev);
+        }
+        if !drained.is_empty() {
+            changed = true;
+            for ev in drained {
+                self.apply_event(ev);
+            }
+            self.rebuild_chat_order();
+        }
+        if self.sidebar.search.text != self.sidebar.last_search_text {
+            self.sidebar.last_search_text = self.sidebar.search.text.clone();
+            self.rebuild_chat_order();
+            let q = self.sidebar.search.text.trim().to_string();
+            if q.chars().count() >= 3 && q != self.sidebar.last_public_query {
+                self.sidebar.last_public_query = q.clone();
+                if let Some(td) = &self.td {
+                    td.search_public_chats(&q);
+                }
+            } else if q.chars().count() < 3 {
+                self.sidebar.last_public_query.clear();
+                self.sidebar.public_chat_ids.clear();
+            }
+            changed = true;
+        }
+        changed
+    }
+}

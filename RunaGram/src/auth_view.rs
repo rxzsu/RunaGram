@@ -47,8 +47,8 @@ pub fn auth_card(t: Theme, title: &str, subtitle: &str, body: El) -> El {
                             .color(t.text_secondary),
                     )
                     .on_press(|s: &mut State| {
-                        s.proxy_status.clear();
-                        s.proxy_open = true;
+                        s.proxy.status.clear();
+                        s.proxy.open = true;
                     }),
             ),
         );
@@ -88,7 +88,7 @@ pub fn auth_phone(s: &State, t: Theme) -> El {
             .w_full()
             .gap(10.0)
             .child(
-                text_input(&s.phone, type_::BODY)
+                text_input(&s.auth.phone, type_::BODY)
                     .key("phone-input")
                     .label("Номер телефона")
                     .placeholder("+7 999 000 00 00", t.text_secondary)
@@ -99,16 +99,16 @@ pub fn auth_phone(s: &State, t: Theme) -> El {
                     .py(11.0)
                     .radius(radius::SM)
                     .fill(t.card)
-                    .on_edit(|s: &mut State| &mut s.phone)
+                    .on_edit(|s: &mut State| &mut s.auth.phone)
                     .on_submit(|s: &mut State, _| {
                         if let Some(td) = &s.td {
-                            td.set_phone_number(&s.phone.text);
+                            td.set_phone_number(&s.auth.phone.text);
                         }
                     }),
             )
             .child(primary_button("phone-submit", "Продолжить", |s: &mut State| {
                 if let Some(td) = &s.td {
-                    td.set_phone_number(&s.phone.text);
+                    td.set_phone_number(&s.auth.phone.text);
                 }
             })),
     )
@@ -127,7 +127,7 @@ pub fn auth_code(s: &State, t: Theme) -> El {
             .w_full()
             .gap(10.0)
             .child(
-                text_input(&s.code, type_::BODY)
+                text_input(&s.auth.code, type_::BODY)
                     .key("code-input")
                     .label("Код подтверждения")
                     .placeholder("12345", t.text_secondary)
@@ -138,16 +138,16 @@ pub fn auth_code(s: &State, t: Theme) -> El {
                     .py(11.0)
                     .radius(radius::SM)
                     .fill(t.card)
-                    .on_edit(|s: &mut State| &mut s.code)
+                    .on_edit(|s: &mut State| &mut s.auth.code)
                     .on_submit(|s: &mut State, _| {
                         if let Some(td) = &s.td {
-                            td.check_code(&s.code.text);
+                            td.check_code(&s.auth.code.text);
                         }
                     }),
             )
             .child(primary_button("code-submit", "Подтвердить", |s: &mut State| {
                 if let Some(td) = &s.td {
-                    td.check_code(&s.code.text);
+                    td.check_code(&s.auth.code.text);
                 }
             })),
     )
@@ -166,7 +166,7 @@ pub fn auth_password(s: &State, t: Theme) -> El {
             .w_full()
             .gap(10.0)
             .child(
-                text_input(&s.password, type_::BODY)
+                text_input(&s.auth.password, type_::BODY)
                     .key("password-input")
                     .label("Облачный пароль")
                     .placeholder("Пароль", t.text_secondary)
@@ -177,16 +177,16 @@ pub fn auth_password(s: &State, t: Theme) -> El {
                     .py(11.0)
                     .radius(radius::SM)
                     .fill(t.card)
-                    .on_edit(|s: &mut State| &mut s.password)
+                    .on_edit(|s: &mut State| &mut s.auth.password)
                     .on_submit(|s: &mut State, _| {
                         if let Some(td) = &s.td {
-                            td.check_password(&s.password.text);
+                            td.check_password(&s.auth.password.text);
                         }
                     }),
             )
             .child(primary_button("password-submit", "Войти", |s: &mut State| {
                 if let Some(td) = &s.td {
-                    td.check_password(&s.password.text);
+                    td.check_password(&s.auth.password.text);
                 }
             })),
     )

@@ -16,10 +16,10 @@ pub fn message_bubble_block(
     is_search_match: bool,
 ) -> El {
     let msg_id = msg.id;
-    let render_key = s.stable_msg_keys.get(&msg_id).copied().unwrap_or(msg_id);
+    let render_key = s.chat.stable_msg_keys.get(&msg_id).copied().unwrap_or(msg_id);
     let msg_text_copy = msg.text.clone();
     let is_out = msg.is_outgoing;
-    let is_selected = s.selected_msg == Some(msg_id);
+    let is_selected = s.chat.selected_msg == Some(msg_id);
     let is_doc = msg.media_kind.as_deref() == Some("document") || msg.file_name.is_some();
     let has_photo = !is_doc && (msg.photo_file_id.is_some() || msg.photo_path.is_some());
     let photo_only = has_photo
@@ -39,13 +39,14 @@ pub fn message_bubble_block(
         .press_scale(0.985)
         .motion(motion::SNAPPY)
         .on_press(move |s: &mut State| {
-            s.selected_msg = if s.selected_msg == Some(msg_id) {
+            s.chat.selected_msg = if s.chat.selected_msg == Some(msg_id) {
                 None
             } else {
                 Some(msg_id)
             };
         });
     let is_reply_hl = s
+        .chat
         .reply_highlight_msg
         .is_some_and(|(id, at)| id == msg_id && at.elapsed().as_secs_f32() < 1.6);
     if is_search_match || is_reply_hl {
@@ -113,15 +114,15 @@ pub fn message_bubble_block(
 
     if has_photo {
         let (pw, ph, photo_el) = if let Some(path) = &msg.photo_path
-            && let Some(decoded) = s.images.get(path, false)
+            && let Some(decoded) = s.media.images.get(path, false)
         {
-            let (pw, ph) = s.images.fit_size(path, 460.0, 440.0);
+            let (pw, ph) = s.media.images.fit_size(path, 460.0, 440.0);
             let click_path = path.clone();
             let img = el()
                 .size(pw, ph)
                 .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
                 .on_press(move |s: &mut State| {
-                    s.lightbox_path = Some(click_path.clone());
+                    s.media.lightbox_path = Some(click_path.clone());
                 });
             (pw, ph, img)
         } else {
@@ -407,7 +408,7 @@ pub fn message_bubble_block(
                     .child(text(em).font(type_::BODY).color(Color::WHITE))
                     .on_press(move |s: &mut State| {
                         s.toggle_reaction(chat_id, msg_id, em);
-                        s.selected_msg = None;
+                        s.chat.selected_msg = None;
                     }),
             );
         }
@@ -421,16 +422,16 @@ pub fn message_bubble_block(
             .transition(Transition::opacity())
             .motion(motion::SNAPPY)
             .child(action_pill("Ответить", t, move |s: &mut State| {
-                s.editing = None;
-                s.reply_to = Some((msg_id, r_text.clone()));
-                s.selected_msg = None;
+                s.chat.editing = None;
+                s.chat.reply_to = Some((msg_id, r_text.clone()));
+                s.chat.selected_msg = None;
             }));
         if is_out && !msg.text.is_empty() {
             acts = acts.child(action_pill("Изм.", t, move |s: &mut State| {
-                s.reply_to = None;
-                s.editing = Some((msg_id, e_text.clone()));
-                s.composer = TextEdit::new(e_text.clone());
-                s.selected_msg = None;
+                s.chat.reply_to = None;
+                s.chat.editing = Some((msg_id, e_text.clone()));
+                s.chat.composer = TextEdit::new(e_text.clone());
+                s.chat.selected_msg = None;
             }));
         }
         acts = acts
@@ -438,17 +439,17 @@ pub fn message_bubble_block(
                 if let Some(td) = &s.td {
                     td.pin_chat_message(chat_id, msg_id);
                 }
-                s.pinned_messages.insert(chat_id, p_msg.clone());
-                s.selected_msg = None;
+                s.chat.pinned_messages.insert(chat_id, p_msg.clone());
+                s.chat.selected_msg = None;
             }))
             .child(action_pill("Удалить", t, move |s: &mut State| {
                 if let Some(td) = &s.td {
                     td.delete_messages(chat_id, vec![msg_id], true);
                 }
-                if let Some(list) = s.messages.get_mut(&chat_id) {
+                if let Some(list) = s.chat.messages.get_mut(&chat_id) {
                     list.retain(|m| m.id != msg_id);
                 }
-                s.selected_msg = None;
+                s.chat.selected_msg = None;
             }));
 
         block = block.child(emoji_bar).child(acts);

@@ -1,0 +1,400 @@
+use super::*;
+use crate::tdlib::{AuthStateEvent, TdEvent};
+use rune::open_path;
+
+impl State {
+    fn attach_file_path(&mut self, file_id: i32, path: &PathBuf) {
+        let mut need_avatar = false;
+        for chat in self.sidebar.chats.values_mut() {
+            if chat.photo_file_id == Some(file_id) {
+                chat.photo_path = Some(path.clone());
+                need_avatar = true;
+            }
+        }
+        if need_avatar {
+            self.media.images.request(path.clone(), true);
+        }
+        let mut need_photo = false;
+        for msgs in self.chat.messages.values_mut() {
+            for msg in msgs.iter_mut() {
+                if msg.photo_file_id == Some(file_id) {
+                    msg.photo_path = Some(path.clone());
+                    if msg.media_kind.as_deref() != Some("document") {
+                        need_photo = true;
+                    }
+                }
+            }
+        }
+        if need_photo {
+            self.media.images.request(path.clone(), false);
+        }
+        for (_, list) in self.profile.gifts.values_mut() {
+            for g in list.iter_mut() {
+                if g.sticker_file_id == Some(file_id) {
+                    g.sticker_path = Some(path.clone());
+                    if g.is_tgs || path.to_string_lossy().to_lowercase().ends_with(".json") {
+                        self.media.lottie.request(path.clone());
+                    }
+                }
+                if g.thumb_file_id == Some(file_id) {
+                    g.thumb_path = Some(path.clone());
+                    self.media.images.request(path.clone(), true);
+                }
+            }
+        }
+        for list in self.profile.profile_tab_items.values_mut() {
+            for msg in list.iter_mut() {
+                if msg.photo_file_id == Some(file_id) {
+                    msg.photo_path = Some(path.clone());
+                    if msg.media_kind.as_deref() == Some("photo")
+                        || msg.media_kind.as_deref() == Some("video")
+                        || msg.media_kind.as_deref() == Some("gif")
+                    {
+                        self.media.images.request(path.clone(), false);
+                    }
+                }
+            }
+        }
+        if self.media.pending_open_files.remove(&file_id) {
+            let _ = open_path(path);
+        }
+    }
+
+    pub(super) fn apply_event(&mut self, ev: TdEvent) {
+        match ev {
+            TdEvent::AuthState(auth) => match auth {
+                AuthStateEvent::WaitPhoneNumber => {
+                    self.screen = Screen::AuthPhone;
+                    self.status_hint.clear();
+                }
+                AuthStateEvent::WaitCode => {
+                    self.screen = Screen::AuthCode;
+                    self.status_hint.clear();
+                }
+                AuthStateEvent::WaitPassword => {
+                    self.screen = Screen::AuthPassword;
+                    self.status_hint.clear();
+                }
+                AuthStateEvent::WaitOtherDeviceConfirmation(link) => {
+                    self.screen = Screen::AuthQr(link);
+                }
+                AuthStateEvent::Ready => {
+                    self.screen = Screen::Ready;
+                    self.status_hint.clear();
+                    if let Some(td) = &self.td {
+                        td.load_chats(50);
+                    }
+                }
+                AuthStateEvent::Closed => {
+                    self.screen = Screen::Error("Сессия TDLib закрыта".into());
+                }
+            },
+            TdEvent::ChatUpdate(chat) => {
+                if let Some(p) = &chat.photo_path {
+                    self.media.images.request(p.clone(), true);
+                } else if let Some(fid) = chat.photo_file_id {
+                    self.request_file(fid, 4);
+                }
+                let chat_id = chat.id;
+                let should_preload = self.chat.preloaded_chats.len() < 10
+                    && !self.chat.preloaded_chats.contains(&chat_id)
+                    && (chat.order != 0 || chat.is_pinned);
+                self.sidebar.chats.insert(chat_id, chat);
+                if should_preload && let Some(td) = &self.td {
+                    self.chat.preloaded_chats.insert(chat_id);
+                    td.get_chat_history(chat_id, 0, 30);
+                }
+            }
+            TdEvent::ChatFoldersUpdated(folders) => {
+                if let ChatFilter::Folder(fid) = self.sidebar.chat_filter
+                    && !folders.iter().any(|f| f.id == fid)
+                {
+                    self.sidebar.chat_filter = ChatFilter::All;
+                }
+                if let Some(td) = &self.td {
+                    for f in &folders {
+                        td.load_folder_chats(f.id, 50);
+                    }
+                }
+                self.sidebar.folders = folders;
+            }
+            TdEvent::ChatPosition {
+                chat_id,
+                folder_id,
+                order,
+                is_pinned,
+            } => {
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    if let Some(fid) = folder_id {
+                        if order == 0 && !is_pinned {
+                            c.folder_positions.remove(&fid);
+                        } else {
+                            c.folder_positions.insert(fid, (order, is_pinned));
+                        }
+                    } else {
+                        c.order = order;
+                        c.is_pinned = is_pinned;
+                    }
+                }
+            }
+            TdEvent::ChatLastMessage {
+                chat_id,
+                text,
+                order,
+                is_pinned,
+            } => {
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    if !text.is_empty() {
+                        c.last_message = text;
+                    }
+                    if let Some(o) = order {
+                        c.order = o;
+                    }
+                    if let Some(p) = is_pinned {
+                        c.is_pinned = p;
+                    }
+                }
+            }
+            TdEvent::ChatUnreadCount {
+                chat_id,
+                unread_count,
+            } => {
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    c.unread_count = unread_count;
+                }
+            }
+            TdEvent::ChatReadOutbox {
+                chat_id,
+                last_read_outbox_message_id,
+            } => {
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    c.last_read_outbox_message_id = last_read_outbox_message_id;
+                }
+            }
+            TdEvent::UserBio { user_id, bio } => {
+                self.profile.user_bios.insert(user_id, bio);
+            }
+            TdEvent::UserIdentity {
+                user_id,
+                name,
+                username,
+                phone,
+            } => {
+                if !name.is_empty() {
+                    self.profile.user_names.insert(user_id, name);
+                }
+                let entry = self.profile.user_identities.entry(user_id).or_default();
+                if !username.is_empty() {
+                    entry.0 = username;
+                }
+                if !phone.is_empty() {
+                    entry.1 = phone;
+                }
+            }
+            TdEvent::UserFullInfo { user_id, info } => {
+                if !info.bio.is_empty() {
+                    self.profile.user_bios.insert(user_id, info.bio.clone());
+                }
+                self.profile.user_full_profiles.insert(user_id, info);
+            }
+            TdEvent::GroupFullInfo { chat_id, info } => {
+                self.profile.group_full_profiles.insert(chat_id, info);
+            }
+            TdEvent::ReceivedGifts {
+                owner_chat_id,
+                total_count,
+                mut gifts,
+            } => {
+                let mut dl = Vec::new();
+                for g in &mut gifts {
+                    if let Some(p) = &g.sticker_path {
+                        if g.is_tgs || p.to_string_lossy().to_lowercase().ends_with(".json") {
+                            self.media.lottie.request(p.clone());
+                        }
+                    } else if let Some(fid) = g.sticker_file_id {
+                        dl.push((fid, 16));
+                    }
+                    if let Some(p) = &g.thumb_path {
+                        self.media.images.request(p.clone(), true);
+                    } else if let Some(fid) = g.thumb_file_id {
+                        dl.push((fid, 12));
+                    }
+                }
+                for (fid, prio) in dl {
+                    self.request_file(fid, prio);
+                }
+                self.profile.gifts.insert(owner_chat_id, (total_count, gifts));
+            }
+            TdEvent::ProfileTabMessages {
+                chat_id,
+                tab,
+                messages,
+            } => {
+                let mut dl = Vec::new();
+                for m in &messages {
+                    if m.media_kind.as_deref() == Some("photo")
+                        || m.media_kind.as_deref() == Some("video")
+                        || m.media_kind.as_deref() == Some("gif")
+                    {
+                        if let Some(p) = &m.photo_path {
+                            self.media.images.request(p.clone(), false);
+                        } else if let Some(fid) = m.photo_file_id {
+                            dl.push(fid);
+                        }
+                    }
+                }
+                for fid in dl {
+                    self.request_file(fid, 10);
+                }
+                self.profile.profile_tab_items.insert((chat_id, tab), messages);
+            }
+            TdEvent::PinnedMessage { chat_id, message } => {
+                self.chat.pinned_messages.insert(chat_id, message);
+            }
+            TdEvent::FileDownloaded { file_id, path } => {
+                self.attach_file_path(file_id, &path);
+            }
+            TdEvent::UserStatus { user_id, status } => {
+                self.profile.user_statuses.insert(user_id, status);
+            }
+            TdEvent::ChatAction { chat_id, action } => {
+                if let Some(a) = action {
+                    self.chat.chat_actions.insert(chat_id, a);
+                } else {
+                    self.chat.chat_actions.remove(&chat_id);
+                }
+            }
+            TdEvent::MessagesLoaded {
+                chat_id,
+                messages,
+                is_empty,
+            } => {
+                self.chat.loading_more.remove(&chat_id);
+                if is_empty {
+                    self.chat.history_exhausted.insert(chat_id);
+                }
+                self.merge_messages(chat_id, messages);
+                if self.chat.selected_chat == Some(chat_id) {
+                    self.mark_chat_read(chat_id);
+                    let count = self.chat.messages.get(&chat_id).map_or(0, Vec::len);
+                    if !is_empty && count < 200 {
+                        self.load_older_messages(chat_id);
+                    }
+                }
+            }
+            TdEvent::NewMessage(msg) => {
+                let chat_id = msg.chat_id;
+                let is_doc = msg.media_kind.as_deref() == Some("document");
+                if !is_doc {
+                    if let Some(p) = &msg.photo_path {
+                        self.media.images.request(p.clone(), false);
+                    } else if let Some(fid) = msg.photo_file_id {
+                        self.request_file(fid, 12);
+                    }
+                }
+                let entry = self.chat.messages.entry(chat_id).or_default();
+                if let Some(existing) = entry.iter_mut().find(|m| m.id == msg.id) {
+                    *existing = msg;
+                } else if msg.is_outgoing
+                    && let Some(pos) = entry.iter().position(|m| m.id < 0 && m.text == msg.text)
+                {
+                    let local_id = entry[pos].id;
+                    let stable_key = self
+                        .chat
+                        .stable_msg_keys
+                        .remove(&local_id)
+                        .unwrap_or(local_id);
+                    self.chat.stable_msg_keys.insert(msg.id, stable_key);
+                    entry[pos] = msg;
+                } else {
+                    entry.push(msg);
+                    entry.sort_by_key(|m| (m.date, m.id));
+                }
+                if self.chat.selected_chat == Some(chat_id) {
+                    self.mark_chat_read(chat_id);
+                }
+            }
+            TdEvent::MessageSendSucceeded {
+                old_message_id,
+                message,
+            } => {
+                let stable_key = self
+                    .chat
+                    .stable_msg_keys
+                    .remove(&old_message_id)
+                    .unwrap_or(old_message_id);
+                self.chat.stable_msg_keys.insert(message.id, stable_key);
+                let entry = self.chat.messages.entry(message.chat_id).or_default();
+                if let Some(pos) = entry.iter().position(|m| m.id == old_message_id) {
+                    entry[pos] = message;
+                } else if !entry.iter().any(|m| m.id == message.id) {
+                    entry.push(message);
+                }
+                entry.sort_by_key(|m| (m.date, m.id));
+            }
+            TdEvent::MessagesDeleted {
+                chat_id,
+                message_ids,
+            } => {
+                if let Some(entry) = self.chat.messages.get_mut(&chat_id) {
+                    entry.retain(|m| !message_ids.contains(&m.id));
+                }
+            }
+            TdEvent::MessageReactions {
+                chat_id,
+                message_id,
+                reactions,
+            } => {
+                if let Some(entry) = self.chat.messages.get_mut(&chat_id)
+                    && let Some(m) = entry.iter_mut().find(|m| m.id == message_id)
+                {
+                    m.reactions = reactions;
+                }
+            }
+            TdEvent::ChatSearchResults {
+                chat_id,
+                message_ids,
+                messages,
+            } => {
+                self.merge_messages(chat_id, messages);
+                if self.chat.selected_chat == Some(chat_id) {
+                    self.chat.chat_search_matches = message_ids;
+                    self.chat.chat_search_index = 0;
+                }
+            }
+            TdEvent::PublicChatsFound { chat_ids } => {
+                self.sidebar.public_chat_ids = chat_ids;
+            }
+            TdEvent::Error(err) => {
+                self.status_hint = err;
+            }
+            _ => {}
+        }
+    }
+
+    fn merge_messages(&mut self, chat_id: i64, messages: Vec<ChatMessage>) {
+        let mut to_download = Vec::new();
+        let mut to_decode = Vec::new();
+        let entry = self.chat.messages.entry(chat_id).or_default();
+        for msg in messages {
+            let is_doc = msg.media_kind.as_deref() == Some("document");
+            if !is_doc {
+                if let Some(p) = &msg.photo_path {
+                    to_decode.push(p.clone());
+                } else if let Some(fid) = msg.photo_file_id {
+                    to_download.push(fid);
+                }
+            }
+            if !entry.iter().any(|m| m.id == msg.id) {
+                entry.push(msg);
+            }
+        }
+        entry.sort_by_key(|m| (m.date, m.id));
+        for p in to_decode {
+            self.media.images.request(p, false);
+        }
+        for fid in to_download {
+            self.request_file(fid, 12);
+        }
+    }
+}
