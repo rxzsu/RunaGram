@@ -17,186 +17,109 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  RUNE_COMMIT: "080b6271e3f0d3e15b2d7c0a718265217a6a8084"
   TDLIB_VERSION: "1.8.72"
   TDLIB_RELEASE_TAG: "tdlib-v1.8.72-ba53e6a"
-  WAILS_CLI_VERSION: "v3.1.0"
+  CARGO_TERM_COLOR: always
 
 jobs:
-  frontend:
-    name: Frontend (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    defaults:
-      run:
-        working-directory: teleggo/frontend
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Cache Bun packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('teleggo/frontend/bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Lint
-        run: bun lint
-
-      - name: Unit tests
-        run: bun test
-
-      - name: Type-check and build
-        run: bun run build
-
-  go:
-    name: Go tests (windows-latest)
+  check:
+    name: Rust check (windows-latest)
     runs-on: windows-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: teleggo
+    timeout-minutes: 30
     steps:
-      - name: Checkout
+      - name: Checkout RunaGram
         uses: actions/checkout@v7
 
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: teleggo/go.mod
-          cache-dependency-path: teleggo/go.sum
-
-      - name: Setup MSYS2 (UCRT64 toolchain)
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          path-type: inherit
-          update: false
-          cache: true
-          install: mingw-w64-ucrt-x86_64-gcc
-
-      - name: Cache prebuilt TDLib
-        id: tdlib-cache
+      - name: Cache Rune vendor
+        id: rune-cache
         uses: actions/cache@v6
         with:
-          path: teleggo/tdlib.zip
-          key: tdlib-${{ env.TDLIB_RELEASE_TAG }}-windows-x64
+          path: RunaGram/vendor/rune
+          key: rune-${{ env.RUNE_COMMIT }}
 
-      - name: Download prebuilt TDLib
-        if: steps.tdlib-cache.outputs.cache-hit != 'true'
+      - name: Fetch Rune (${{ env.RUNE_COMMIT }})
+        if: steps.rune-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          curl.exe -fL --retry 3 --retry-delay 2 `
-            -o tdlib.zip `
-            https://github.com/rxzsu/TelegGo/releases/download/${{ env.TDLIB_RELEASE_TAG }}/tdlib-v${{ env.TDLIB_VERSION }}-windows-x64.zip
+          New-Item -ItemType Directory -Force -Path RunaGram/vendor/rune | Out-Null
+          git init -q RunaGram/vendor/rune
+          git -C RunaGram/vendor/rune remote add origin https://github.com/anomalyco/rune.git
+          git -C RunaGram/vendor/rune fetch --depth 1 origin ${{ env.RUNE_COMMIT }}
+          git -C RunaGram/vendor/rune checkout -q FETCH_HEAD
 
-      - name: Install TDLib
-        shell: msys2 {0}
-        run: |
-          mkdir -p frontend/dist
-          printf '<!doctype html>' > frontend/dist/index.html
-          TELEGGO_TDLIB_ZIP="$PWD/tdlib.zip" bash scripts/fetch-tdlib.sh "${{ env.TDLIB_VERSION }}"
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Run Go tests
-        shell: msys2 {0}
-        env:
-          CGO_ENABLED: "1"
-        run: |
-          # The Go test binary is a native Windows executable, so keep the
-          # TDLib runtime DLLs next to it (the current directory is searched
-          # first on Windows).
-          cp third_party/tdlib/current/bin/*.dll .
-          go test ./...
+      - name: Cache Cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            RunaGram/target
+          key: cargo-windows-${{ env.RUNE_COMMIT }}-${{ hashFiles('RunaGram/Cargo.lock') }}
+          restore-keys: |
+            cargo-windows-${{ env.RUNE_COMMIT }}-
+            cargo-windows-
+
+      - name: Cargo check
+        run: cargo check --manifest-path RunaGram/Cargo.toml
 
   release:
     name: Release Windows x64
     if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
-    needs: [frontend, go]
+    needs: [check]
     runs-on: windows-latest
+    timeout-minutes: 45
     permissions:
       contents: write
-    defaults:
-      run:
-        working-directory: teleggo
     steps:
-      - name: Checkout
+      - name: Checkout RunaGram
         uses: actions/checkout@v7
 
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: teleggo/go.mod
-          cache-dependency-path: teleggo/go.sum
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Cache Bun packages
+      - name: Cache Rune vendor
+        id: rune-cache
         uses: actions/cache@v6
         with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('teleggo/frontend/bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
+          path: RunaGram/vendor/rune
+          key: rune-${{ env.RUNE_COMMIT }}
 
-      - name: Setup MSYS2 (UCRT64 toolchain)
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          path-type: inherit
-          update: false
-          cache: true
-          install: mingw-w64-ucrt-x86_64-gcc
-
-      - name: Cache Wails3 CLI
-        id: wails-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/go/bin/wails3.exe
-          key: ${{ runner.os }}-wails3-${{ env.WAILS_CLI_VERSION }}
-
-      - name: Install Wails3 CLI
-        if: steps.wails-cache.outputs.cache-hit != 'true'
+      - name: Fetch Rune (${{ env.RUNE_COMMIT }})
+        if: steps.rune-cache.outputs.cache-hit != 'true'
         shell: pwsh
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS_CLI_VERSION }}
+        run: |
+          New-Item -ItemType Directory -Force -Path RunaGram/vendor/rune | Out-Null
+          git init -q RunaGram/vendor/rune
+          git -C RunaGram/vendor/rune remote add origin https://github.com/anomalyco/rune.git
+          git -C RunaGram/vendor/rune fetch --depth 1 origin ${{ env.RUNE_COMMIT }}
+          git -C RunaGram/vendor/rune checkout -q FETCH_HEAD
 
-      - name: Cache prebuilt TDLib
-        id: tdlib-cache
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo (release)
         uses: actions/cache@v6
         with:
-          path: teleggo/tdlib.zip
-          key: tdlib-${{ env.TDLIB_RELEASE_TAG }}-windows-x64
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            RunaGram/target
+          key: cargo-release-windows-${{ env.RUNE_COMMIT }}-${{ hashFiles('RunaGram/Cargo.lock') }}
+          restore-keys: |
+            cargo-release-windows-${{ env.RUNE_COMMIT }}-
+            cargo-release-windows-
+
+      - name: Build release binary
+        run: cargo build --manifest-path RunaGram/Cargo.toml --release
 
       - name: Download prebuilt TDLib
-        if: steps.tdlib-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           curl.exe -fL --retry 3 --retry-delay 2 `
             -o tdlib.zip `
-            https://github.com/rxzsu/TelegGo/releases/download/${{ env.TDLIB_RELEASE_TAG }}/tdlib-v${{ env.TDLIB_VERSION }}-windows-x64.zip
-
-      - name: Install TDLib
-        shell: msys2 {0}
-        run: TELEGGO_TDLIB_ZIP="$PWD/tdlib.zip" bash scripts/fetch-tdlib.sh "${{ env.TDLIB_VERSION }}"
-
-      - name: Build Windows release
-        shell: msys2 {0}
-        run: |
-          cp third_party/tdlib/current/bin/*.dll .
-          PATH="$HOME/go/bin:$PATH" wails3 build
+            https://github.com/${{ github.repository }}/releases/download/${{ env.TDLIB_RELEASE_TAG }}/tdlib-v${{ env.TDLIB_VERSION }}-windows-x64.zip
+          Expand-Archive -Path tdlib.zip -DestinationPath tdlib_extract -Force
 
       - name: Package and upload release
         shell: pwsh
@@ -204,10 +127,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $exe = "TelegGo-$tag-windows-x64.exe"
-          Copy-Item bin/teleggo.exe $exe -Force
+          $stage = "RunaGram-$tag-windows-x64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item RunaGram/target/release/runagram.exe $stage/ -Force
+          Get-ChildItem -Path tdlib_extract -Recurse -Filter "*.dll" | ForEach-Object {
+            Copy-Item $_.FullName $stage/ -Force
+          }
+          $zip = "$stage.zip"
+          Compress-Archive -Path $stage -DestinationPath $zip -Force
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --generate-notes --title "TelegGo $tag"
+            gh release create $tag --generate-notes --title "RunaGram $tag"
           }
-          gh release upload $tag $exe --clobber
+          gh release upload $tag $zip --clobber

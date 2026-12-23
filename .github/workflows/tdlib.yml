@@ -269,10 +269,7 @@ jobs:
             echo '```'
             echo
             echo "### Local use"
-            echo '```bash'
-            echo "bash teleggo/scripts/fetch-tdlib.sh ${VER}"
-            echo "# or: cd teleggo && task fetch:tdlib TD_VERSION=${VER}"
-            echo '```'
+            echo "Extract \`bin/*.dll\` into \`RunaGram/vendor/tdlib/tdlib-v${VER}-windows-x64/bin/\`."
           } > notes.md
 
           if gh release view "$TAG" >/dev/null 2>&1; then
