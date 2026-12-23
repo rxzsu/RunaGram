@@ -22,14 +22,6 @@ fn default_files_dir() -> String {
     "tdlib_files".to_string()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ChatKind {
-    #[default]
-    Private,
-    Group,
-    Channel,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ProfileTab {
     #[default]
@@ -75,7 +67,6 @@ impl ProfileTab {
 
 #[derive(Debug, Clone)]
 pub struct GiftItem {
-    pub id: String,
     pub title: String,
     pub emoji: String,
     pub star_count: i64,
@@ -97,14 +88,12 @@ pub struct GiftItem {
 pub struct UserFullProfile {
     pub bio: String,
     pub birthdate: String,
-    pub gift_count: i32,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct GroupFullProfile {
     pub description: String,
     pub member_count: i32,
-    pub gift_count: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -119,7 +108,6 @@ pub struct ChatSummary {
     pub user_id: Option<i64>,
     pub supergroup_id: Option<i64>,
     pub basic_group_id: Option<i64>,
-    pub kind: ChatKind,
     pub title: String,
     pub last_message: String,
     pub unread_count: i32,
@@ -153,8 +141,6 @@ pub struct ChatMessage {
     pub file_name: Option<String>,
     pub file_size: Option<i64>,
     pub duration: Option<i32>,
-    pub video_file_id: Option<i32>,
-    pub video_path: Option<PathBuf>,
     pub reply_to_message_id: Option<i64>,
     pub reactions: Vec<ReactionInfo>,
 }
@@ -176,11 +162,6 @@ pub enum TdEvent {
     FileDownloaded {
         file_id: i32,
         path: PathBuf,
-    },
-    FileProgress {
-        file_id: i32,
-        downloaded: i64,
-        total: i64,
     },
     UserStatus {
         user_id: i64,

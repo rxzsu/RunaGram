@@ -353,16 +353,6 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
     let text = extract_message_text(msg);
     let (photo_file_id, photo_path, media_kind, file_name, file_size, duration) =
         extract_message_media(msg);
-    let (video_file_id, video_path) = msg
-        .get("content")
-        .filter(|c| c.get("@type").and_then(|t| t.as_str()) == Some("messageVideo"))
-        .and_then(|c| c.get("video"))
-        .and_then(|v| v.get("video"))
-        .map(|vf| {
-            let (fid, path, _) = extract_td_file(vf);
-            (fid, path)
-        })
-        .unwrap_or((None, None));
     let reply_to_message_id = msg
         .get("reply_to")
         .filter(|r| r.get("@type").and_then(|v| v.as_str()) == Some("messageReplyToMessage"))
@@ -396,8 +386,6 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         file_name,
         file_size,
         duration,
-        video_file_id,
-        video_path,
         reply_to_message_id,
         reactions,
     })

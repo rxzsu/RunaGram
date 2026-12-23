@@ -67,13 +67,6 @@ impl TdClient {
         }));
     }
 
-    pub fn request_qr(&self) {
-        self.send_json(json!({
-            "@type": "requestQrCodeAuthentication",
-            "other_user_ids": []
-        }));
-    }
-
     pub fn load_chats(&self, limit: i32) {
         self.send_json(json!({
             "@type": "loadChats",

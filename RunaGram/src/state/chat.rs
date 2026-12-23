@@ -255,8 +255,6 @@ impl State {
                 file_name: if is_image { None } else { Some(file_name) },
                 file_size: if is_image { None } else { file_size },
                 duration: None,
-                video_file_id: None,
-                video_path: None,
                 reply_to_message_id: None,
                 reactions: Vec::new(),
             });
@@ -311,8 +309,6 @@ impl State {
                 file_name: None,
                 file_size: None,
                 duration: None,
-                video_file_id: None,
-                video_path: None,
                 reply_to_message_id: reply_id,
                 reactions: Vec::new(),
             });

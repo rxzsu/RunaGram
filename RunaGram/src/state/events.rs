@@ -368,7 +368,6 @@ impl State {
             TdEvent::Error(err) => {
                 self.status_hint = err;
             }
-            _ => {}
         }
     }
 

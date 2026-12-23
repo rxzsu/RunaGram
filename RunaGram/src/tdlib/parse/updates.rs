@@ -92,24 +92,6 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             }
 
                             let chat_type = chat.get("type");
-                            let kind = match chat_type
-                                .and_then(|t| t.get("@type"))
-                                .and_then(|v| v.as_str())
-                            {
-                                Some("chatTypeBasicGroup") => ChatKind::Group,
-                                Some("chatTypeSupergroup") => {
-                                    let is_channel = chat_type
-                                        .and_then(|t| t.get("is_channel"))
-                                        .and_then(|v| v.as_bool())
-                                        .unwrap_or(false);
-                                    if is_channel {
-                                        ChatKind::Channel
-                                    } else {
-                                        ChatKind::Group
-                                    }
-                                }
-                                _ => ChatKind::Private,
-                            };
                             let user_id = chat_type
                                 .filter(|t| t.get("@type").and_then(|v| v.as_str()) == Some("chatTypePrivate"))
                                 .and_then(|t| t.get("user_id"))
@@ -129,7 +111,6 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                     user_id,
                                     supergroup_id,
                                     basic_group_id,
-                                    kind,
                                     title,
                                     last_message,
                                     unread_count,
@@ -146,37 +127,19 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                     Some("updateFile") => {
                         if let Some(file) = val.get("file") {
                             let file_id = file.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-                            let total = file
-                                .get("size")
-                                .or_else(|| file.get("expected_size"))
-                                .and_then(|v| v.as_i64())
-                                .unwrap_or(0);
                             if let Some(local) = file.get("local") {
                                 let done = local
                                     .get("is_downloading_completed")
                                     .and_then(|v| v.as_bool())
                                     .unwrap_or(false);
-                                if done {
-                                    if let Some(p) = local.get("path").and_then(|v| v.as_str())
-                                        && !p.is_empty()
-                                    {
-                                        events.push(TdEvent::FileDownloaded {
-                                            file_id,
-                                            path: PathBuf::from(p),
-                                        });
-                                    }
-                                } else {
-                                    let downloaded = local
-                                        .get("downloaded_size")
-                                        .and_then(|v| v.as_i64())
-                                        .unwrap_or(0);
-                                    if downloaded > 0 && total > 0 {
-                                        events.push(TdEvent::FileProgress {
-                                            file_id,
-                                            downloaded,
-                                            total,
-                                        });
-                                    }
+                                if done
+                                    && let Some(p) = local.get("path").and_then(|v| v.as_str())
+                                    && !p.is_empty()
+                                {
+                                    events.push(TdEvent::FileDownloaded {
+                                        file_id,
+                                        path: PathBuf::from(p),
+                                    });
                                 }
                             }
                         }
@@ -482,21 +445,13 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                     }
                                 })
                                 .unwrap_or_default();
-                            let gift_count = val
-                                .get("gift_count")
-                                .and_then(|v| v.as_i64())
-                                .unwrap_or(0) as i32;
                             events.push(TdEvent::UserBio {
                                 user_id,
                                 bio: bio.clone(),
                             });
                             events.push(TdEvent::UserFullInfo {
                                 user_id,
-                                info: UserFullProfile {
-                                    bio,
-                                    birthdate,
-                                    gift_count,
-                                },
+                                info: UserFullProfile { bio, birthdate },
                             });
                         }
                     }
@@ -516,16 +471,11 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                 .get("member_count")
                                 .and_then(|v| v.as_i64())
                                 .unwrap_or(0) as i32;
-                            let gift_count = val
-                                .get("gift_count")
-                                .and_then(|v| v.as_i64())
-                                .unwrap_or(0) as i32;
                             events.push(TdEvent::GroupFullInfo {
                                 chat_id,
                                 info: GroupFullProfile {
                                     description,
                                     member_count,
-                                    gift_count,
                                 },
                             });
                         }
@@ -551,7 +501,6 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                 info: GroupFullProfile {
                                     description,
                                     member_count,
-                                    gift_count: 0,
                                 },
                             });
                         }
@@ -570,11 +519,6 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             let mut gifts = Vec::new();
                             if let Some(arr) = val.get("gifts").and_then(|v| v.as_array()) {
                                 for item in arr {
-                                    let id = item
-                                        .get("received_gift_id")
-                                        .and_then(|v| v.as_str())
-                                        .unwrap_or("")
-                                        .to_string();
                                     let Some(sent) = item.get("gift") else {
                                         continue;
                                     };
@@ -666,7 +610,6 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                         .and_then(|s| s.get("chat_id"))
                                         .and_then(|v| v.as_i64());
                                     gifts.push(GiftItem {
-                                        id,
                                         title,
                                         emoji,
                                         star_count,

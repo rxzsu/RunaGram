@@ -2,7 +2,7 @@
 //! Never called during normal app startup.
 
 use crate::state::{Screen, State};
-use crate::tdlib::{ChatFolderInfo, ChatKind, ChatMessage, ChatSummary, GiftItem, ReactionInfo};
+use crate::tdlib::{ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, ReactionInfo};
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("auth", auth_scene),
@@ -61,7 +61,6 @@ fn demo_chats(s: &mut State) {
             user_id: Some(100),
             supergroup_id: None,
             basic_group_id: None,
-            kind: ChatKind::Private,
             title: "Pavel Durov".into(),
             last_message: "Rune выглядит очень бодро!".into(),
             unread_count: 2,
@@ -80,7 +79,6 @@ fn demo_chats(s: &mut State) {
             user_id: None,
             supergroup_id: Some(200),
             basic_group_id: None,
-            kind: ChatKind::Group,
             title: "RunaGram Dev".into(),
             last_message: "Собрали первый каркас на commit 080b6271".into(),
             unread_count: 0,
@@ -99,7 +97,6 @@ fn demo_chats(s: &mut State) {
             user_id: None,
             supergroup_id: Some(300),
             basic_group_id: None,
-            kind: ChatKind::Channel,
             title: "Rune Updates".into(),
             last_message: "perf: 40 новых коммитов за ночь".into(),
             unread_count: 5,
@@ -122,7 +119,6 @@ fn demo_chats(s: &mut State) {
         crate::tdlib::GroupFullProfile {
             description: "Нативный Telegram-клиент на Rust и Rune.".into(),
             member_count: 142,
-            gift_count: 5,
         },
     );
     s.profile.gifts.insert(
@@ -131,7 +127,6 @@ fn demo_chats(s: &mut State) {
             3,
             vec![
                 GiftItem {
-                    id: "g1".into(),
                     title: "Plush Pepe".into(),
                     emoji: "🐸".into(),
                     star_count: 0,
@@ -149,7 +144,6 @@ fn demo_chats(s: &mut State) {
                     thumb_path: None,
                 },
                 GiftItem {
-                    id: "g2".into(),
                     title: "Star".into(),
                     emoji: "🎁".into(),
                     star_count: 50,
@@ -167,7 +161,6 @@ fn demo_chats(s: &mut State) {
                     thumb_path: None,
                 },
                 GiftItem {
-                    id: "g3".into(),
                     title: "Durov Cap".into(),
                     emoji: "🧢".into(),
                     star_count: 0,
@@ -208,8 +201,6 @@ fn demo_chats(s: &mut State) {
             file_name: None,
             file_size: None,
             duration: None,
-            video_file_id: None,
-            video_path: None,
             reply_to_message_id: None,
             reactions: Vec::new(),
         },
@@ -231,8 +222,6 @@ fn demo_chats(s: &mut State) {
                 file_name: None,
                 file_size: None,
                 duration: None,
-                video_file_id: None,
-                video_path: None,
                 reply_to_message_id: None,
                 reactions: vec![ReactionInfo {
                     emoji: "🔥".into(),
@@ -254,8 +243,6 @@ fn demo_chats(s: &mut State) {
                 file_name: None,
                 file_size: None,
                 duration: None,
-                video_file_id: None,
-                video_path: None,
                 reply_to_message_id: Some(10),
                 reactions: vec![
                     ReactionInfo {
@@ -284,8 +271,6 @@ fn demo_chats(s: &mut State) {
                 file_name: Some("runagram-roadmap.pdf".into()),
                 file_size: Some(2_458_624),
                 duration: None,
-                video_file_id: None,
-                video_path: None,
                 reply_to_message_id: None,
                 reactions: Vec::new(),
             },
