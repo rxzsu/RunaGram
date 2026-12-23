@@ -501,6 +501,10 @@ fn raster_worker(
     } else {
         target_fps
     };
+    // Cache rendered frames for one loop; later loops publish cached buffers zero-copy.
+    let loop_frames = ((duration_secs * target_fps).round() as usize).clamp(1, 600);
+    let mut cache: Vec<Option<Arc<[u8]>>> = vec![None; loop_frames];
+    let mut dims: Option<(u32, u32)> = None;
     let mut first = true;
     let start = std::time::Instant::now();
     loop {
@@ -508,28 +512,40 @@ fn raster_worker(
             return;
         }
         let elapsed = start.elapsed().as_secs_f32();
-        let phase = elapsed % duration_secs;
-        let frame = (anim.in_point + phase * fps)
-            .clamp(anim.in_point, (anim.out_point - 0.001).max(anim.in_point));
-        match prep.render_frame(frame, cfg) {
-            Ok(mut f) => {
-                unpremultiply_rgba(&mut f.pixels);
-                pixels.set(f.width, f.height, f.pixels);
-                if first {
-                    first = false;
-                    let _ = tx.send(RasterMsg::Ready(path.to_path_buf()));
-                    wake();
+        let tick = (elapsed * target_fps).floor() as u64;
+        let idx = (tick as usize) % loop_frames;
+        if let Some((w, h)) = dims
+            && let Some(Some(buf)) = cache.get(idx)
+        {
+            pixels.set_shared(w, h, Arc::clone(buf));
+        } else {
+            let phase = idx as f32 / target_fps;
+            let frame = (anim.in_point + phase * fps)
+                .clamp(anim.in_point, (anim.out_point - 0.001).max(anim.in_point));
+            match prep.render_frame(frame, cfg) {
+                Ok(mut f) => {
+                    unpremultiply_rgba(&mut f.pixels);
+                    let w = f.width;
+                    let h = f.height;
+                    dims = Some((w, h));
+                    let buf: Arc<[u8]> = f.pixels.into();
+                    cache[idx] = Some(Arc::clone(&buf));
+                    pixels.set_shared(w, h, buf);
+                    if first {
+                        first = false;
+                        let _ = tx.send(RasterMsg::Ready(path.to_path_buf()));
+                        wake();
+                    }
                 }
-            }
-            Err(_) => {
-                if first {
-                    fail();
+                Err(_) => {
+                    if first {
+                        fail();
+                    }
+                    return;
                 }
-                return;
             }
         }
-        let next = (elapsed * target_fps).floor() + 1.0;
-        let target = next / target_fps;
+        let target = (tick + 1) as f32 / target_fps;
         let wait = target - start.elapsed().as_secs_f32();
         if wait > 0.0 {
             std::thread::sleep(Duration::from_secs_f32(wait.min(0.042)));
