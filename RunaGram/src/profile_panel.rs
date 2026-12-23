@@ -5,7 +5,7 @@ use crate::tdlib::{ChatMessage, GiftItem, ProfileTab};
 use rune::tok::{Theme, motion, type_};
 use rune::{
     Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, Transition, VectorFit, col, el,
-    lottie_fit, lottie_static, open_path, row, text,
+    lottie_fit, open_path, row, text,
 };
 
 pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
@@ -415,8 +415,15 @@ fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
 }
 
 fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
-    let visual = if let Some(p) = &g.sticker_path
-        && s.profile.hover_gift == Some(idx)
+    let is_live = s.profile.hover_gift == Some(idx);
+    let visual = if is_live
+        && let Some(p) = &g.sticker_path
+        && let Some(pix) = s.media.lottie.pixels(p)
+    {
+        el().size(64.0, 64.0).pixels_fit(pix, SurfaceFit::Fit)
+    } else if is_live
+        && let Some(p) = &g.sticker_path
+        && s.media.lottie.is_raster_failed(p)
         && let Some(ctrl) = s.media.lottie.control(p)
     {
         el().size(64.0, 64.0)
@@ -428,17 +435,12 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
             .radius(10.0)
             .clip_rounded(10.0)
             .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
-    } else if let Some(p) = &g.sticker_path
-        && let Some(anim) = s.media.lottie.animation(p)
-    {
-        el().size(64.0, 64.0)
-            .child(lottie_static(anim, 0.0, VectorFit::Contain).w_full().h_full())
     } else {
         el().size(64.0, 64.0)
             .center()
             .child(text(g.emoji.clone()).font(type_::TITLE).color(t.text))
     };
-    let live = s.profile.hover_gift == Some(idx) && g.sticker_path.is_some();
+    let live = is_live && g.sticker_path.is_some();
     let visual = visual.key(if live {
         "gift-visual-live"
     } else {

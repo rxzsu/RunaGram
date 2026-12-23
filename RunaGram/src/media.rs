@@ -2,9 +2,12 @@ use rune::{
     ImageLimits, Lottie, LottieCache, LottieCacheConfig, LottieControl, Pixels, Waker,
     raster_rgba_contain, raster_rgba_cover,
 };
+use rasterlottie::{Animation, RenderConfig, Renderer, Rgba8};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 /// Maximum number of gift animations stepped at once (modal gift + hovered grid card).
 const MAX_LIVE_LOTTIES: usize = 2;
@@ -12,6 +15,18 @@ const MAX_LIVE_LOTTIES: usize = 2;
 const MAX_LOTTIE_HANDLES: usize = 16;
 /// Gifts include heavy 512x512 Lottie models; default limit (131072) rejects some of them.
 const GIFT_MAX_TOTAL_VERTICES: usize = 524_288;
+/// Rasterized gift frame max side (px) and playback cadence.
+const RASTER_MAX_SIDE: f32 = 128.0;
+const RASTER_FPS: f32 = 30.0;
+
+enum RasterMsg {
+    Ready(PathBuf),
+    Failed(PathBuf),
+}
+
+struct RasterWorker {
+    stop: Arc<AtomicBool>,
+}
 
 pub struct LottieStore {
     cache: Option<LottieCache>,
@@ -29,12 +44,20 @@ pub struct LottieStore {
     live: Vec<PathBuf>,
     /// Whether each live handle is parsed and ready to render (aligned with `live`).
     live_ready: Vec<bool>,
+    /// Rasterized animation frames (Rune Pixels updated from worker threads).
+    raster_pixels: HashMap<PathBuf, Pixels>,
+    raster_ready: HashSet<PathBuf>,
+    raster_failed: HashSet<PathBuf>,
+    raster_workers: HashMap<PathBuf, RasterWorker>,
+    raster_tx: mpsc::Sender<RasterMsg>,
+    raster_rx: mpsc::Receiver<RasterMsg>,
 }
 
 impl Default for LottieStore {
     fn default() -> Self {
         let (tgs_tx, job_rx) = mpsc::channel::<PathBuf>();
         let (res_tx, tgs_rx) = mpsc::channel::<Result<(PathBuf, Vec<u8>), PathBuf>>();
+        let (raster_tx, raster_rx) = mpsc::channel::<RasterMsg>();
         let waker_slot: Arc<Mutex<Option<Waker>>> = Arc::new(Mutex::new(None));
         let worker_waker = Arc::clone(&waker_slot);
 
@@ -76,6 +99,12 @@ impl Default for LottieStore {
             last_step: None,
             live: Vec::new(),
             live_ready: Vec::new(),
+            raster_pixels: HashMap::new(),
+            raster_ready: HashSet::new(),
+            raster_failed: HashSet::new(),
+            raster_workers: HashMap::new(),
+            raster_tx,
+            raster_rx,
         }
     }
 }
@@ -119,6 +148,24 @@ impl LottieStore {
                 }
             }
         }
+        while let Ok(msg) = self.raster_rx.try_recv() {
+            match msg {
+                RasterMsg::Ready(p) => {
+                    if self.live.contains(&p) && self.raster_pixels.contains_key(&p) {
+                        self.raster_ready.insert(p);
+                        changed = true;
+                    }
+                }
+                RasterMsg::Failed(p) => {
+                    let was_live = self.live.contains(&p);
+                    self.raster_ready.remove(&p);
+                    self.raster_failed.insert(p);
+                    if was_live {
+                        changed = true;
+                    }
+                }
+            }
+        }
         changed
     }
 
@@ -128,14 +175,44 @@ impl LottieStore {
         self.controls.get(path).cloned()
     }
 
+    /// Rasterized frames for `path` once the first frame has been produced.
+    pub fn pixels(&self, path: &Path) -> Option<&Pixels> {
+        if self.raster_ready.contains(path) {
+            self.raster_pixels.get(path)
+        } else {
+            None
+        }
+    }
+
+    pub fn is_raster_failed(&self, path: &Path) -> bool {
+        self.raster_failed.contains(path)
+    }
+
+    fn start_raster(&mut self, path: &Path) {
+        if self.raster_workers.contains_key(path)
+            || self.raster_ready.contains(path)
+            || self.raster_failed.contains(path)
+        {
+            return;
+        }
+        let pixels = Pixels::new();
+        self.raster_pixels.insert(path.to_path_buf(), pixels.clone());
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_thread = Arc::clone(&stop);
+        let path_owned = path.to_path_buf();
+        let tx = self.raster_tx.clone();
+        let waker_slot = Arc::clone(&self.waker_slot);
+        std::thread::spawn(move || {
+            raster_worker(&path_owned, &pixels, &stop_thread, &tx, &waker_slot);
+        });
+        self.raster_workers
+            .insert(path.to_path_buf(), RasterWorker { stop });
+    }
+
     pub fn trim_unused(&self) {
         if let Some(cache) = &self.cache {
             cache.trim_unused();
         }
-    }
-
-    pub fn animation(&self, path: &Path) -> Option<Arc<rune::LottieAnimation>> {
-        self.handles.get(path).and_then(Lottie::animation).cloned()
     }
 
     /// Recomputes the live set (open gift modal + hovered grid card, at most two animations),
@@ -156,20 +233,39 @@ impl LottieStore {
         }
         let mut changed = desired != self.live;
         if changed {
+            let stale: Vec<PathBuf> = self
+                .raster_workers
+                .keys()
+                .filter(|p| !desired.iter().any(|d| d == *p))
+                .cloned()
+                .collect();
+            for p in stale {
+                if let Some(w) = self.raster_workers.remove(&p) {
+                    w.stop.store(true, Ordering::Relaxed);
+                }
+                self.raster_ready.remove(&p);
+                self.raster_pixels.remove(&p);
+            }
             self.live = desired;
             self.live_ready = vec![false; self.live.len()];
         }
-        for p in &self.live {
-            if !self.handles.contains_key(p)
-                && !self.pending_tgs.contains(p)
-                && !self.failed.contains(p)
-            {
-                self.pending_tgs.insert(p.clone());
-                let _ = self.tgs_tx.send(p.clone());
+        let live_snapshot = self.live.clone();
+        for p in &live_snapshot {
+            if self.raster_failed.contains(p) {
+                if !self.handles.contains_key(p)
+                    && !self.pending_tgs.contains(p)
+                    && !self.failed.contains(p)
+                {
+                    self.pending_tgs.insert(p.clone());
+                    let _ = self.tgs_tx.send(p.clone());
+                }
+            } else {
+                self.start_raster(p);
             }
         }
         for p in &self.live {
-            if !self.controls.contains_key(p)
+            if self.raster_failed.contains(p)
+                && !self.controls.contains_key(p)
                 && let Some(ctrl) = self.handles.get(p).and_then(Lottie::control)
             {
                 ctrl.set_looping(true);
@@ -180,16 +276,23 @@ impl LottieStore {
         let ready_now: Vec<bool> = self
             .live
             .iter()
-            .map(|p| self.controls.contains_key(p))
+            .map(|p| {
+                if self.raster_failed.contains(p) {
+                    self.controls.contains_key(p)
+                } else {
+                    self.raster_ready.contains(p)
+                }
+            })
             .collect();
         if ready_now != self.live_ready {
             self.live_ready = ready_now;
             changed = true;
         }
         let active = self.live.iter().any(|p| {
-            self.controls.contains_key(p)
-                || self.pending_tgs.contains(p)
-                || self.handles.get(p).is_some_and(|h| h.is_pending())
+            self.raster_failed.contains(p)
+                && (self.controls.contains_key(p)
+                    || self.pending_tgs.contains(p)
+                    || self.handles.get(p).is_some_and(|h| h.is_pending()))
         });
         self.evict_handles();
         self.step_live();
@@ -198,9 +301,17 @@ impl LottieStore {
 
     /// Stops all animations and drops parsed handles when the Gifts tab is closed.
     pub fn clear_live(&mut self) -> bool {
-        let changed = !self.live.is_empty() || !self.handles.is_empty();
+        let changed = !self.live.is_empty()
+            || !self.handles.is_empty()
+            || !self.raster_workers.is_empty()
+            || !self.raster_ready.is_empty();
         self.live.clear();
         self.live_ready.clear();
+        for (_, w) in self.raster_workers.drain() {
+            w.stop.store(true, Ordering::Relaxed);
+        }
+        self.raster_ready.clear();
+        self.raster_pixels.clear();
         self.controls.clear();
         if !self.handles.is_empty() {
             if let Some(cache) = &self.cache {
@@ -267,6 +378,116 @@ impl LottieStore {
             if let Some(ctrl) = self.controls.get(p) {
                 ctrl.step(elapsed, false, true);
             }
+        }
+    }
+}
+
+/// tiny-skia produces premultiplied RGBA; Rune's `Pixels::set` expects straight alpha.
+fn unpremultiply_rgba(px: &mut [u8]) {
+    for p in px.chunks_exact_mut(4) {
+        let a = p[3] as u32;
+        if a == 0 {
+            p[0] = 0;
+            p[1] = 0;
+            p[2] = 0;
+        } else if a < 255 {
+            p[0] = ((p[0] as u32 * 255 + a / 2) / a).min(255) as u8;
+            p[1] = ((p[1] as u32 * 255 + a / 2) / a).min(255) as u8;
+            p[2] = ((p[2] as u32 * 255 + a / 2) / a).min(255) as u8;
+        }
+    }
+}
+
+/// Renders one gift TGS into RGBA frames on a background thread and streams them into `Pixels`.
+fn raster_worker(
+    path: &Path,
+    pixels: &Pixels,
+    stop: &AtomicBool,
+    tx: &mpsc::Sender<RasterMsg>,
+    waker_slot: &Arc<Mutex<Option<Waker>>>,
+) {
+    let wake = || {
+        if let Some(w) = waker_slot.lock().ok().and_then(|g| g.clone()) {
+            w();
+        }
+    };
+    let fail = || {
+        let _ = tx.send(RasterMsg::Failed(path.to_path_buf()));
+        wake();
+    };
+    let Ok(raw) = std::fs::read(path) else {
+        fail();
+        return;
+    };
+    let json = if raw.len() >= 2 && raw[0] == 0x1F && raw[1] == 0x8B {
+        match rune_deflate::decompress_gzip_limit(&raw, 4 * 1024 * 1024) {
+            Ok(j) => j,
+            Err(_) => {
+                fail();
+                return;
+            }
+        }
+    } else {
+        raw
+    };
+    let Ok(text) = String::from_utf8(json) else {
+        fail();
+        return;
+    };
+    let Ok(anim) = Animation::from_json_str(&text) else {
+        fail();
+        return;
+    };
+    let renderer = Renderer::default();
+    let Ok(prep) = renderer.prepare(&anim) else {
+        fail();
+        return;
+    };
+    let duration_secs = anim.duration_seconds();
+    if duration_secs <= 0.0 {
+        fail();
+        return;
+    }
+    let max_side = anim.width.max(anim.height).max(1) as f32;
+    let scale = (RASTER_MAX_SIDE / max_side).min(1.0);
+    let cfg = RenderConfig::new(Rgba8::TRANSPARENT, scale);
+    let fps = if anim.frame_rate > 0.0 {
+        anim.frame_rate
+    } else {
+        RASTER_FPS
+    };
+    let mut first = true;
+    let start = std::time::Instant::now();
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let elapsed = start.elapsed().as_secs_f32();
+        let phase = elapsed % duration_secs;
+        let frame = (anim.in_point + phase * fps)
+            .clamp(anim.in_point, (anim.out_point - 0.001).max(anim.in_point));
+        match prep.render_frame(frame, cfg) {
+            Ok(mut f) => {
+                unpremultiply_rgba(&mut f.pixels);
+                pixels.set(f.width, f.height, f.pixels);
+                if first {
+                    first = false;
+                    let _ = tx.send(RasterMsg::Ready(path.to_path_buf()));
+                    wake();
+                }
+            }
+            Err(_) => {
+                if first {
+                    fail();
+                }
+                return;
+            }
+        }
+        let next = (elapsed * RASTER_FPS).floor() + 1.0;
+        let target = next / RASTER_FPS;
+        let wait = target - start.elapsed().as_secs_f32();
+        if wait > 0.0 {
+            std::thread::sleep(Duration::from_secs_f32(wait.min(0.033)));
         }
     }
 }
@@ -420,5 +641,6 @@ fn decode_file(path: &Path, is_avatar: bool) -> Option<DecodedImage> {
         })
     }
 }
+
 
 

@@ -9,6 +9,7 @@ rune-deflate = { path = "vendor/rune/crates/rune-deflate" }
 libloading = "0.9"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+rasterlottie = { version = "0.3.0", default-features = false }
 
 [profile.dev]
 debug = 1

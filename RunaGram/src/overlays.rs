@@ -1,7 +1,7 @@
 use crate::format;
 use crate::state::{State, tg_blue};
 use rune::tok::{self, Theme, motion, type_};
-use rune::{Color, El, SurfaceFit, Transition, VectorFit, col, el, lottie_fit, lottie_static, row, text};
+use rune::{Color, El, SurfaceFit, Transition, VectorFit, col, el, lottie_fit, row, text};
 use std::path::PathBuf;
 
 pub fn photo_lightbox(s: &State, path: &PathBuf) -> El {
@@ -76,6 +76,11 @@ pub fn gift_modal(s: &State, chat_id: i64, idx: usize) -> Option<El> {
     let g = list.get(idx)?;
 
     let visual = if let Some(p) = &g.sticker_path
+        && let Some(pix) = s.media.lottie.pixels(p)
+    {
+        el().size(120.0, 120.0).pixels_fit(pix, SurfaceFit::Fit)
+    } else if let Some(p) = &g.sticker_path
+        && s.media.lottie.is_raster_failed(p)
         && let Some(ctrl) = s.media.lottie.control(p)
     {
         el().size(120.0, 120.0)
@@ -87,11 +92,6 @@ pub fn gift_modal(s: &State, chat_id: i64, idx: usize) -> Option<El> {
             .radius(16.0)
             .clip_rounded(16.0)
             .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
-    } else if let Some(p) = &g.sticker_path
-        && let Some(anim) = s.media.lottie.animation(p)
-    {
-        el().size(120.0, 120.0)
-            .child(lottie_static(anim, 0.0, VectorFit::Contain).w_full().h_full())
     } else {
         el().size(120.0, 120.0)
             .center()
