@@ -16,6 +16,7 @@ const GIFT_MAX_TOTAL_VERTICES: usize = 524_288;
 pub struct LottieStore {
     cache: Option<LottieCache>,
     handles: HashMap<PathBuf, Lottie>,
+    controls: HashMap<PathBuf, LottieControl>,
     handle_order: Vec<PathBuf>,
     pending_tgs: HashSet<PathBuf>,
     failed: HashSet<PathBuf>,
@@ -64,6 +65,7 @@ impl Default for LottieStore {
         Self {
             cache: None,
             handles: HashMap::new(),
+            controls: HashMap::new(),
             handle_order: Vec::new(),
             pending_tgs: HashSet::new(),
             failed: HashSet::new(),
@@ -120,11 +122,10 @@ impl LottieStore {
         changed
     }
 
+    /// Returns the persistent playback controller for `path` (created once the animation is
+    /// parsed). `Lottie::control()` makes a fresh player on every call, so it must be cached.
     pub fn control(&self, path: &Path) -> Option<LottieControl> {
-        let ctrl = self.handles.get(path).and_then(Lottie::control)?;
-        ctrl.set_looping(true);
-        ctrl.set_fps(30.0);
-        Some(ctrl)
+        self.controls.get(path).cloned()
     }
 
     pub fn trim_unused(&self) {
@@ -167,17 +168,26 @@ impl LottieStore {
                 let _ = self.tgs_tx.send(p.clone());
             }
         }
+        for p in &self.live {
+            if !self.controls.contains_key(p)
+                && let Some(ctrl) = self.handles.get(p).and_then(Lottie::control)
+            {
+                ctrl.set_looping(true);
+                ctrl.set_fps(30.0);
+                self.controls.insert(p.clone(), ctrl);
+            }
+        }
         let ready_now: Vec<bool> = self
             .live
             .iter()
-            .map(|p| self.handles.get(p).is_some_and(|h| h.control().is_some()))
+            .map(|p| self.controls.contains_key(p))
             .collect();
         if ready_now != self.live_ready {
             self.live_ready = ready_now;
             changed = true;
         }
         let active = self.live.iter().any(|p| {
-            self.handles.get(p).is_some_and(|h| h.control().is_some())
+            self.controls.contains_key(p)
                 || self.pending_tgs.contains(p)
                 || self.handles.get(p).is_some_and(|h| h.is_pending())
         });
@@ -191,6 +201,7 @@ impl LottieStore {
         let changed = !self.live.is_empty() || !self.handles.is_empty();
         self.live.clear();
         self.live_ready.clear();
+        self.controls.clear();
         if !self.handles.is_empty() {
             if let Some(cache) = &self.cache {
                 for h in self.handles.values() {
@@ -228,6 +239,7 @@ impl LottieStore {
             .cloned()
             .collect();
         for p in removed {
+            self.controls.remove(&p);
             if let Some(h) = self.handles.remove(&p)
                 && let Some(cache) = &self.cache
             {
@@ -252,9 +264,7 @@ impl LottieStore {
         self.last_step = Some(now_inst);
         let elapsed = now_inst.duration_since(self.start_instant).as_secs_f64();
         for p in &self.live {
-            if let Some(ctrl) = self.handles.get(p).and_then(Lottie::control) {
-                ctrl.set_looping(true);
-                ctrl.set_fps(30.0);
+            if let Some(ctrl) = self.controls.get(p) {
                 ctrl.step(elapsed, false, true);
             }
         }
@@ -410,4 +420,5 @@ fn decode_file(path: &Path, is_avatar: bool) -> Option<DecodedImage> {
         })
     }
 }
+
 
