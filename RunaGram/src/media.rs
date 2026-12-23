@@ -26,8 +26,25 @@ enum RasterMsg {
     Failed(PathBuf),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum RasterKind {
+    Grid,
+    Modal,
+}
+
+struct RenderedAnim {
+    frames: Vec<Option<Arc<[u8]>>>,
+    dims: Option<(u32, u32)>,
+}
+
+type RasterCacheKey = (PathBuf, RasterKind);
+/// Persistent LRU cache of rendered gift loops (survives closing/reopening the profile).
+/// Weighted budget: a grid loop (64px, ~1.1 MB) costs 1, a modal loop (128px, ~4.6 MB) costs 4.
+const MAX_CACHE_WEIGHT: usize = 32;
+
 struct RasterWorker {
     stop: Arc<AtomicBool>,
+    kind: RasterKind,
 }
 
 pub struct LottieStore {
@@ -53,6 +70,8 @@ pub struct LottieStore {
     raster_ready: HashSet<PathBuf>,
     raster_failed: HashSet<PathBuf>,
     raster_workers: HashMap<PathBuf, RasterWorker>,
+    raster_cache: HashMap<RasterCacheKey, Arc<Mutex<Option<RenderedAnim>>>>,
+    raster_cache_order: Vec<RasterCacheKey>,
     raster_tx: mpsc::Sender<RasterMsg>,
     raster_rx: mpsc::Receiver<RasterMsg>,
 }
@@ -108,6 +127,8 @@ impl Default for LottieStore {
             raster_ready: HashSet::new(),
             raster_failed: HashSet::new(),
             raster_workers: HashMap::new(),
+            raster_cache: HashMap::new(),
+            raster_cache_order: Vec::new(),
             raster_tx,
             raster_rx,
         }
@@ -209,12 +230,38 @@ impl LottieStore {
         self.raster_failed.contains(path)
     }
 
-    fn start_raster(&mut self, path: &Path, max_side: f32, target_fps: f32) {
+    fn start_raster(&mut self, path: &Path, kind: RasterKind, max_side: f32, target_fps: f32) {
         if self.raster_workers.contains_key(path)
             || self.raster_ready.contains(path)
             || self.raster_failed.contains(path)
         {
             return;
+        }
+        let key: RasterCacheKey = (path.to_path_buf(), kind);
+        self.raster_cache_order.retain(|k| k != &key);
+        self.raster_cache_order.push(key.clone());
+        let entry = self
+            .raster_cache
+            .entry(key.clone())
+            .or_insert_with(|| Arc::new(Mutex::new(None)))
+            .clone();
+        // Evict least-recently-used cached loops that are not being played right now.
+        let weight = |k: &RasterCacheKey| if k.1 == RasterKind::Modal { 4 } else { 1 };
+        let mut total: usize = self.raster_cache_order.iter().map(weight).sum();
+        let mut i = 0;
+        while total > MAX_CACHE_WEIGHT && i < self.raster_cache_order.len() {
+            let k = &self.raster_cache_order[i];
+            let in_use = self
+                .raster_workers
+                .get(&k.0)
+                .is_some_and(|w| w.kind == k.1);
+            if in_use {
+                i += 1;
+            } else {
+                let evicted = self.raster_cache_order.remove(i);
+                total = total.saturating_sub(weight(&evicted));
+                self.raster_cache.remove(&evicted);
+            }
         }
         let pixels = Pixels::new();
         self.raster_pixels.insert(path.to_path_buf(), pixels.clone());
@@ -230,12 +277,15 @@ impl LottieStore {
                 &stop_thread,
                 &tx,
                 &waker_slot,
+                entry,
                 max_side,
                 target_fps,
             );
         });
-        self.raster_workers
-            .insert(path.to_path_buf(), RasterWorker { stop });
+        self.raster_workers.insert(
+            path.to_path_buf(),
+            RasterWorker { stop, kind },
+        );
     }
 
     pub fn trim_unused(&self) {
@@ -281,10 +331,10 @@ impl LottieStore {
             self.live_ready = vec![false; self.live.len()];
         }
         let live_snapshot = self.live.clone();
-        let (side, fps) = if modal_active {
-            (RASTER_MODAL_SIDE, RASTER_MODAL_FPS)
+        let (kind, side, fps) = if modal_active {
+            (RasterKind::Modal, RASTER_MODAL_SIDE, RASTER_MODAL_FPS)
         } else {
-            (RASTER_GRID_SIDE, RASTER_GRID_FPS)
+            (RasterKind::Grid, RASTER_GRID_SIDE, RASTER_GRID_FPS)
         };
         for p in &live_snapshot {
             if self.raster_failed.contains(p) {
@@ -298,7 +348,7 @@ impl LottieStore {
                     let _ = self.tgs_tx.send(p.clone());
                 }
             } else {
-                self.start_raster(p, side, fps);
+                self.start_raster(p, kind, side, fps);
             }
         }
         for p in &live_snapshot {
@@ -442,12 +492,16 @@ fn unpremultiply_rgba(px: &mut [u8]) {
 }
 
 /// Renders one gift TGS into RGBA frames on a background thread and streams them into `Pixels`.
+/// Rendered frames are cached per loop in `entry`, so subsequent loops and re-opens of the
+/// same gift publish buffers zero-copy without rendering.
+#[allow(clippy::too_many_arguments)]
 fn raster_worker(
     path: &Path,
     pixels: &Pixels,
     stop: &AtomicBool,
     tx: &mpsc::Sender<RasterMsg>,
     waker_slot: &Arc<Mutex<Option<Waker>>>,
+    entry: Arc<Mutex<Option<RenderedAnim>>>,
     max_side: f32,
     target_fps: f32,
 ) {
@@ -460,6 +514,44 @@ fn raster_worker(
         let _ = tx.send(RasterMsg::Failed(path.to_path_buf()));
         wake();
     };
+    let mut first = true;
+    let start = std::time::Instant::now();
+
+    // Fast path: the whole loop is already cached — skip file read/parse/prepare.
+    let complete: Option<(Vec<Option<Arc<[u8]>>>, (u32, u32))> = {
+        let g = entry.lock().unwrap_or_else(|e| e.into_inner());
+        match &*g {
+            Some(r) if r.dims.is_some() && r.frames.iter().all(|f| f.is_some()) => {
+                Some((r.frames.clone(), r.dims.unwrap()))
+            }
+            _ => None,
+        }
+    };
+    if let Some((frames, (w, h))) = complete {
+        let loop_frames = frames.len().max(1);
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            let elapsed = start.elapsed().as_secs_f32();
+            let tick = (elapsed * target_fps).floor() as u64;
+            let idx = (tick as usize) % loop_frames;
+            if let Some(Some(buf)) = frames.get(idx) {
+                pixels.set_shared(w, h, Arc::clone(buf));
+                if first {
+                    first = false;
+                    let _ = tx.send(RasterMsg::Ready(path.to_path_buf()));
+                    wake();
+                }
+            }
+            let target = (tick + 1) as f32 / target_fps;
+            let wait = target - start.elapsed().as_secs_f32();
+            if wait > 0.0 {
+                std::thread::sleep(Duration::from_secs_f32(wait.min(0.042)));
+            }
+        }
+    }
+
     let Ok(raw) = std::fs::read(path) else {
         fail();
         return;
@@ -501,12 +593,19 @@ fn raster_worker(
     } else {
         target_fps
     };
-    // Cache rendered frames for one loop; later loops publish cached buffers zero-copy.
     let loop_frames = ((duration_secs * target_fps).round() as usize).clamp(1, 600);
-    let mut cache: Vec<Option<Arc<[u8]>>> = vec![None; loop_frames];
-    let mut dims: Option<(u32, u32)> = None;
-    let mut first = true;
-    let start = std::time::Instant::now();
+    {
+        let mut g = entry.lock().unwrap_or_else(|e| e.into_inner());
+        match &mut *g {
+            Some(r) if r.frames.len() == loop_frames => {}
+            _ => {
+                *g = Some(RenderedAnim {
+                    frames: vec![None; loop_frames],
+                    dims: None,
+                });
+            }
+        }
+    }
     loop {
         if stop.load(Ordering::Relaxed) {
             return;
@@ -514,11 +613,17 @@ fn raster_worker(
         let elapsed = start.elapsed().as_secs_f32();
         let tick = (elapsed * target_fps).floor() as u64;
         let idx = (tick as usize) % loop_frames;
-        if let Some((w, h)) = dims
-            && let Some(Some(buf)) = cache.get(idx)
-        {
-            pixels.set_shared(w, h, Arc::clone(buf));
-        } else {
+        let cached = {
+            let g = entry.lock().unwrap_or_else(|e| e.into_inner());
+            g.as_ref()
+                .and_then(|r| r.dims.map(|d| (d, r.frames.get(idx).and_then(|f| f.clone()))))
+        };
+        let mut published = false;
+        if let Some(((w, h), Some(buf))) = cached {
+            pixels.set_shared(w, h, buf);
+            published = true;
+        }
+        if !published {
             let phase = idx as f32 / target_fps;
             let frame = (anim.in_point + phase * fps)
                 .clamp(anim.in_point, (anim.out_point - 0.001).max(anim.in_point));
@@ -527,15 +632,18 @@ fn raster_worker(
                     unpremultiply_rgba(&mut f.pixels);
                     let w = f.width;
                     let h = f.height;
-                    dims = Some((w, h));
                     let buf: Arc<[u8]> = f.pixels.into();
-                    cache[idx] = Some(Arc::clone(&buf));
-                    pixels.set_shared(w, h, buf);
-                    if first {
-                        first = false;
-                        let _ = tx.send(RasterMsg::Ready(path.to_path_buf()));
-                        wake();
+                    {
+                        let mut g = entry.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(r) = g.as_mut()
+                            && r.frames.len() == loop_frames
+                        {
+                            r.frames[idx] = Some(Arc::clone(&buf));
+                            r.dims = Some((w, h));
+                        }
                     }
+                    pixels.set_shared(w, h, buf);
+                    published = true;
                 }
                 Err(_) => {
                     if first {
@@ -544,6 +652,11 @@ fn raster_worker(
                     return;
                 }
             }
+        }
+        if published && first {
+            first = false;
+            let _ = tx.send(RasterMsg::Ready(path.to_path_buf()));
+            wake();
         }
         let target = (tick + 1) as f32 / target_fps;
         let wait = target - start.elapsed().as_secs_f32();
