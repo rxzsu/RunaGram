@@ -1,0 +1,79 @@
+<div align="center">
+  <img src="RunaGram/logo.png" alt="RunaGram" width="120" height="120" />
+  <h1>RunaGram</h1>
+  <p>Нативный GPU-рендеримый Telegram-клиент на <strong>Rust</strong>, <strong>Rune</strong> и <strong>TDLib</strong>.</p>
+</div>
+
+## Возможности
+
+- **Нативный UI на GPU** — кастомное frameless-окно, плавающие Liquid Glass пилюли (`BackdropBlur`), шрифт `Inter`, плавные пружинные анимации и `virtual_rows` для длинных списков.
+- **Чаты и папки** — реальные папки Telegram (`updateChatFolders` / `chatListFolder`), закрепы (`updateChatPosition`), статусы онлайн, индикаторы набора текста, автопрочтение, глобальный поиск (`searchPublicChats`).
+- **Сообщения** — ответы с кликабельными двухстрочными цитатами (имя автора + плавный переход и подсветка), редактирование/удаление, реакции (`addMessageReaction` / `removeMessageReaction`), поиск внутри чата с навигацией `↑`/`↓`, отправка и просмотр фото (лайтбокс с закрытием по `Esc`), карточки документов, голосовые сообщения, галочки прочтения и локальный часовой пояс.
+- **Профили и подарки** — полноразмерная страница профиля с чатами слева, информацией (`О себе`, телефон, `@username`, день рождения), вкладками **Подарки / Медиа / Файлы / ГС / Ссылки**, виртуализированной сеткой подарков, распаковкой `.tgs` через `rune-deflate` и рендером через `rune::LottieCache`, плюс модальное окно подарка (отправитель или `Аноним`, дата, стоимость, сообщение).
+- **Прокси** — встроенное окно настройки `SOCKS5` / `HTTP` / `MTProto`.
+
+## Стек
+
+- **Язык:** Rust (edition 2024)
+- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`)
+- **Telegram API:** TDLib `1.8.72` (`libtdjson.dll`)
+- **Lottie / `.tgs`:** `rune-deflate` + `rune::LottieCache`
+
+## Структура проекта
+
+```text
+RunaGram/
+├── Cargo.toml
+├── logo.png
+├── docs/
+│   └── td_api.tl        # TL-схема TDLib
+├── src/
+│   ├── main.rs          # Точка входа, view, горячие клавиши (Esc)
+│   ├── state.rs         # Состояние приложения и обработка событий TDLib
+│   ├── tdlib.rs         # Обёртка над libtdjson
+│   ├── media.rs         # Фоновый декодер изображений и LottieStore (.tgs/.json)
+│   ├── sidebar.rs       # Список чатов, реальные папки, закрепы, поиск
+│   ├── chat_pane.rs     # Окно чата, плавающие пилюли, composer
+│   ├── bubble.rs        # Баблы, цитаты ответов, реакции, галочки
+│   ├── profile_panel.rs # Полноразмерный профиль, вкладки и сетка подарков
+│   ├── overlays.rs      # Лайтбокс фото, модалка подарка и прокси
+│   ├── auth_view.rs     # Экраны входа (телефон, код, 2FA, QR)
+│   ├── title_bar.rs     # Кастомный frameless title bar с логотипом
+│   ├── format.rs        # Локальное время, даты, размеры файлов
+│   ├── paths.rs         # Поиск ресурсов и DLL
+│   ├── proxy.rs         # Загрузка/сохранение настроек прокси
+│   └── demo.rs          # Фикстуры для headless-снепшотов (--snap)
+└── vendor/              # Локальные зависимости (rune, tdlib) — не в git
+```
+
+## Быстрый старт
+
+1. Положи `tdlib.config.json` (с `api_id` и `api_hash` с [my.telegram.org](https://my.telegram.org)) в `RunaGram/`:
+   ```json
+   {
+     "api_id": 123456,
+     "api_hash": "your_api_hash",
+     "database_directory": "tdlib_data",
+     "files_directory": "tdlib_files"
+   }
+   ```
+2. Убедись, что `vendor/rune` и `vendor/tdlib` (с `libtdjson.dll`) находятся в `RunaGram/vendor/`.
+3. Запусти:
+   ```powershell
+   cargo run --manifest-path RunaGram\Cargo.toml
+   ```
+
+## Headless-снепшоты UI
+
+Для быстрой визуальной проверки экранов без входа в аккаунт:
+
+```powershell
+cargo build --manifest-path RunaGram\Cargo.toml
+RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
+```
+
+Доступные сцены: `auth`, `chats`, `search`, `profile`, `gift`, `proxy`.
+
+## Безопасность
+
+Файлы `tdlib.config.json`, `tdlib_data/`, `tdlib_files/` и `proxy.json` исключены из git через `.gitignore`. Не публикуй их в репозитории.
