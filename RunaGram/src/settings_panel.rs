@@ -175,17 +175,50 @@ fn account_tab(s: &State, t: Theme) -> El {
         );
     }
     if !me.phone.is_empty() {
-        info = info.child(text(me.phone.clone()).font(type_::BODY).color(t.text_secondary));
+        info = info.child(
+            text(format!("{} · ID {}", me.phone, me.id))
+                .font(type_::BODY)
+                .color(t.text_secondary),
+        );
+    } else {
+        info = info.child(
+            text(format!("ID {}", me.id))
+                .font(type_::BODY)
+                .color(t.text_secondary),
+        );
     }
     let header = row().w_full().gap(14.0).center_y().child(avatar).child(info);
 
-    let name_field = labeled_input(
-        "settings-name",
-        "Имя и фамилия",
-        "Ваше имя",
-        &s.settings.name_input,
+    let name_row = row()
+        .w_full()
+        .gap(8.0)
+        .child(
+            col().grow(1.0).child(labeled_input(
+                "settings-first-name",
+                "Имя",
+                "Ваше имя",
+                &s.settings.first_input,
+                t,
+                |s: &mut State| &mut s.settings.first_input,
+            )),
+        )
+        .child(
+            col().grow(1.0).child(labeled_input(
+                "settings-last-name",
+                "Фамилия",
+                "Ваша фамилия",
+                &s.settings.last_input,
+                t,
+                |s: &mut State| &mut s.settings.last_input,
+            )),
+        );
+    let username_field = labeled_input(
+        "settings-username",
+        "@username",
+        "username",
+        &s.settings.username_input,
         t,
-        |s: &mut State| &mut s.settings.name_input,
+        |s: &mut State| &mut s.settings.username_input,
     );
     let bio_field = labeled_input(
         "settings-bio",
@@ -236,7 +269,7 @@ fn account_tab(s: &State, t: Theme) -> El {
                 .fill(t.card)
                 .child(header),
         )
-        .child(section(t, "Профиль", vec![name_field, bio_field]))
+        .child(section(t, "Профиль", vec![name_row, username_field, bio_field]))
         .child(actions)
 }
 
@@ -369,7 +402,7 @@ fn proxy_tab(s: &State, t: Theme) -> El {
                 .on_press(|s: &mut State| s.save_and_apply_proxy()),
         );
 
-    col()
+    let mut tab = col()
         .w_full()
         .gap(14.0)
         .child(
@@ -379,9 +412,25 @@ fn proxy_tab(s: &State, t: Theme) -> El {
         )
         .child(type_tabs)
         .child(server_row)
-        .child(creds)
-        .child(status_el)
-        .child(buttons)
+        .child(creds);
+    if s.proxy.loaded {
+        let (dot_color, label) = match &s.proxy.active {
+            Some(name) => (
+                Color::srgb_u8(0x34, 0xC7, 0x59),
+                format!("Активный прокси: {name}"),
+            ),
+            None => (t.text_secondary, "Прокси не подключён".to_string()),
+        };
+        tab = tab.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(el().size(8.0, 8.0).radius(4.0).fill(dot_color))
+                .child(text(label).font(type_::BODY).color(t.text_secondary)),
+        );
+    }
+    tab.child(status_el).child(buttons)
 }
 
 fn about_tab(t: Theme) -> El {

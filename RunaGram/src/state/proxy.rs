@@ -20,5 +20,6 @@ impl State {
             td.add_proxy(&settings);
         }
         self.proxy.status = "Сохранено и применено".into();
+        self.load_proxies();
     }
 }

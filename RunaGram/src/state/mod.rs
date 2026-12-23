@@ -173,9 +173,12 @@ pub struct SettingsState {
     pub open: bool,
     pub tab: SettingsTab,
     pub me: Option<MeProfile>,
-    pub name_input: TextEdit,
+    pub first_input: TextEdit,
+    pub last_input: TextEdit,
+    pub username_input: TextEdit,
     pub bio_input: TextEdit,
     pub name_loaded: bool,
+    pub username_loaded: bool,
     pub bio_loaded: bool,
     pub status: String,
 }
@@ -186,9 +189,12 @@ impl Default for SettingsState {
             open: false,
             tab: SettingsTab::Account,
             me: None,
-            name_input: TextEdit::new(""),
+            first_input: TextEdit::new(""),
+            last_input: TextEdit::new(""),
+            username_input: TextEdit::new(""),
             bio_input: TextEdit::new(""),
             name_loaded: false,
+            username_loaded: false,
             bio_loaded: false,
             status: String::new(),
         }
@@ -197,6 +203,8 @@ impl Default for SettingsState {
 
 /// Форма прокси на вкладке настроек.
 pub struct ProxyState {
+    pub active: Option<String>,
+    pub loaded: bool,
     pub proxy_type: ProxyType,
     pub server: TextEdit,
     pub port: TextEdit,
@@ -210,6 +218,8 @@ impl Default for ProxyState {
     fn default() -> Self {
         let p = proxy_settings::load_proxy_settings();
         Self {
+            active: None,
+            loaded: false,
             proxy_type: p.proxy_type,
             server: TextEdit::new(p.server),
             port: TextEdit::new(p.port.to_string()),

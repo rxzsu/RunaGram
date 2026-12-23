@@ -398,9 +398,13 @@ impl State {
                     self.request_file(fid, 4);
                 }
                 if !self.settings.name_loaded {
-                    let full = format!("{} {}", me.first_name, me.last_name);
-                    self.settings.name_input = TextEdit::new(full.trim());
+                    self.settings.first_input = TextEdit::new(me.first_name.clone());
+                    self.settings.last_input = TextEdit::new(me.last_name.clone());
                     self.settings.name_loaded = true;
+                }
+                if !self.settings.username_loaded {
+                    self.settings.username_input = TextEdit::new(me.username.clone());
+                    self.settings.username_loaded = true;
                 }
                 let me_id = me.id;
                 self.settings.me = Some(me);
@@ -410,6 +414,10 @@ impl State {
             }
             TdEvent::AccountStatus(msg) => {
                 self.settings.status = msg;
+            }
+            TdEvent::ProxyActive(active) => {
+                self.proxy.active = active;
+                self.proxy.loaded = true;
             }
             TdEvent::Error(err) => {
                 self.status_hint = err;

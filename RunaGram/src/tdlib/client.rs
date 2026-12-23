@@ -91,6 +91,21 @@ impl TdClient {
         }));
     }
 
+    pub fn set_username(&self, username: &str) {
+        self.send_json(json!({
+            "@type": "setUsername",
+            "username": username,
+            "@extra": "setUsername"
+        }));
+    }
+
+    pub fn get_proxies(&self) {
+        self.send_json(json!({
+            "@type": "getProxies",
+            "@extra": "proxies"
+        }));
+    }
+
     pub fn disable_proxy(&self) {
         self.send_json(json!({
             "@type": "disableProxy",

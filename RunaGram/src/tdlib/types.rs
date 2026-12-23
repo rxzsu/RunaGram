@@ -249,6 +249,7 @@ pub enum TdEvent {
     },
     Me(MeProfile),
     AccountStatus(String),
+    ProxyActive(Option<String>),
     Error(String),
 }
 

@@ -42,6 +42,8 @@ fn gift_scene(s: &mut State) {
 fn proxy_scene(s: &mut State) {
     demo_chats(s);
     s.open_settings(SettingsTab::Proxy);
+    s.proxy.active = Some("MTProto 127.0.0.1:1080".into());
+    s.proxy.loaded = true;
 }
 
 fn settings_scene(s: &mut State) {
@@ -63,9 +65,12 @@ fn settings_scene(s: &mut State) {
         },
     );
     s.settings.me = Some(me);
-    s.settings.name_input = rune::TextEdit::new("Pavel Durov");
+    s.settings.first_input = rune::TextEdit::new("Pavel");
+    s.settings.last_input = rune::TextEdit::new("Durov");
+    s.settings.username_input = rune::TextEdit::new("durov");
     s.settings.bio_input = rune::TextEdit::new("Нативный Telegram-клиент на Rust и Rune.");
     s.settings.name_loaded = true;
+    s.settings.username_loaded = true;
     s.settings.bio_loaded = true;
     s.settings.open = true;
     s.settings.tab = SettingsTab::Account;

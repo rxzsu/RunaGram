@@ -5,8 +5,10 @@ impl State {
         self.settings.open = true;
         self.settings.tab = tab;
         self.settings.status.clear();
-        if tab == SettingsTab::Account {
-            self.load_account();
+        match tab {
+            SettingsTab::Account => self.load_account(),
+            SettingsTab::Proxy => self.load_proxies(),
+            SettingsTab::About => {}
         }
     }
 
@@ -17,9 +19,16 @@ impl State {
 
     pub fn load_account(&mut self) {
         self.settings.name_loaded = false;
+        self.settings.username_loaded = false;
         self.settings.bio_loaded = false;
         if let Some(td) = &self.td {
             td.get_me();
+        }
+    }
+
+    pub fn load_proxies(&mut self) {
+        if let Some(td) = &self.td {
+            td.get_proxies();
         }
     }
 
@@ -27,11 +36,15 @@ impl State {
         let Some(me) = self.settings.me.clone() else {
             return;
         };
-        let full = self.settings.name_input.text.trim().to_string();
-        let (first, last) = match full.split_once(' ') {
-            Some((f, l)) => (f.trim().to_string(), l.trim().to_string()),
-            None => (full.clone(), String::new()),
-        };
+        let first = self.settings.first_input.text.trim().to_string();
+        let last = self.settings.last_input.text.trim().to_string();
+        let username = self
+            .settings
+            .username_input
+            .text
+            .trim()
+            .trim_start_matches('@')
+            .to_string();
         let bio = self.settings.bio_input.text.trim().to_string();
         let current_bio = self
             .profile
@@ -40,22 +53,35 @@ impl State {
             .map(|p| p.bio.clone())
             .unwrap_or_default();
         let name_changed = first != me.first_name || last != me.last_name;
+        let username_changed = username != me.username;
         let bio_changed = bio != current_bio;
-        if !name_changed && !bio_changed {
+        if !name_changed && !username_changed && !bio_changed {
             self.settings.status = "Изменений нет".into();
+            return;
+        }
+        if first.is_empty() && last.is_empty() {
+            self.settings.status = "Имя не может быть пустым".into();
             return;
         }
         if let Some(td) = &self.td {
             if name_changed {
                 td.set_name(&first, &last);
             }
+            if username_changed {
+                td.set_username(&username);
+            }
             if bio_changed {
                 td.set_bio(&bio);
             }
         }
-        if name_changed && let Some(me) = self.settings.me.as_mut() {
-            me.first_name = first;
-            me.last_name = last;
+        if let Some(me) = self.settings.me.as_mut() {
+            if name_changed {
+                me.first_name = first;
+                me.last_name = last;
+            }
+            if username_changed {
+                me.username = username;
+            }
         }
         if bio_changed && let Some(info) = self.profile.user_full_profiles.get_mut(&me.id) {
             info.bio = bio;
@@ -66,6 +92,7 @@ impl State {
     pub fn disable_proxy(&mut self) {
         if let Some(td) = &self.td {
             td.disable_proxy();
+            td.get_proxies();
         }
         self.proxy.status = "Прокси отключён".into();
     }

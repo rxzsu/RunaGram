@@ -780,9 +780,41 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             events.push(TdEvent::Me(me));
                         }
                     }
+                    Some("proxies") => {
+                        if val.get("@extra").and_then(|v| v.as_str()) == Some("proxies") {
+                            let active = val
+                                .get("proxies")
+                                .and_then(|p| p.as_array())
+                                .and_then(|arr| {
+                                    arr.iter().find(|p| {
+                                        p.get("is_enabled")
+                                            .and_then(|v| v.as_bool())
+                                            .unwrap_or(false)
+                                    })
+                                })
+                                .and_then(|p| p.get("proxy"))
+                                .map(|proxy| {
+                                    let label = match proxy
+                                        .get("type")
+                                        .and_then(|t| t.get("@type"))
+                                        .and_then(|v| v.as_str())
+                                    {
+                                        Some("proxyTypeHttp") => "HTTP",
+                                        Some("proxyTypeMtproto") => "MTProto",
+                                        _ => "SOCKS5",
+                                    };
+                                    let server =
+                                        proxy.get("server").and_then(|v| v.as_str()).unwrap_or("");
+                                    let port =
+                                        proxy.get("port").and_then(|v| v.as_i64()).unwrap_or(0);
+                                    format!("{label} {server}:{port}")
+                                });
+                            events.push(TdEvent::ProxyActive(active));
+                        }
+                    }
                     Some("ok") => {
                         let extra = val.get("@extra").and_then(|v| v.as_str());
-                        if matches!(extra, Some("setName" | "setBio")) {
+                        if matches!(extra, Some("setName" | "setBio" | "setUsername")) {
                             events.push(TdEvent::AccountStatus("Сохранено".into()));
                         }
                     }
@@ -790,7 +822,8 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                         let code = val.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
                         let extra = val.get("@extra").and_then(|v| v.as_str());
                         let is_load_chats_end = code == 404 && extra == Some("loadChats");
-                        let is_account_save = matches!(extra, Some("setName" | "setBio"));
+                        let is_account_save =
+                            matches!(extra, Some("setName" | "setBio" | "setUsername"));
                         if !is_load_chats_end {
                             let msg = val
                                 .get("message")
