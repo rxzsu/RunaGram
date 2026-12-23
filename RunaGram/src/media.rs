@@ -1,7 +1,124 @@
-use rune::{ImageLimits, Pixels, Waker, raster_rgba_contain, raster_rgba_cover};
+use rune::{ImageLimits, Lottie, LottieCache, LottieControl, Pixels, Waker, raster_rgba_contain, raster_rgba_cover};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
+
+pub struct LottieStore {
+    cache: Option<LottieCache>,
+    handles: HashMap<PathBuf, Lottie>,
+    pending_tgs: HashSet<PathBuf>,
+    failed: HashSet<PathBuf>,
+    tgs_tx: mpsc::Sender<PathBuf>,
+    tgs_rx: mpsc::Receiver<Result<(PathBuf, Vec<u8>), PathBuf>>,
+    waker_slot: Arc<Mutex<Option<Waker>>>,
+}
+
+impl Default for LottieStore {
+    fn default() -> Self {
+        let (tgs_tx, job_rx) = mpsc::channel::<PathBuf>();
+        let (res_tx, tgs_rx) = mpsc::channel::<Result<(PathBuf, Vec<u8>), PathBuf>>();
+        let waker_slot: Arc<Mutex<Option<Waker>>> = Arc::new(Mutex::new(None));
+        let worker_waker = Arc::clone(&waker_slot);
+
+        std::thread::spawn(move || {
+            while let Ok(path) = job_rx.recv() {
+                let res = match std::fs::read(&path) {
+                    Ok(raw) => {
+                        if raw.len() >= 2 && raw[0] == 0x1F && raw[1] == 0x8B {
+                            match rune_deflate::decompress_gzip_limit(&raw, 4 * 1024 * 1024) {
+                                Ok(json) => Ok((path, json)),
+                                Err(_) => Err(path),
+                            }
+                        } else {
+                            Ok((path, raw))
+                        }
+                    }
+                    Err(_) => Err(path),
+                };
+                if res_tx.send(res).is_err() {
+                    break;
+                }
+                if let Some(w) = worker_waker.lock().ok().and_then(|g| g.clone()) {
+                    w();
+                }
+            }
+        });
+
+        Self {
+            cache: None,
+            handles: HashMap::new(),
+            pending_tgs: HashSet::new(),
+            failed: HashSet::new(),
+            tgs_tx,
+            tgs_rx,
+            waker_slot,
+        }
+    }
+}
+
+impl LottieStore {
+    pub fn set_waker(&mut self, waker: Waker) {
+        if let Ok(mut g) = self.waker_slot.lock() {
+            *g = Some(waker.clone());
+        }
+        if self.cache.is_none() {
+            self.cache = Some(LottieCache::new(waker));
+        }
+    }
+
+    pub fn request(&mut self, path: PathBuf) {
+        if self.handles.contains_key(&path)
+            || self.pending_tgs.contains(&path)
+            || self.failed.contains(&path)
+        {
+            return;
+        }
+        // Always inspect magic bytes off the UI thread so `.tgs` files without
+        // a `.tgs` extension are still gzip-decompressed before Lottie loading.
+        self.pending_tgs.insert(path.clone());
+        let _ = self.tgs_tx.send(path);
+    }
+
+    pub fn drain(&mut self) -> bool {
+        let mut changed = false;
+        while let Ok(res) = self.tgs_rx.try_recv() {
+            match res {
+                Ok((path, json)) => {
+                    self.pending_tgs.remove(&path);
+                    if let Some(cache) = &self.cache {
+                        let handle = cache.load(json);
+                        self.handles.insert(path, handle);
+                        changed = true;
+                    }
+                }
+                Err(path) => {
+                    self.pending_tgs.remove(&path);
+                    self.failed.insert(path);
+                }
+            }
+        }
+        changed
+    }
+
+    pub fn control(&self, path: &Path) -> Option<LottieControl> {
+        self.handles.get(path).and_then(Lottie::control)
+    }
+
+    pub fn has_active(&self) -> bool {
+        self.handles.values().any(|h| h.control().is_some())
+    }
+
+    pub fn step_all(&self, now: f64) -> bool {
+        let mut animating = false;
+        for h in self.handles.values() {
+            if let Some(ctrl) = h.control() {
+                ctrl.step(now, false, true);
+                animating = true;
+            }
+        }
+        animating
+    }
+}
 
 pub struct DecodedImage {
     pub path: PathBuf,

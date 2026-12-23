@@ -1,5 +1,5 @@
 use crate::proxy::ProxyType;
-use crate::{State, tg_blue};
+use crate::state::{State, tg_blue};
 use rune::tok::{self, Theme, motion, radius, type_};
 use rune::{Color, El, SurfaceFit, TextEdit, Transition, col, el, row, text, text_input};
 use std::path::PathBuf;
@@ -39,7 +39,7 @@ pub fn photo_lightbox(s: &State, path: &PathBuf) -> El {
         .press_scale(0.94)
         .motion(motion::SNAPPY)
         .center()
-        .child(text("✕  Закрыть").font(type_::LABEL).color(Color::WHITE))
+        .child(text("Esc  ·  Закрыть").font(type_::LABEL).color(Color::WHITE))
         .on_press(|s: &mut State| s.lightbox_path = None);
 
     col()

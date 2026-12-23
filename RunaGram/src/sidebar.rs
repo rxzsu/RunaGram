@@ -1,0 +1,317 @@
+use crate::state::{ChatFilter, State, tg_blue};
+use rune::tok::{self, Theme, motion, radius, type_};
+use rune::{
+    Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, Transition, col, el, row, text,
+    text_input,
+};
+
+pub fn sidebar(s: &State, t: Theme) -> El {
+    let chat_list = if s.chat_order.is_empty() {
+        col().key("chat-list-empty").w_full().center().py(24.0).child(
+            text("Нет чатов в этой папке")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
+    } else {
+        col()
+            .key("chat-list")
+            .w_full()
+            .gap(2.0)
+            .px(8.0)
+            .pb(8.0)
+            .growth(GrowthSpec::default())
+            .virtual_rows(
+                s.chat_order.len(),
+                60.0,
+                |s: &State, i| format!("chat-{}", s.chat_order[i]).into(),
+                |s: &State, i| chat_row_view(s, s.chat_order[i]),
+            )
+    };
+
+    let mut scroll_body = col().w_full().child(chat_list);
+    if !s.public_chat_ids.is_empty() && s.search.text.trim().chars().count() >= 3 {
+        let mut pub_col = col()
+            .key("public-chats")
+            .w_full()
+            .gap(2.0)
+            .px(8.0)
+            .pt(6.0)
+            .pb(10.0)
+            .child(
+                el().px(10.0).pb(4.0).child(
+                    text("Глобальный поиск")
+                        .font(type_::LABEL)
+                        .color(tg_blue()),
+                ),
+            );
+        for &pid in &s.public_chat_ids {
+            if !s.chat_order.contains(&pid) {
+                pub_col = pub_col.child(chat_row_view(s, pid));
+            }
+        }
+        scroll_body = scroll_body.child(pub_col);
+    }
+
+    let mut root = col()
+        .key("sidebar")
+        .w(300.0)
+        .h_full()
+        .min_h(0.0)
+        .fill(Color::srgb_u8(0x14, 0x15, 0x19))
+        .child(
+            row()
+                .w_full()
+                .h(54.0)
+                .px(14.0)
+                .center_y()
+                .justify_between()
+                .child(text("Чаты").font(type_::TITLE).color(t.text))
+                .child(
+                    el().key("proxy-open-btn")
+                        .role("button")
+                        .label("Настройки прокси")
+                        .px(10.0)
+                        .h(28.0)
+                        .radius(14.0)
+                        .fill(t.card)
+                        .hover(t.control_off)
+                        .press_scale(0.94)
+                        .motion(motion::SNAPPY)
+                        .center()
+                        .child(text("Прокси").font(type_::LABEL).color(t.text_secondary))
+                        .on_press(|s: &mut State| {
+                            s.proxy_status.clear();
+                            s.proxy_open = true;
+                        }),
+                ),
+        )
+        .child(
+            el().w_full().px(10.0).pb(8.0).child(
+                text_input(&s.search, type_::BODY)
+                    .key("search-input")
+                    .label("Поиск чатов")
+                    .placeholder("Поиск чатов…", t.text_secondary)
+                    .color(t.text)
+                    .w_full()
+                    .h(34.0)
+                    .px(12.0)
+                    .py(7.0)
+                    .radius(17.0)
+                    .fill(t.card)
+                    .on_edit(|s: &mut State| &mut s.search),
+            ),
+        );
+    if !s.folders.is_empty() {
+        let mut pills = row()
+            .key("chat-filters")
+            .w_full()
+            .px(10.0)
+            .pb(8.0)
+            .gap(4.0)
+            .child(folder_pill(s.chat_filter, ChatFilter::All, "Все", t));
+        for f in &s.folders {
+            pills = pills.child(folder_pill(
+                s.chat_filter,
+                ChatFilter::Folder(f.id),
+                &f.title,
+                t,
+            ));
+        }
+        root = root.child(pills);
+    }
+    root.child(
+        el().w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(scroll_body),
+    )
+}
+
+pub fn with_online_dot(avatar: El, size: f32, online: bool, ring_color: Color) -> El {
+    if !online {
+        return avatar;
+    }
+    let dot_size = if size >= 64.0 {
+        16.0
+    } else if size >= 38.0 {
+        12.0
+    } else {
+        10.0
+    };
+    let ring = if size >= 64.0 { 3.0 } else { 2.0 };
+    let total = dot_size + ring * 2.0;
+    let pos = size - total + ring * 0.5;
+    el().size(size, size).child(avatar).child(
+        el().absolute(pos, pos)
+            .size(total, total)
+            .radius(total * 0.5)
+            .fill(ring_color)
+            .center()
+            .child(
+                el().size(dot_size, dot_size)
+                    .radius(dot_size * 0.5)
+                    .fill(Color::srgb_u8(0x34, 0xC7, 0x59)),
+            ),
+    )
+}
+
+fn chat_row_view(s: &State, id: i64) -> El {
+    let t = tok::theme(true);
+    let Some(chat) = s.chats.get(&id) else {
+        return el().h(58.0);
+    };
+    let selected = s.selected_chat == Some(id);
+    let initial = chat
+        .title
+        .chars()
+        .next()
+        .unwrap_or('?')
+        .to_uppercase()
+        .to_string();
+    let is_online = chat
+        .user_id
+        .and_then(|uid| s.user_statuses.get(&uid))
+        .is_some_and(|st| st == "в сети");
+    let avatar_base = if let Some(path) = &chat.photo_path
+        && let Some(decoded) = s.images.get(path, true)
+    {
+        el().size(40.0, 40.0)
+            .radius(20.0)
+            .clip_rounded(20.0)
+            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+    } else {
+        el().size(40.0, 40.0)
+            .radius(20.0)
+            .fill(if selected { tg_blue() } else { t.control_off })
+            .center()
+            .child(text(initial).font(type_::LABEL).color(Color::WHITE))
+    };
+    let avatar = with_online_dot(avatar_base, 40.0, is_online, Color::srgb_u8(0x14, 0x15, 0x19));
+    let is_pinned = match s.chat_filter {
+        ChatFilter::All => chat.is_pinned,
+        ChatFilter::Folder(fid) => chat
+            .folder_positions
+            .get(&fid)
+            .is_some_and(|&(_, p)| p),
+    };
+    let title_row = row().w_full().center_y().child(
+        text(chat.title.clone())
+            .font(type_::LABEL)
+            .color(t.text)
+            .truncate(),
+    );
+    let typing = s.chat_actions.get(&chat.id).cloned();
+    let preview_text = typing
+        .clone()
+        .unwrap_or_else(|| chat.last_message.clone());
+    let preview_color = if typing.is_some() {
+        tg_blue()
+    } else {
+        t.text_secondary
+    };
+    let meta = col()
+        .grow(1.0)
+        .shrink()
+        .gap(2.0)
+        .child(title_row)
+        .child(
+            text(preview_text)
+                .font(type_::BODY)
+                .color(preview_color)
+                .truncate(),
+        );
+    let item = row()
+        .w_full()
+        .h(58.0)
+        .px(10.0)
+        .gap(10.0)
+        .center_y()
+        .radius(radius::SM)
+        .fill(if selected {
+            tg_blue().alpha(0.22)
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(if selected {
+            tg_blue().alpha(0.28)
+        } else {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A)
+        })
+        .press_scale(0.98)
+        .motion(motion::SNAPPY)
+        .on_press(move |s: &mut State| s.select_chat(id))
+        .child(avatar)
+        .child(meta);
+    if chat.unread_count > 0 {
+        let mut right = row().gap(5.0).center_y();
+        if is_pinned {
+            right = right.child(pin_icon(t.text_secondary));
+        }
+        item.child(
+            right.child(
+                el().key(format!("unread-{id}"))
+                    .px(7.0)
+                    .h(20.0)
+                    .radius(10.0)
+                    .fill(tg_blue())
+                    .transition(Transition::scale(0.6).combined(Transition::opacity()))
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .child(
+                        text(chat.unread_count.to_string())
+                            .font(type_::LABEL)
+                            .color(Color::WHITE),
+                    ),
+            ),
+        )
+    } else if is_pinned {
+        item.child(pin_icon(t.text_secondary))
+    } else {
+        item
+    }
+}
+
+fn pin_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M9.2 2.4 L13.6 6.8 L11.4 8.2 L9.8 11.4 L8.6 10.2 L5.8 7.4 L4.6 6.2 L7.8 4.6 Z",
+            1.25,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M6.6 9.4 L2.6 13.4", 1.35, LineCap::Round, color);
+    el().size(15.0, 15.0).center().shape(s)
+}
+
+fn folder_pill(active: ChatFilter, kind: ChatFilter, label: &str, t: Theme) -> El {
+    let selected = active == kind;
+    let key = match kind {
+        ChatFilter::All => "folder-all".to_string(),
+        ChatFilter::Folder(id) => format!("folder-{id}"),
+    };
+    el().key(key)
+        .role("button")
+        .label(label.to_string())
+        .h(26.0)
+        .px(10.0)
+        .radius(13.0)
+        .fill(if selected { tg_blue() } else { t.card })
+        .hover(if selected { tg_blue() } else { t.control_off })
+        .press_scale(0.94)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(
+            text(label.to_string())
+                .font(type_::LABEL)
+                .color(if selected {
+                    Color::WHITE
+                } else {
+                    t.text_secondary
+                }),
+        )
+        .on_press(move |s: &mut State| s.set_chat_filter(kind))
+}

@@ -126,6 +126,7 @@ version = "0.1.0"
 dependencies = [
  "libloading",
  "rune",
+ "rune-deflate",
  "serde",
  "serde_json",
 ]

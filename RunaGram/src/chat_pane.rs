@@ -1,0 +1,593 @@
+use crate::bubble::message_bubble_block;
+use crate::format;
+use crate::sidebar::with_online_dot;
+use crate::state::{State, tg_blue};
+use rune::tok::{Theme, motion, type_};
+use rune::{
+    BackdropBlur, Color, El, FileDialogOptions, GrowthSpec, LineCap, ScrollPos, ScrollSpec, Shape,
+    SurfaceFit, TextEdit, Transition, Tx, auto_grow, col, el, row, text, text_input,
+};
+
+pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
+    let title = s
+        .chats
+        .get(&chat_id)
+        .map(|c| c.title.as_str())
+        .unwrap_or("Чат");
+    let header_online = s
+        .chats
+        .get(&chat_id)
+        .and_then(|c| c.user_id)
+        .and_then(|uid| s.user_statuses.get(&uid))
+        .is_some_and(|st| st == "в сети");
+    let header_avatar = if let Some(chat) = s.chats.get(&chat_id) {
+        let base = if let Some(path) = &chat.photo_path
+            && let Some(decoded) = s.images.get(path, true)
+        {
+            el().size(34.0, 34.0)
+                .radius(17.0)
+                .clip_rounded(17.0)
+                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+        } else {
+            let initial = chat
+                .title
+                .chars()
+                .next()
+                .unwrap_or('?')
+                .to_uppercase()
+                .to_string();
+            el().size(34.0, 34.0)
+                .radius(17.0)
+                .fill(tg_blue())
+                .center()
+                .child(text(initial).font(type_::LABEL).color(Color::WHITE))
+        };
+        with_online_dot(base, 34.0, header_online, Color::srgb_u8(0x18, 0x19, 0x1E))
+    } else {
+        el().size(0.0, 0.0)
+    };
+    let status_info = s
+        .chat_actions
+        .get(&chat_id)
+        .map(|a| (a.clone(), true))
+        .or_else(|| {
+            s.chats
+                .get(&chat_id)
+                .and_then(|c| c.user_id)
+                .and_then(|uid| s.user_statuses.get(&uid))
+                .map(|st| (st.clone(), st == "в сети"))
+        });
+    let header_meta = if let Some((sub, accent)) = status_info {
+        col()
+            .gap(1.0)
+            .child(text(title).font(type_::LABEL).color(t.text).truncate())
+            .child(
+                text(sub)
+                    .font(type_::LABEL)
+                    .color(if accent { tg_blue() } else { t.text_secondary })
+                    .truncate(),
+            )
+    } else {
+        col().child(text(title).font(type_::TITLE).color(t.text).truncate())
+    };
+
+    let glass_bar = BackdropBlur::new(22.0).saturate(1.25).brightness(0.95);
+    let glass_fill = Color::srgba_u8(0x18, 0x19, 0x1E, 0xB0);
+    let glass_border = Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16);
+
+    let back_btn = el()
+        .key("header-back-btn")
+        .role("button")
+        .label("Назад к чатам")
+        .size(32.0, 32.0)
+        .radius(16.0)
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+        .press_scale(0.92)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(text("‹").font(type_::TITLE).color(t.text))
+        .on_press(|s: &mut State| {
+            s.selected_chat = None;
+            s.profile_open = false;
+        });
+
+    let search_btn = el()
+        .key("header-search-btn")
+        .role("button")
+        .label("Поиск по чату")
+        .size(34.0, 34.0)
+        .radius(17.0)
+        .fill(if s.chat_search_open {
+            tg_blue().alpha(0.28)
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+        .press_scale(0.92)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(search_icon(if s.chat_search_open {
+            tg_blue()
+        } else {
+            t.text_secondary
+        }))
+        .on_press(|s: &mut State| {
+            s.chat_search_open = !s.chat_search_open;
+            if !s.chat_search_open {
+                s.chat_search_matches.clear();
+                s.chat_search_index = 0;
+                s.chat_search_input = TextEdit::new("");
+            }
+        });
+
+    let more_btn = el()
+        .key("header-more-btn")
+        .role("button")
+        .label("Открыть профиль")
+        .size(34.0, 34.0)
+        .radius(17.0)
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+        .press_scale(0.92)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(text("⋯").font(type_::TITLE).color(t.text_secondary))
+        .on_press(|s: &mut State| s.profile_open = !s.profile_open);
+
+    let header_pill = row()
+        .key("chat-header")
+        .w_full()
+        .h(52.0)
+        .pl(10.0)
+        .pr(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(26.0)
+        .backdrop_blur(glass_bar)
+        .fill(glass_fill)
+        .border(1.0, glass_border)
+        .shadow(8.0, 22.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
+        .child(back_btn)
+        .child(
+            row()
+                .grow(1.0)
+                .shrink()
+                .gap(10.0)
+                .center_y()
+                .on_press(|s: &mut State| s.profile_open = !s.profile_open)
+                .child(header_avatar)
+                .child(header_meta),
+        )
+        .child(search_btn)
+        .child(more_btn);
+
+    let mut top_overlay = col()
+        .key("top-glass-overlay")
+        .pin(Some(12.0), Some(10.0), Some(12.0), None)
+        .gap(8.0)
+        .child(header_pill);
+
+    let has_search = s.chat_search_open;
+    if has_search {
+        let counter = if s.chat_search_matches.is_empty() {
+            if s.chat_search_input.text.trim().is_empty() {
+                String::new()
+            } else {
+                "0 / 0".to_string()
+            }
+        } else {
+            format!("{} / {}", s.chat_search_index + 1, s.chat_search_matches.len())
+        };
+        let mut sbar = row()
+            .key("chat-search-pill")
+            .w_full()
+            .h(42.0)
+            .pl(14.0)
+            .pr(8.0)
+            .gap(6.0)
+            .center_y()
+            .radius(21.0)
+            .backdrop_blur(glass_bar)
+            .fill(glass_fill)
+            .border(1.0, glass_border)
+            .shadow(6.0, 18.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x3D))
+            .transition(Transition::offset(0.0, -8.0).combined(Transition::opacity()))
+            .motion(motion::SNAPPY)
+            .child(search_icon(t.text_secondary))
+            .child(
+                text_input(&s.chat_search_input, type_::BODY)
+                    .key("chat-search-input")
+                    .label("Поиск сообщений в чате")
+                    .placeholder("Поиск в чате…", t.text_secondary)
+                    .color(t.text)
+                    .grow(1.0)
+                    .shrink()
+                    .on_edit(|s: &mut State| &mut s.chat_search_input)
+                    .on_submit(|s: &mut State, tx: &mut Tx| {
+                        s.run_chat_search();
+                        s.step_chat_search(0, tx);
+                    }),
+            );
+        if !counter.is_empty() {
+            sbar = sbar.child(text(counter).font(type_::LABEL).color(t.text_secondary));
+        }
+        sbar = sbar
+            .child(
+                el().key("chat-search-prev")
+                    .role("button")
+                    .label("Предыдущее совпадение")
+                    .size(28.0, 28.0)
+                    .radius(14.0)
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                    .center()
+                    .child(text("↑").font(type_::LABEL).color(t.text_secondary))
+                    .on_press(|s: &mut State, tx: &mut Tx| s.step_chat_search(1, tx)),
+            )
+            .child(
+                el().key("chat-search-next")
+                    .role("button")
+                    .label("Следующее совпадение")
+                    .size(28.0, 28.0)
+                    .radius(14.0)
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                    .center()
+                    .child(text("↓").font(type_::LABEL).color(t.text_secondary))
+                    .on_press(|s: &mut State, tx: &mut Tx| s.step_chat_search(-1, tx)),
+            )
+            .child(
+                el().key("chat-search-close")
+                    .role("button")
+                    .label("Закрыть поиск")
+                    .size(28.0, 28.0)
+                    .radius(14.0)
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                    .center()
+                    .child(text("✕").font(type_::LABEL).color(t.text_secondary))
+                    .on_press(|s: &mut State| {
+                        s.chat_search_open = false;
+                        s.chat_search_matches.clear();
+                        s.chat_search_index = 0;
+                        s.chat_search_input = TextEdit::new("");
+                    }),
+            );
+        top_overlay = top_overlay.child(sbar);
+    }
+
+    let has_pin = s.pinned_messages.contains_key(&chat_id);
+    if let Some(pin) = s.pinned_messages.get(&chat_id) {
+        let pin_id = pin.id;
+        let preview = if pin.text.is_empty() {
+            pin.media_kind
+                .clone()
+                .unwrap_or_else(|| "Сообщение".into())
+        } else {
+            pin.text.clone()
+        };
+        let mut pin_row = row()
+            .key("pinned-banner")
+            .w_full()
+            .h(46.0)
+            .pl(12.0)
+            .pr(10.0)
+            .gap(10.0)
+            .center_y()
+            .radius(23.0)
+            .backdrop_blur(glass_bar)
+            .fill(glass_fill)
+            .border(1.0, glass_border)
+            .shadow(6.0, 18.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x3D))
+            .transition(Transition::offset(0.0, -10.0).combined(Transition::opacity()))
+            .motion(motion::SNAPPY)
+            .child(el().w(3.0).h(24.0).radius(2.0).fill(tg_blue()));
+        if let Some(ppath) = &pin.photo_path
+            && let Some(decoded) = s.images.get(ppath, false)
+        {
+            pin_row = pin_row.child(
+                el().size(30.0, 30.0)
+                    .radius(6.0)
+                    .clip_rounded(6.0)
+                    .pixels_fit(&decoded.pixels, SurfaceFit::Fit),
+            );
+        }
+        pin_row = pin_row
+            .child(
+                col()
+                    .grow(1.0)
+                    .shrink()
+                    .gap(1.0)
+                    .child(
+                        text("Закреплённое сообщение")
+                            .font(type_::LABEL)
+                            .color(tg_blue()),
+                    )
+                    .child(
+                        text(preview)
+                            .font(type_::LABEL)
+                            .color(t.text_secondary)
+                            .truncate(),
+                    ),
+            )
+            .child(
+                el().key("unpin-btn")
+                    .role("button")
+                    .label("Открепить сообщение")
+                    .size(28.0, 28.0)
+                    .radius(14.0)
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                    .press_scale(0.92)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .child(text("✕").font(type_::LABEL).color(t.text_secondary))
+                    .on_press(move |s: &mut State| {
+                        if let Some(td) = &s.td {
+                            td.unpin_chat_message(chat_id, pin_id);
+                        }
+                        s.pinned_messages.remove(&chat_id);
+                    }),
+            );
+        top_overlay = top_overlay.child(pin_row);
+    }
+
+    let last_read_outbox = s
+        .chats
+        .get(&chat_id)
+        .map(|c| c.last_read_outbox_message_id)
+        .unwrap_or(0);
+
+    let mut top_pad = 76.0;
+    if has_pin {
+        top_pad += 50.0;
+    }
+    if has_search {
+        top_pad += 50.0;
+    }
+    let mut msg_col = col()
+        .key("messages-stack")
+        .w_full()
+        .gap(6.0)
+        .pt(top_pad)
+        .pb(76.0)
+        .px(16.0)
+        .growth(GrowthSpec::default());
+
+    let active_match_id = s.chat_search_matches.get(s.chat_search_index).copied();
+    if let Some(list) = s.messages.get(&chat_id) {
+        let mut last_day: Option<i64> = None;
+        for msg in list {
+            let dkey = format::day_key(msg.date);
+            if msg.date > 0 && last_day != Some(dkey) {
+                last_day = Some(dkey);
+                let dlabel = format::format_date_label(msg.date);
+                msg_col = msg_col.child(
+                    row().w_full().center().py(4.0).child(
+                        el().px(12.0)
+                            .h(24.0)
+                            .radius(12.0)
+                            .fill(Color::srgba_u8(0x18, 0x1A, 0x20, 0xD8))
+                            .center()
+                            .child(text(dlabel).font(type_::LABEL).color(t.text_secondary)),
+                    ),
+                );
+            }
+            let is_match = active_match_id == Some(msg.id);
+            msg_col = msg_col.child(message_bubble_block(
+                s,
+                t,
+                chat_id,
+                list,
+                msg,
+                last_read_outbox,
+                is_match,
+            ));
+        }
+    }
+
+    let compose_banner = if let Some((_, preview)) = &s.editing {
+        compose_mode_banner("Редактирование", preview, t, |s: &mut State| {
+            s.editing = None;
+            s.composer = TextEdit::new("");
+        })
+    } else if let Some((_, preview)) = &s.reply_to {
+        compose_mode_banner("Ответ", preview, t, |s: &mut State| {
+            s.reply_to = None;
+        })
+    } else {
+        el().size(0.0, 0.0)
+    };
+
+    let composer_field = text_input(&s.composer, type_::BODY)
+        .key("composer-input")
+        .label("Сообщение")
+        .placeholder("Написать сообщение…", t.text_secondary)
+        .color(t.text)
+        .w_full()
+        .on_edit(|s: &mut State| {
+            s.maybe_send_typing();
+            &mut s.composer
+        })
+        .on_submit(|s: &mut State, tx: &mut Tx| s.send_current_message(tx))
+        .motion(motion::SNAPPY);
+    let composer_box = el()
+        .key("composer-box")
+        .grow(1.0)
+        .shrink()
+        .px(16.0)
+        .py(11.0)
+        .radius(21.0)
+        .backdrop_blur(glass_bar)
+        .fill(glass_fill)
+        .border(1.0, glass_border)
+        .shadow(8.0, 20.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
+        .motion(motion::SNAPPY)
+        .child(auto_grow(composer_field, 1, 6));
+    let send_btn = el()
+        .key("send-btn")
+        .role("button")
+        .label("Отправить сообщение")
+        .px(18.0)
+        .h(42.0)
+        .radius(21.0)
+        .fill(tg_blue())
+        .press_scale(0.93)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(text("Отправить").font(type_::LABEL).color(Color::WHITE))
+        .on_press(|s: &mut State, tx: &mut Tx| s.send_current_message(tx));
+    let attach_btn = el()
+        .key("attach-btn")
+        .role("button")
+        .label("Прикрепить файл")
+        .size(42.0, 42.0)
+        .radius(21.0)
+        .backdrop_blur(glass_bar)
+        .fill(glass_fill)
+        .border(1.0, glass_border)
+        .shadow(8.0, 20.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
+        .hover(Color::srgba_u8(0x1F, 0x22, 0x2D, 0xB8))
+        .press_scale(0.92)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(text("+").font(type_::TITLE).color(t.text_secondary))
+        .on_press(|_s: &mut State, tx: &mut Tx| {
+            let options = FileDialogOptions {
+                title: "Отправить фото или файл".into(),
+                ..Default::default()
+            };
+            tx.open_files(options, |s: &mut State, result, tx: &mut Tx| {
+                if let Ok(Some(paths)) = result
+                    && !paths.is_empty()
+                {
+                    s.send_attached_files(paths, tx);
+                }
+            });
+        });
+    let composer = row()
+        .key("composer-row")
+        .w_full()
+        .gap(8.0)
+        .items_end()
+        .child(attach_btn)
+        .child(composer_box)
+        .child(send_btn);
+
+    let bottom_overlay = col()
+        .key("bottom-glass-overlay")
+        .pin(Some(14.0), None, Some(14.0), Some(12.0))
+        .gap(8.0)
+        .child(compose_banner)
+        .child(composer);
+
+    let scroll_btn_opacity_live = s.scroll_btn_opacity.clone();
+    let scroll_btn_scale_live = s.scroll_btn_scale.clone();
+    let scroll_bottom_btn = el()
+        .key("scroll-bottom-btn")
+        .role("button")
+        .label("К последнему сообщению")
+        .pin(None, None, Some(16.0), Some(66.0))
+        .size(38.0, 38.0)
+        .radius(19.0)
+        .backdrop_blur(glass_bar)
+        .fill(glass_fill)
+        .border(1.0, glass_border)
+        .shadow(6.0, 16.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
+        .hover(Color::srgba_u8(0x22, 0x25, 0x30, 0xC8))
+        .press_scale(0.9)
+        .motion(motion::SNAPPY)
+        .live_opacity(&s.scroll_btn_opacity)
+        .live_scale(&s.scroll_btn_scale)
+        .center()
+        .child(chevron_down_icon(t.text_secondary))
+        .on_press(|_s: &mut State, tx: &mut Tx| {
+            tx.scroll_to_bottom("messages");
+        });
+
+    el().key(format!("pane-{chat_id}"))
+        .grow(1.0)
+        .h_full()
+        .min_h(0.0)
+        .fill(Color::srgb_u8(0x0D, 0x0D, 0x11))
+        .transition(Transition::opacity())
+        .motion(motion::SNAPPY)
+        .child(
+            col()
+                .key("messages")
+                .scroll(ScrollSpec::stick_bottom())
+                .on_scroll_offset(move |pos: ScrollPos| {
+                    let dist = (pos.max[1] - pos.offset[1]).max(0.0);
+                    let t = ((dist - 40.0) / 110.0).clamp(0.0, 1.0);
+                    scroll_btn_opacity_live.set(t);
+                    scroll_btn_scale_live.set(0.75 + 0.25 * t);
+                })
+                .w_full()
+                .h_full()
+                .min_h(0.0)
+                .child(msg_col),
+        )
+        .child(top_overlay)
+        .child(scroll_bottom_btn)
+        .child(bottom_overlay)
+}
+
+fn chevron_down_icon(color: Color) -> El {
+    let s = Shape::new().stroke_svg("M4.5 6.8 L9.0 11.3 L13.5 6.8", 1.7, LineCap::Round, color);
+    el().size(18.0, 18.0).shape(s)
+}
+
+fn search_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M8.0 2.5 A5.5 5.5 0 1 0 8.0 13.5 A5.5 5.5 0 1 0 8.0 2.5",
+            1.5,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M12.2 12.2 L15.5 15.5", 1.5, LineCap::Round, color);
+    el().size(17.0, 17.0).shape(s)
+}
+
+fn compose_mode_banner(
+    title: &'static str,
+    preview: &str,
+    t: Theme,
+    on_cancel: fn(&mut State),
+) -> El {
+    row()
+        .key("compose-mode-banner")
+        .self_start()
+        .max_w(460.0)
+        .h(38.0)
+        .pl(12.0)
+        .pr(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(19.0)
+        .backdrop_blur(BackdropBlur::new(20.0).saturate(1.3).brightness(0.95))
+        .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xA8))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A))
+        .shadow(6.0, 16.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x3D))
+        .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()))
+        .motion(motion::SNAPPY)
+        .child(el().w(3.0).h(24.0).radius(2.0).fill(tg_blue()))
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .gap(1.0)
+                .child(text(title).font(type_::LABEL).color(tg_blue()))
+                .child(
+                    text(preview.to_string())
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .truncate(),
+                ),
+        )
+        .child(
+            el().role("button")
+                .label("Отмена")
+                .size(26.0, 26.0)
+                .radius(13.0)
+                .hover(t.card)
+                .center()
+                .child(text("✕").font(type_::LABEL).color(t.text_secondary))
+                .on_press(on_cancel),
+        )
+}
