@@ -75,3 +75,23 @@ pub fn format_date_label(ts: i64) -> String {
         format!("{day} {} {year}", month_name_ru(month))
     }
 }
+
+/// Format file size in human-readable Russian units.
+pub fn format_size(bytes: i64) -> String {
+    if bytes <= 0 {
+        return String::new();
+    }
+    const KB: f64 = 1024.0;
+    const MB: f64 = 1024.0 * 1024.0;
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let b = bytes as f64;
+    if b < KB {
+        format!("{bytes} Б")
+    } else if b < MB {
+        format!("{:.1} КБ", b / KB)
+    } else if b < GB {
+        format!("{:.1} МБ", b / MB)
+    } else {
+        format!("{:.2} ГБ", b / GB)
+    }
+}

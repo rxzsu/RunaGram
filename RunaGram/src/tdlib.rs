@@ -34,10 +34,19 @@ fn default_files_dir() -> String {
     "tdlib_files".to_string()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChatKind {
+    #[default]
+    Private,
+    Group,
+    Channel,
+}
+
 #[derive(Debug, Clone)]
 pub struct ChatSummary {
     pub id: i64,
     pub user_id: Option<i64>,
+    pub kind: ChatKind,
     pub title: String,
     pub last_message: String,
     pub unread_count: i32,
@@ -63,6 +72,7 @@ pub struct ChatMessage {
     pub duration: Option<i32>,
     pub video_file_id: Option<i32>,
     pub video_path: Option<PathBuf>,
+    pub reply_to_message_id: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -467,6 +477,12 @@ fn parse_message(msg: &Value) -> Option<ChatMessage> {
             (fid, path)
         })
         .unwrap_or((None, None));
+    let reply_to_message_id = msg
+        .get("reply_to")
+        .filter(|r| r.get("@type").and_then(|v| v.as_str()) == Some("messageReplyToMessage"))
+        .and_then(|r| r.get("message_id"))
+        .and_then(|v| v.as_i64())
+        .filter(|&n| n != 0);
     Some(ChatMessage {
         id,
         chat_id,
@@ -481,6 +497,7 @@ fn parse_message(msg: &Value) -> Option<ChatMessage> {
         duration,
         video_file_id,
         video_path,
+        reply_to_message_id,
     })
 }
 
@@ -707,8 +724,26 @@ impl TdClient {
                                 }
                             }
 
-                            let user_id = chat
-                                .get("type")
+                            let chat_type = chat.get("type");
+                            let kind = match chat_type
+                                .and_then(|t| t.get("@type"))
+                                .and_then(|v| v.as_str())
+                            {
+                                Some("chatTypeBasicGroup") => ChatKind::Group,
+                                Some("chatTypeSupergroup") => {
+                                    let is_channel = chat_type
+                                        .and_then(|t| t.get("is_channel"))
+                                        .and_then(|v| v.as_bool())
+                                        .unwrap_or(false);
+                                    if is_channel {
+                                        ChatKind::Channel
+                                    } else {
+                                        ChatKind::Group
+                                    }
+                                }
+                                _ => ChatKind::Private,
+                            };
+                            let user_id = chat_type
                                 .filter(|t| t.get("@type").and_then(|v| v.as_str()) == Some("chatTypePrivate"))
                                 .and_then(|t| t.get("user_id"))
                                 .and_then(|v| v.as_i64());
@@ -717,6 +752,7 @@ impl TdClient {
                                 let _ = emit(TdEvent::ChatUpdate(ChatSummary {
                                     id,
                                     user_id,
+                                    kind,
                                     title,
                                     last_message,
                                     unread_count,
@@ -1124,6 +1160,19 @@ impl TdClient {
         }));
     }
 
+    pub fn view_messages(&self, chat_id: i64, message_ids: Vec<i64>) {
+        if message_ids.is_empty() {
+            return;
+        }
+        self.send_json(json!({
+            "@type": "viewMessages",
+            "chat_id": chat_id,
+            "message_ids": message_ids,
+            "source": { "@type": "messageSourceChatHistory" },
+            "force_read": true
+        }));
+    }
+
     pub fn send_chat_action(&self, chat_id: i64, action_type: &str) {
         self.send_json(json!({
             "@type": "sendChatAction",
@@ -1207,7 +1256,9 @@ impl TdClient {
             json!({
                 "@type": "inputMessagePhoto",
                 "photo": { "@type": "inputFileLocal", "path": path },
-                "caption": { "@type": "formattedText", "text": caption }
+                "caption": { "@type": "formattedText", "text": caption },
+                "show_caption_above_media": false,
+                "has_spoiler": false
             })
         } else {
             json!({
