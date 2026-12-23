@@ -366,7 +366,6 @@ fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
     if list.is_empty() {
         return empty_state("Подарков пока нет", t);
     }
-    s.media.lottie.begin_visible_frame();
     let row_count = list.len().div_ceil(5);
     col()
         .key(format!("gifts-vgrid-{chat_id}"))
@@ -399,11 +398,8 @@ fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
 }
 
 fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
-    if let Some(p) = &g.sticker_path {
-        s.media.lottie.note_visible(p);
-    }
     let visual = if let Some(p) = &g.sticker_path
-        && s.media.lottie.is_live(p)
+        && s.profile.hover_gift == Some(idx)
         && let Some(ctrl) = s.media.lottie.control(p)
     {
         el().size(64.0, 64.0)
@@ -460,6 +456,13 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
         .center()
         .on_press(move |s: &mut State| {
             s.profile.selected_gift = Some(idx);
+        })
+        .on_hover_change(move |s: &mut State, inside, _tx| {
+            if inside {
+                s.profile.hover_gift = Some(idx);
+            } else if s.profile.hover_gift == Some(idx) {
+                s.profile.hover_gift = None;
+            }
         })
         .child(visual)
         .child(

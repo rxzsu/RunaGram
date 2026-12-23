@@ -129,6 +129,7 @@ impl Default for ChatState {
 pub struct ProfileState {
     pub open: bool,
     pub selected_gift: Option<usize>,
+    pub hover_gift: Option<usize>,
     pub profile_tab: ProfileTab,
     pub user_statuses: HashMap<i64, String>,
     pub user_bios: HashMap<i64, String>,

@@ -7,6 +7,7 @@ impl State {
         self.chat.selected_chat = Some(chat_id);
         self.chat.selected_msg = None;
         self.profile.selected_gift = None;
+        self.profile.hover_gift = None;
         self.media.lottie.trim_unused();
         self.chat.reply_to = None;
         self.chat.editing = None;

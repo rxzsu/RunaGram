@@ -141,18 +141,24 @@ fn main() {
         }
         changed |= s.drain_events();
         let gifts_open = s.profile.open && s.profile.profile_tab == tdlib::ProfileTab::Gifts;
-        if gifts_open {
-            let modal_gift = s
-                .profile
-                .selected_gift
-                .and_then(|idx| {
-                    let chat_id = s.chat.selected_chat?;
-                    s.profile.gifts.get(&chat_id)?.1.get(idx)
-                })
-                .and_then(|g| g.sticker_path.clone());
-            changed |= s.media.lottie.sync_and_step(modal_gift);
+        let gift_path = |idx: Option<usize>| {
+            idx.and_then(|idx| {
+                let chat_id = s.chat.selected_chat?;
+                s.profile.gifts.get(&chat_id)?.1.get(idx)
+            })
+            .and_then(|g| g.sticker_path.clone())
+        };
+        let (gift_changed, gift_active) = if gifts_open {
+            s.media
+                .lottie
+                .sync_and_step(gift_path(s.profile.selected_gift), gift_path(s.profile.hover_gift))
         } else {
-            changed |= s.media.lottie.clear_live();
+            s.profile.hover_gift = None;
+            (s.media.lottie.clear_live(), false)
+        };
+        changed |= gift_changed;
+        if gift_active {
+            tx.wake_after(std::time::Duration::ZERO);
         }
         changed
     });
