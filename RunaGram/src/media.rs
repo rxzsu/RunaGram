@@ -7,10 +7,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// Maximum number of gift animations running at once (visible grid cards or modal gift).
-const MAX_LIVE_LOTTIES: usize = 15;
+/// Grid showcase: total animation plays per profile visit and pause between them.
+const SHOWCASE_PLAYS: usize = 3;
+const SHOWCASE_PAUSE: Duration = Duration::from_secs(3);
 /// Maximum number of parsed animations kept in memory; off-screen ones are evicted.
 const MAX_LOTTIE_HANDLES: usize = 16;
 /// Gifts include heavy 512x512 Lottie models; default limit (131072) rejects some of them.
@@ -22,8 +23,31 @@ const RASTER_GRID_FPS: f32 = 24.0;
 const RASTER_MODAL_FPS: f32 = 30.0;
 
 enum RasterMsg {
-    Ready(PathBuf),
+    Ready(PathBuf, f32),
     Failed(PathBuf),
+}
+
+enum ShowcasePhase {
+    Idle,
+    Playing { path: PathBuf, until: Option<Instant> },
+    Pause { until: Instant },
+    Done,
+}
+
+struct Showcase {
+    phase: ShowcasePhase,
+    plays: usize,
+    last: Option<PathBuf>,
+}
+
+impl Default for Showcase {
+    fn default() -> Self {
+        Self {
+            phase: ShowcasePhase::Idle,
+            plays: 0,
+            last: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -72,6 +96,7 @@ pub struct LottieStore {
     raster_workers: HashMap<PathBuf, RasterWorker>,
     raster_cache: HashMap<RasterCacheKey, Arc<Mutex<Option<RenderedAnim>>>>,
     raster_cache_order: Vec<RasterCacheKey>,
+    showcase: Showcase,
     raster_tx: mpsc::Sender<RasterMsg>,
     raster_rx: mpsc::Receiver<RasterMsg>,
 }
@@ -129,6 +154,7 @@ impl Default for LottieStore {
             raster_workers: HashMap::new(),
             raster_cache: HashMap::new(),
             raster_cache_order: Vec::new(),
+            showcase: Showcase::default(),
             raster_tx,
             raster_rx,
         }
@@ -176,9 +202,15 @@ impl LottieStore {
         }
         while let Ok(msg) = self.raster_rx.try_recv() {
             match msg {
-                RasterMsg::Ready(p) => {
+                RasterMsg::Ready(p, dur) => {
                     if self.live.contains(&p) && self.raster_pixels.contains_key(&p) {
-                        self.raster_ready.insert(p);
+                        self.raster_ready.insert(p.clone());
+                        if let ShowcasePhase::Playing { path, until } = &mut self.showcase.phase
+                            && *path == p
+                            && until.is_none()
+                        {
+                            *until = Some(Instant::now() + Duration::from_secs_f32(dur.max(0.1)));
+                        }
                         changed = true;
                     }
                 }
@@ -294,26 +326,93 @@ impl LottieStore {
         }
     }
 
-    /// Recomputes the live set (open gift modal, otherwise all visible grid cards up to
-    /// `MAX_LIVE_LOTTIES`), starts/stops background raster workers, and steps Rune vector
-    /// fallbacks for unsupported animations. Returns `(changed, active)`.
-    pub fn sync_and_step(&mut self, modal: Option<PathBuf>) -> (bool, bool) {
-        let mut desired: Vec<PathBuf> = Vec::with_capacity(MAX_LIVE_LOTTIES);
+    fn pick_next_visible(&self) -> Option<PathBuf> {
+        let g = self.visible.lock().ok()?;
+        if g.is_empty() {
+            return None;
+        }
+        let start = self
+            .showcase
+            .last
+            .as_ref()
+            .and_then(|last| g.iter().position(|p| p == last).map(|i| i + 1))
+            .unwrap_or(0)
+            % g.len();
+        Some(g[start].clone())
+    }
+
+    /// Drives the gift showcase. With an open modal its animation loops continuously;
+    /// otherwise visible grid cards play one at a time: at most `SHOWCASE_PLAYS` full loops
+    /// per profile visit with a `SHOWCASE_PAUSE` gap between them.
+    /// Returns `(changed, wake)`: `wake` schedules the next poll at the play/pause boundary.
+    pub fn sync_and_step(&mut self, modal: Option<PathBuf>) -> (bool, Option<Duration>) {
+        let now = Instant::now();
         let modal_active = modal.is_some();
+        let mut desired: Vec<PathBuf> = Vec::new();
+        let mut changed = false;
+        let mut wake: Option<Duration> = None;
+
         if let Some(m) = modal {
             desired.push(m);
-        } else if let Ok(g) = self.visible.lock() {
-            for p in g.iter() {
-                if desired.len() >= MAX_LIVE_LOTTIES {
-                    break;
+        } else {
+            match &self.showcase.phase {
+                ShowcasePhase::Idle => {
+                    if self.showcase.plays < SHOWCASE_PLAYS
+                        && let Some(p) = self.pick_next_visible()
+                    {
+                        self.showcase.phase = ShowcasePhase::Playing {
+                            path: p.clone(),
+                            until: None,
+                        };
+                        self.showcase.last = Some(p.clone());
+                        desired.push(p);
+                        changed = true;
+                    }
                 }
-                if !desired.iter().any(|d| d == p) {
-                    desired.push(p.clone());
+                ShowcasePhase::Playing { path, until } => {
+                    let failed = self.raster_failed.contains(path);
+                    let finished = failed || until.is_some_and(|t| now >= t);
+                    if finished {
+                        self.showcase.plays += 1;
+                        if self.showcase.plays >= SHOWCASE_PLAYS {
+                            self.showcase.phase = ShowcasePhase::Done;
+                        } else {
+                            self.showcase.phase =
+                                ShowcasePhase::Pause { until: now + SHOWCASE_PAUSE };
+                        }
+                        changed = true;
+                    } else {
+                        desired.push(path.clone());
+                        if let Some(t) = until {
+                            wake = Some(t.saturating_duration_since(now));
+                        }
+                    }
                 }
+                ShowcasePhase::Pause { until } => {
+                    if now >= *until {
+                        if let Some(p) = self.pick_next_visible() {
+                            self.showcase.phase = ShowcasePhase::Playing {
+                                path: p.clone(),
+                                until: None,
+                            };
+                            self.showcase.last = Some(p.clone());
+                            desired.push(p);
+                            changed = true;
+                        } else {
+                            let until = now + SHOWCASE_PAUSE;
+                            self.showcase.phase = ShowcasePhase::Pause { until };
+                            wake = Some(SHOWCASE_PAUSE);
+                        }
+                    } else {
+                        wake = Some(until.saturating_duration_since(now));
+                    }
+                }
+                ShowcasePhase::Done => {}
             }
         }
-        let mut changed = desired != self.live;
-        if changed {
+
+        changed |= desired != self.live;
+        if desired != self.live {
             let stale: Vec<PathBuf> = self
                 .raster_workers
                 .keys()
@@ -377,16 +476,19 @@ impl LottieStore {
             self.live_ready = ready_now;
             changed = true;
         }
-        let active = modal_active
+        let fallback_active = modal_active
             && self.live.iter().any(|p| {
                 self.raster_failed.contains(p)
                     && (self.controls.contains_key(p)
                         || self.pending_tgs.contains(p)
                         || self.handles.get(p).is_some_and(|h| h.is_pending()))
             });
+        if fallback_active {
+            wake = Some(Duration::from_millis(33));
+        }
         self.evict_handles();
         self.step_live();
-        (changed, active)
+        (changed, wake)
     }
 
     /// Stops all animations and drops parsed handles when the Gifts tab is closed.
@@ -397,6 +499,7 @@ impl LottieStore {
             || !self.raster_ready.is_empty();
         self.live.clear();
         self.live_ready.clear();
+        self.showcase = Showcase::default();
         if let Ok(mut g) = self.visible.lock() {
             g.clear();
         }
@@ -540,7 +643,10 @@ fn raster_worker(
                 pixels.set_shared(w, h, Arc::clone(buf));
                 if first {
                     first = false;
-                    let _ = tx.send(RasterMsg::Ready(path.to_path_buf()));
+                    let _ = tx.send(RasterMsg::Ready(
+                        path.to_path_buf(),
+                        loop_frames as f32 / target_fps,
+                    ));
                     wake();
                 }
             }
@@ -655,7 +761,10 @@ fn raster_worker(
         }
         if published && first {
             first = false;
-            let _ = tx.send(RasterMsg::Ready(path.to_path_buf()));
+            let _ = tx.send(RasterMsg::Ready(
+                path.to_path_buf(),
+                loop_frames as f32 / target_fps,
+            ));
             wake();
         }
         let target = (tick + 1) as f32 / target_fps;
@@ -815,6 +924,7 @@ fn decode_file(path: &Path, is_avatar: bool) -> Option<DecodedImage> {
         })
     }
 }
+
 
 
 

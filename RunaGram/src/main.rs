@@ -148,14 +148,14 @@ fn main() {
             })
             .and_then(|g| g.sticker_path.clone())
         };
-        let (gift_changed, gift_active) = if gifts_open {
+        let (gift_changed, gift_wake) = if gifts_open {
             s.media.lottie.sync_and_step(gift_path(s.profile.selected_gift))
         } else {
-            (s.media.lottie.clear_live(), false)
+            (s.media.lottie.clear_live(), None)
         };
         changed |= gift_changed;
-        if gift_active {
-            tx.wake_after(std::time::Duration::ZERO);
+        if let Some(delay) = gift_wake {
+            tx.wake_after(delay);
         }
         changed
     });
