@@ -203,7 +203,8 @@ fn chat_row_view(s: &State, id: i64) -> El {
     } else {
         t.text_secondary
     };
-    let mut title_row = row().w_full().center_y().gap(6.0).child(
+    let typing = s.chat.chat_actions.get(&chat.id).cloned();
+    let mut title_row = row().w_full().center_y().gap(4.0).child(
         el().grow(1.0).shrink().min_w(0.0).child(
             text(chat.title.clone())
                 .font(type_::LABEL)
@@ -211,10 +212,14 @@ fn chat_row_view(s: &State, id: i64) -> El {
                 .truncate(),
         ),
     );
+    if chat.last_message_outgoing && typing.is_none() {
+        let read = chat.last_message_id > 0
+            && chat.last_read_outbox_message_id >= chat.last_message_id;
+        title_row = title_row.child(tg_checkmarks(read, tg_blue()));
+    }
     if !time_label.is_empty() {
         title_row = title_row.child(text(time_label).font(type_::LABEL).color(time_color));
     }
-    let typing = s.chat.chat_actions.get(&chat.id).cloned();
     let preview_text = typing
         .clone()
         .unwrap_or_else(|| chat.last_message.clone());
@@ -223,14 +228,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
     } else {
         t.text_secondary
     };
-    let mut preview_row = row().w_full().center_y().gap(4.0);
-    if chat.last_message_outgoing && typing.is_none() {
-        let read = chat.last_message_id > 0
-            && chat.last_read_outbox_message_id >= chat.last_message_id;
-        let check_color = if read { tg_blue() } else { t.text_secondary };
-        preview_row = preview_row.child(tg_checkmarks(read, check_color));
-    }
-    preview_row = preview_row.child(
+    let mut preview_row = row().w_full().center_y().gap(5.0).child(
         el().grow(1.0).shrink().min_w(0.0).child(
             text(preview_text)
                 .font(type_::BODY)
@@ -238,13 +236,33 @@ fn chat_row_view(s: &State, id: i64) -> El {
                 .truncate(),
         ),
     );
+    if is_pinned {
+        preview_row = preview_row.child(pin_icon(t.text_secondary));
+    }
+    if chat.unread_count > 0 {
+        preview_row = preview_row.child(
+            el().key(format!("unread-{id}"))
+                .px(7.0)
+                .h(20.0)
+                .radius(10.0)
+                .fill(tg_blue())
+                .transition(Transition::scale(0.6).combined(Transition::opacity()))
+                .motion(motion::SNAPPY)
+                .center()
+                .child(
+                    text(chat.unread_count.to_string())
+                        .font(type_::LABEL)
+                        .color(Color::WHITE),
+                ),
+        );
+    }
     let meta = col()
         .grow(1.0)
         .shrink()
         .gap(2.0)
         .child(title_row)
         .child(preview_row);
-    let item = row()
+    row()
         .w_full()
         .h(58.0)
         .px(10.0)
@@ -265,34 +283,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
         .motion(motion::SNAPPY)
         .on_press(move |s: &mut State| s.select_chat(id))
         .child(avatar)
-        .child(meta);
-    if chat.unread_count > 0 {
-        let mut right = row().gap(5.0).center_y();
-        if is_pinned {
-            right = right.child(pin_icon(t.text_secondary));
-        }
-        item.child(
-            right.child(
-                el().key(format!("unread-{id}"))
-                    .px(7.0)
-                    .h(20.0)
-                    .radius(10.0)
-                    .fill(tg_blue())
-                    .transition(Transition::scale(0.6).combined(Transition::opacity()))
-                    .motion(motion::SNAPPY)
-                    .center()
-                    .child(
-                        text(chat.unread_count.to_string())
-                            .font(type_::LABEL)
-                            .color(Color::WHITE),
-                    ),
-            ),
-        )
-    } else if is_pinned {
-        item.child(pin_icon(t.text_secondary))
-    } else {
-        item
-    }
+        .child(meta)
 }
 
 fn pin_icon(color: Color) -> El {
