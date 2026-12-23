@@ -11,10 +11,22 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                 .and_then(|v| v.as_str())
                                 .unwrap_or("Без названия")
                                 .to_string();
-                            let last_message = chat
-                                .get("last_message")
+                            let last_msg = chat.get("last_message");
+                            let last_message = last_msg
                                 .map(extract_message_preview)
                                 .unwrap_or_default();
+                            let last_message_id = last_msg
+                                .and_then(|m| m.get("id"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0);
+                            let last_message_date = last_msg
+                                .and_then(|m| m.get("date"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0);
+                            let last_message_outgoing = last_msg
+                                .and_then(|m| m.get("is_outgoing"))
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
                             let unread_count = chat
                                 .get("unread_count")
                                 .and_then(|v| v.as_i64())
@@ -113,6 +125,9 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                     basic_group_id,
                                     title,
                                     last_message,
+                                    last_message_id,
+                                    last_message_date,
+                                    last_message_outgoing,
                                     unread_count,
                                     order,
                                     is_pinned,
@@ -277,13 +292,28 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             let is_pinned = main_pos
                                 .and_then(|pos| pos.get("is_pinned"))
                                 .and_then(|v| v.as_bool());
-                            let preview = val
-                                .get("last_message")
+                            let last_msg = val.get("last_message");
+                            let preview = last_msg
                                 .map(extract_message_preview)
                                 .unwrap_or_default();
+                            let message_id = last_msg
+                                .and_then(|m| m.get("id"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0);
+                            let date = last_msg
+                                .and_then(|m| m.get("date"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0);
+                            let is_outgoing = last_msg
+                                .and_then(|m| m.get("is_outgoing"))
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
                             events.push(TdEvent::ChatLastMessage {
                                 chat_id,
                                 text: preview,
+                                message_id,
+                                date,
+                                is_outgoing,
                                 order,
                                 is_pinned,
                             });
@@ -317,7 +347,7 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                     }
                                 }
                             }
-                            if let Some(lm) = val.get("last_message")
+                            if let Some(lm) = last_msg
                                 && let Some(msg) = parse_message(lm)
                             {
                                 events.push(TdEvent::NewMessage(msg));

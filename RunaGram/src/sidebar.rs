@@ -1,3 +1,5 @@
+use crate::bubble::tg_checkmarks;
+use crate::format;
 use crate::state::{ChatFilter, State, tg_blue};
 use rune::tok::{self, Theme, motion, radius, type_};
 use rune::{
@@ -198,12 +200,23 @@ fn chat_row_view(s: &State, id: i64) -> El {
             .get(&fid)
             .is_some_and(|&(_, p)| p),
     };
-    let title_row = row().w_full().center_y().child(
-        text(chat.title.clone())
-            .font(type_::LABEL)
-            .color(t.text)
-            .truncate(),
+    let time_label = format::format_chat_time(chat.last_message_date);
+    let time_color = if chat.unread_count > 0 {
+        tg_blue()
+    } else {
+        t.text_secondary
+    };
+    let mut title_row = row().w_full().center_y().gap(6.0).child(
+        el().grow(1.0).shrink().min_w(0.0).child(
+            text(chat.title.clone())
+                .font(type_::LABEL)
+                .color(t.text)
+                .truncate(),
+        ),
     );
+    if !time_label.is_empty() {
+        title_row = title_row.child(text(time_label).font(type_::LABEL).color(time_color));
+    }
     let typing = s.chat.chat_actions.get(&chat.id).cloned();
     let preview_text = typing
         .clone()
@@ -213,17 +226,27 @@ fn chat_row_view(s: &State, id: i64) -> El {
     } else {
         t.text_secondary
     };
+    let mut preview_row = row().w_full().center_y().gap(4.0);
+    if chat.last_message_outgoing && typing.is_none() {
+        let read = chat.last_message_id > 0
+            && chat.last_read_outbox_message_id >= chat.last_message_id;
+        let check_color = if read { tg_blue() } else { t.text_secondary };
+        preview_row = preview_row.child(tg_checkmarks(read, check_color));
+    }
+    preview_row = preview_row.child(
+        el().grow(1.0).shrink().min_w(0.0).child(
+            text(preview_text)
+                .font(type_::BODY)
+                .color(preview_color)
+                .truncate(),
+        ),
+    );
     let meta = col()
         .grow(1.0)
         .shrink()
         .gap(2.0)
         .child(title_row)
-        .child(
-            text(preview_text)
-                .font(type_::BODY)
-                .color(preview_color)
-                .truncate(),
-        );
+        .child(preview_row);
     let item = row()
         .w_full()
         .h(58.0)

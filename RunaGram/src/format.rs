@@ -16,8 +16,7 @@ fn civil_from_days(days: i64) -> (i32, u32, u32) {
     (year as i32, m as u32, d as u32)
 }
 
-fn month_name_ru(month: u32) -> &'static str {
-    match month {
+fn month_name_ru(month: u32) -> &'static str {    match month {
         1 => "января",
         2 => "февраля",
         3 => "марта",
@@ -136,6 +135,50 @@ pub fn format_date_label(ts: i64) -> String {
         format!("{day} {}", month_name_ru(month))
     } else {
         format!("{day} {} {year}", month_name_ru(month))
+    }
+}
+
+fn month_short_ru(month: u32) -> &'static str {
+    match month {
+        1 => "янв",
+        2 => "фев",
+        3 => "мар",
+        4 => "апр",
+        5 => "мая",
+        6 => "июн",
+        7 => "июл",
+        8 => "авг",
+        9 => "сен",
+        10 => "окт",
+        11 => "ноя",
+        12 => "дек",
+        _ => "",
+    }
+}
+
+/// Chat-list timestamp: `HH:MM` today, `Вчера`, short date this year, `DD.MM.YY` otherwise.
+pub fn format_chat_time(ts: i64) -> String {
+    if ts <= 0 {
+        return String::new();
+    }
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(ts);
+    let day = day_key(ts);
+    let today = day_key(now_secs);
+    if day == today {
+        return format_time(ts);
+    }
+    if day == today - 1 {
+        return "Вчера".to_string();
+    }
+    let (year, month, d) = civil_from_days(day);
+    let (now_year, _, _) = civil_from_days(today);
+    if year == now_year {
+        format!("{d} {}", month_short_ru(month))
+    } else {
+        format!("{d:02}.{month:02}.{year}")
     }
 }
 

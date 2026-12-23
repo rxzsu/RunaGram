@@ -44,6 +44,10 @@ fn proxy_scene(s: &mut State) {
 
 fn demo_chats(s: &mut State) {
     s.screen = Screen::Ready;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(1_797_970_000);
     s.sidebar.folders = vec![
         ChatFolderInfo {
             id: 2,
@@ -63,6 +67,9 @@ fn demo_chats(s: &mut State) {
             basic_group_id: None,
             title: "Pavel Durov".into(),
             last_message: "Rune выглядит очень бодро!".into(),
+            last_message_id: 100,
+            last_message_date: now - 240,
+            last_message_outgoing: false,
             unread_count: 2,
             order: 300,
             is_pinned: true,
@@ -80,12 +87,15 @@ fn demo_chats(s: &mut State) {
             supergroup_id: Some(200),
             basic_group_id: None,
             title: "RunaGram Dev".into(),
-            last_message: "Собрали первый каркас на commit 080b6271".into(),
+            last_message: "Закинул план по фичам в чат".into(),
+            last_message_id: 13,
+            last_message_date: now - 20,
+            last_message_outgoing: true,
             unread_count: 0,
             order: 200,
             is_pinned: false,
             folder_positions: std::collections::HashMap::from([(3, (200, true))]),
-            last_read_outbox_message_id: 11,
+            last_read_outbox_message_id: 13,
             photo_file_id: None,
             photo_path: None,
         },
@@ -99,6 +109,9 @@ fn demo_chats(s: &mut State) {
             basic_group_id: None,
             title: "Rune Updates".into(),
             last_message: "perf: 40 новых коммитов за ночь".into(),
+            last_message_id: 31,
+            last_message_date: now - 3600,
+            last_message_outgoing: true,
             unread_count: 5,
             order: 100,
             is_pinned: false,
@@ -181,10 +194,6 @@ fn demo_chats(s: &mut State) {
         ),
     );
     s.chat.chat_actions.insert(1, "печатает…".into());
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(1_797_970_000);
     s.chat.pinned_messages.insert(
         2,
         ChatMessage {
@@ -270,6 +279,23 @@ fn demo_chats(s: &mut State) {
                 media_kind: Some("document".into()),
                 file_name: Some("runagram-roadmap.pdf".into()),
                 file_size: Some(2_458_624),
+                duration: None,
+                reply_to_message_id: None,
+                reactions: Vec::new(),
+            },
+            ChatMessage {
+                id: 13,
+                chat_id: 2,
+                sender_user_id: None,
+                sender_chat_id: None,
+                text: "Закинул план по фичам в чат".into(),
+                date: now - 20,
+                is_outgoing: true,
+                photo_file_id: None,
+                photo_path: None,
+                media_kind: None,
+                file_name: None,
+                file_size: None,
                 duration: None,
                 reply_to_message_id: None,
                 reactions: Vec::new(),

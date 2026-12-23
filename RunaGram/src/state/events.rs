@@ -140,13 +140,21 @@ impl State {
             TdEvent::ChatLastMessage {
                 chat_id,
                 text,
+                message_id,
+                date,
+                is_outgoing,
                 order,
                 is_pinned,
             } => {
                 if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
-                    if !text.is_empty() {
+                    if message_id == 0 {
+                        c.last_message.clear();
+                    } else if !text.is_empty() {
                         c.last_message = text;
                     }
+                    c.last_message_id = message_id;
+                    c.last_message_date = date;
+                    c.last_message_outgoing = is_outgoing;
                     if let Some(o) = order {
                         c.order = o;
                     }

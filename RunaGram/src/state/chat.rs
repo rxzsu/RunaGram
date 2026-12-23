@@ -314,6 +314,9 @@ impl State {
             });
             if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
                 chat.last_message = body.clone();
+                chat.last_message_id = temp_id;
+                chat.last_message_date = now;
+                chat.last_message_outgoing = true;
             }
             tx.scroll_to_bottom("messages");
             tx.launch_rising("composer-input", format!("msg-{temp_id}"), 18.0);
