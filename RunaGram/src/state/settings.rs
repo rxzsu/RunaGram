@@ -4,12 +4,32 @@ impl State {
     pub fn open_settings(&mut self, tab: SettingsTab) {
         self.settings.open = true;
         self.settings.tab = tab;
+        self.settings.nav_back = false;
         self.settings.status.clear();
         match tab {
             SettingsTab::Account => self.load_account(),
             SettingsTab::Proxy => self.load_proxies(),
-            SettingsTab::About => {}
+            SettingsTab::Root | SettingsTab::About => {}
         }
+    }
+
+    /// iOS-style push navigation from the root list to a subpage.
+    pub fn settings_nav(&mut self, tab: SettingsTab) {
+        self.settings.tab = tab;
+        self.settings.nav_back = false;
+        self.settings.status.clear();
+        match tab {
+            SettingsTab::Account => self.load_account(),
+            SettingsTab::Proxy => self.load_proxies(),
+            SettingsTab::Root | SettingsTab::About => {}
+        }
+    }
+
+    /// iOS-style back navigation from a subpage to the root list.
+    pub fn settings_back(&mut self) {
+        self.settings.tab = SettingsTab::Root;
+        self.settings.nav_back = true;
+        self.settings.status.clear();
     }
 
     pub fn close_settings(&mut self) {

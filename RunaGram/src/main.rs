@@ -93,7 +93,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     return true;
                 }
                 if s.settings.open {
-                    s.close_settings();
+                    if s.settings.tab != crate::state::SettingsTab::Root {
+                        s.settings_back();
+                    } else {
+                        s.close_settings();
+                    }
                     return true;
                 }
                 if s.chat.chat_search_open {

@@ -1,74 +1,53 @@
 use crate::proxy::ProxyType;
 use crate::state::{SettingsTab, State, tg_blue};
-use rune::tok::{self, Theme, motion, radius, type_};
+use rune::tok::{self, Theme, motion};
 use rune::{
-    Color, El, ScrollSpec, SurfaceFit, TextEdit, Transition, col, el, row, text, text_input,
+    BackdropBlur, Color, Edge, El, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit, TextStyle,
+    Transition, col, el, row, text, text_input,
 };
 
+const SHEET_W: f32 = 440.0;
+const SHEET_H: f32 = 600.0;
+const SHEET_R: f32 = 30.0;
+
+const TITLE_26: TextStyle = TextStyle::new(26.0, 700.0);
+const HEAD_16: TextStyle = TextStyle::new(16.0, 600.0);
+const ROW_15: TextStyle = TextStyle::new(15.0, 500.0);
+const BODY_15: TextStyle = TextStyle::new(15.0, 400.0);
+const SUB_13: TextStyle = TextStyle::new(13.0, 400.0);
+const SECTION_12: TextStyle = TextStyle::new(12.0, 600.0);
+const FOOT_12: TextStyle = TextStyle::new(12.0, 500.0);
+const BUTTON_15: TextStyle = TextStyle::new(15.0, 600.0);
+
+fn hairline() -> Color {
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A)
+}
+
+fn group_fill() -> Color {
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E)
+}
+
+fn field_fill() -> Color {
+    Color::srgba_u8(0x00, 0x00, 0x00, 0x30)
+}
+
+fn row_hover() -> Color {
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C)
+}
+
+fn row_press() -> Color {
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16)
+}
+
+/// iOS-style frosted settings sheet with a root list and push/back navigation.
 pub fn settings_modal(s: &State) -> El {
     let t = tok::theme(true);
-    let card = col()
-        .key("settings-card")
-        .w(720.0)
-        .h(540.0)
-        .radius(18.0)
-        .fill(Color::srgb_u8(0x16, 0x18, 0x1E))
-        .transition(Transition::scale(0.96).combined(Transition::opacity()))
-        .motion(motion::SNAPPY)
-        .on_press(|_: &mut State| {})
-        .child(
-            row()
-                .w_full()
-                .h(58.0)
-                .px(22.0)
-                .center_y()
-                .justify_between()
-                .child(text("Настройки").font(type_::TITLE).color(t.text))
-                .child(
-                    el().key("settings-close")
-                        .role("button")
-                        .label("Закрыть настройки")
-                        .size(30.0, 30.0)
-                        .radius(15.0)
-                        .fill(t.card)
-                        .hover(t.control_off)
-                        .press_scale(0.92)
-                        .motion(motion::SNAPPY)
-                        .center()
-                        .child(text("×").font(type_::TITLE).color(t.text_secondary))
-                        .on_press(|s: &mut State| s.close_settings()),
-                ),
-        )
-        .child(
-            row()
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .child(nav(s, t))
-                .child(el().w(1.0).h_full().fill(t.separator))
-                .child(
-                    col()
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0)
-                        .h_full()
-                        .padding(22.0)
-                        .gap(14.0)
-                        .scroll(ScrollSpec::default())
-                        .child(match s.settings.tab {
-                            SettingsTab::Account => account_tab(s, t),
-                            SettingsTab::Proxy => proxy_tab(s, t),
-                            SettingsTab::About => about_tab(t),
-                        }),
-                ),
-        );
-
+    let card = sheet_card(s, t);
     el().key("settings-overlay")
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
-        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xAA))
+        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x38))
         .transition(Transition::opacity())
         .motion(motion::SNAPPY)
         .center()
@@ -76,63 +55,259 @@ pub fn settings_modal(s: &State) -> El {
         .child(card)
 }
 
-fn nav(s: &State, t: Theme) -> El {
-    let mut items = col().w(190.0).h_full().padding(12.0).gap(4.0);
-    for tab in [SettingsTab::Account, SettingsTab::Proxy, SettingsTab::About] {
-        let selected = s.settings.tab == tab;
-        items = items.child(
-            row()
-                .key(format!("settings-tab-{}", tab.label()))
-                .role("button")
-                .label(tab.label())
+fn sheet_card(s: &State, t: Theme) -> El {
+    let page = subpage(s, s.settings.tab, t);
+    let header = if s.settings.tab == SettingsTab::Root {
+        row()
+            .w_full()
+            .px(22.0)
+            .pt(2.0)
+            .pb(8.0)
+            .child(text("Настройки").font(TITLE_26).color(t.text))
+    } else {
+        sub_header(s.settings.tab, t)
+    };
+    let page_transition = if s.settings.nav_back {
+        Transition::push(Edge::Leading)
+    } else {
+        Transition::push(Edge::Trailing)
+    };
+    col()
+        .key("settings-card")
+        .w(SHEET_W)
+        .h(SHEET_H)
+        .radius(SHEET_R)
+        .continuous_corners()
+        .backdrop_blur(BackdropBlur::new(30.0).saturate(1.8).contrast(1.06))
+        .fill(Color::srgba_u8(0x1A, 0x1C, 0x24, 0xB8))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x2E))
+        .shadow(16.0, 40.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x66))
+        .transition(
+            Transition::offset(0.0, 56.0)
+                .combined(Transition::scale(0.97))
+                .combined(Transition::opacity()),
+        )
+        .motion(motion::SNAPPY)
+        .on_press(|_: &mut State| {})
+        .child(
+            row().w_full().pt(8.0).pb(2.0).center().child(
+                el().w(36.0)
+                    .h(5.0)
+                    .radius(2.5)
+                    .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x30)),
+            ),
+        )
+        .child(header)
+        .child(
+            col()
                 .w_full()
-                .h(38.0)
-                .px(12.0)
-                .radius(10.0)
-                .fill(if selected {
-                    tg_blue().alpha(0.22)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover(if selected {
-                    tg_blue().alpha(0.28)
-                } else {
-                    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A)
-                })
-                .press_scale(0.98)
-                .motion(motion::SNAPPY)
-                .center_y()
+                .grow(1.0)
+                .shrink()
+                .min_h(0.0)
+                .clip_rounded(24.0)
                 .child(
-                    text(tab.label())
-                        .font(if selected { type_::TITLE } else { type_::BODY })
-                        .color(if selected { t.text } else { t.text_secondary }),
-                )
-                .on_press(move |s: &mut State| s.open_settings(tab)),
-        );
-    }
-    items
+                    col()
+                        .key(format!("settings-page-{}", s.settings.tab.key()))
+                        .w_full()
+                        .grow(1.0)
+                        .shrink()
+                        .min_h(0.0)
+                        .transition(page_transition)
+                        .child(page),
+                ),
+        )
 }
 
-fn section(t: Theme, title: &str, rows: Vec<El>) -> El {
-    let mut card = col().w_full().padding(14.0).gap(10.0).radius(14.0).fill(t.card);
+fn sub_header(tab: SettingsTab, t: Theme) -> El {
+    row()
+        .w_full()
+        .h(42.0)
+        .px(10.0)
+        .center_y()
+        .child(back_button())
+        .child(
+            el().grow(1.0).center().child(
+                text(tab.label())
+                    .font(HEAD_16)
+                    .color(t.text),
+            ),
+        )
+        .child(el().w(78.0))
+}
+
+fn back_button() -> El {
+    row()
+        .key("settings-back")
+        .role("button")
+        .label("Назад")
+        .h(34.0)
+        .px(6.0)
+        .gap(3.0)
+        .center_y()
+        .radius(10.0)
+        .hover(row_hover())
+        .press_scale(0.94)
+        .motion(motion::SNAPPY)
+        .on_press(|s: &mut State| s.settings_back())
+        .child(chevron_left(tg_blue()))
+        .child(text("Назад").font(ROW_15).color(tg_blue()))
+}
+
+fn subpage(s: &State, tab: SettingsTab, t: Theme) -> El {
+    match tab {
+        SettingsTab::Root => root_page(t),
+        SettingsTab::Account => account_page(s, t),
+        SettingsTab::Proxy => proxy_page(s, t),
+        SettingsTab::About => about_page(t),
+    }
+}
+
+fn root_page(t: Theme) -> El {
+    let rows = vec![
+        nav_row(
+            "settings-nav-account",
+            "Аккаунт",
+            person_icon(Color::WHITE),
+            Color::srgb_u8(0x0A, 0x84, 0xFF),
+            SettingsTab::Account,
+            t,
+        ),
+        nav_row(
+            "settings-nav-proxy",
+            "Прокси",
+            globe_icon(Color::WHITE),
+            Color::srgb_u8(0x30, 0xD1, 0x58),
+            SettingsTab::Proxy,
+            t,
+        ),
+        nav_row(
+            "settings-nav-about",
+            "О приложении",
+            info_icon(Color::WHITE),
+            Color::srgb_u8(0x8E, 0x8E, 0x93),
+            SettingsTab::About,
+            t,
+        ),
+    ];
+    col()
+        .w_full()
+        .h_full()
+        .gap(16.0)
+        .px(16.0)
+        .pb(18.0)
+        .child(grouped(rows))
+        .child(el().grow(1.0))
+        .child(
+            row().w_full().center().child(
+                text("RunaGram 0.1.0 · Rune + TDLib")
+                    .font(FOOT_12)
+                    .color(t.text_secondary),
+            ),
+        )
+}
+
+fn nav_row(
+    key: &'static str,
+    label: &str,
+    icon: El,
+    tint: Color,
+    tab: SettingsTab,
+    t: Theme,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .w_full()
+        .h(50.0)
+        .px(14.0)
+        .gap(12.0)
+        .center_y()
+        .hover(row_hover())
+        .press(row_press())
+        .press_scale(0.99)
+        .motion(motion::SNAPPY)
+        .on_press(move |s: &mut State| s.settings_nav(tab))
+        .child(
+            el().size(30.0, 30.0)
+                .radius(8.0)
+                .continuous_corners()
+                .fill(tint)
+                .center()
+                .child(icon),
+        )
+        .child(text(label).font(ROW_15).color(t.text))
+        .child(el().grow(1.0))
+        .child(chevron_right(t.text_secondary))
+}
+
+fn grouped(rows: Vec<El>) -> El {
+    let mut card = col()
+        .w_full()
+        .radius(16.0)
+        .continuous_corners()
+        .fill(group_fill())
+        .border(1.0, hairline())
+        .clip_rounded(16.0);
+    for (i, r) in rows.into_iter().enumerate() {
+        if i > 0 {
+            card = card.child(
+                row()
+                    .w_full()
+                    .h(1.0)
+                    .pl(56.0)
+                    .child(el().grow(1.0).h(1.0).fill(hairline())),
+            );
+        }
+        card = card.child(r);
+    }
+    card
+}
+
+fn card_box(rows: Vec<El>) -> El {
+    let mut card = col()
+        .w_full()
+        .gap(10.0)
+        .padding(12.0)
+        .radius(16.0)
+        .continuous_corners()
+        .fill(group_fill())
+        .border(1.0, hairline());
     for r in rows {
         card = card.child(r);
     }
+    card
+}
+
+fn section(title: &str, content: El, t: Theme) -> El {
     col()
         .w_full()
         .gap(6.0)
-        .child(text(title).font(type_::SECTION).color(t.text_secondary))
-        .child(card)
+        .child(
+            text(title.to_uppercase())
+                .font(SECTION_12)
+                .color(t.text_secondary)
+                .ml(6.0),
+        )
+        .child(content)
 }
 
-fn account_tab(s: &State, t: Theme) -> El {
+fn page_scroll() -> El {
+    col()
+        .w_full()
+        .h_full()
+        .scroll(ScrollSpec::default())
+        .px(16.0)
+        .pb(20.0)
+        .gap(14.0)
+}
+
+fn account_page(s: &State, t: Theme) -> El {
     let Some(me) = &s.settings.me else {
-        return section(
-            t,
-            "Аккаунт",
-            vec![text("Загрузка данных аккаунта…")
-                .font(type_::BODY)
-                .color(t.text_secondary)],
+        return col().w_full().h_full().center().child(
+            text("Загрузка данных аккаунта…")
+                .font(BODY_15)
+                .color(t.text_secondary),
         );
     };
     let full_name = format!("{} {}", me.first_name, me.last_name)
@@ -147,53 +322,58 @@ fn account_tab(s: &State, t: Theme) -> El {
     let avatar = if let Some(path) = &me.photo_path
         && let Some(decoded) = s.media.images.get(path, true)
     {
-        el().size(64.0, 64.0)
-            .radius(32.0)
-            .clip_rounded(32.0)
+        el().size(76.0, 76.0)
+            .radius(38.0)
+            .clip_rounded(38.0)
             .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
     } else {
-        el().size(64.0, 64.0)
-            .radius(32.0)
+        el().size(76.0, 76.0)
+            .radius(38.0)
+            .continuous_corners()
             .fill(tg_blue())
             .center()
-            .child(text(initial).font(type_::TITLE).color(Color::WHITE))
+            .child(
+                text(initial)
+                    .font(TextStyle::new(26.0, 700.0))
+                    .color(Color::WHITE),
+            )
     };
-    let mut info = col().grow(1.0).shrink().gap(3.0).child(
-        text(if full_name.is_empty() {
-            "Без имени".to_string()
-        } else {
-            full_name
-        })
-        .font(type_::TITLE)
-        .color(t.text),
-    );
+    let display_name = if full_name.is_empty() {
+        "Без имени".to_string()
+    } else {
+        full_name
+    };
+    let sub = if me.phone.is_empty() {
+        format!("ID {}", me.id)
+    } else {
+        format!("{} · ID {}", me.phone, me.id)
+    };
+    let mut info = col()
+        .w_full()
+        .gap(2.0)
+        .items_center()
+        .child(text(display_name).font(TextStyle::new(19.0, 600.0)).color(t.text));
     if !me.username.is_empty() {
         info = info.child(
             text(format!("@{}", me.username))
-                .font(type_::BODY)
+                .font(SUB_13)
                 .color(tg_blue()),
         );
     }
-    if !me.phone.is_empty() {
-        info = info.child(
-            text(format!("{} · ID {}", me.phone, me.id))
-                .font(type_::BODY)
-                .color(t.text_secondary),
-        );
-    } else {
-        info = info.child(
-            text(format!("ID {}", me.id))
-                .font(type_::BODY)
-                .color(t.text_secondary),
-        );
-    }
-    let header = row().w_full().gap(14.0).center_y().child(avatar).child(info);
+    info = info.child(text(sub).font(SUB_13).color(t.text_secondary));
+    let header = col()
+        .w_full()
+        .items_center()
+        .gap(8.0)
+        .pt(2.0)
+        .child(avatar)
+        .child(info);
 
     let name_row = row()
         .w_full()
         .gap(8.0)
         .child(
-            col().grow(1.0).child(labeled_input(
+            col().grow(1.0).shrink().min_w(0.0).child(labeled_input(
                 "settings-first-name",
                 "Имя",
                 "Ваше имя",
@@ -203,7 +383,7 @@ fn account_tab(s: &State, t: Theme) -> El {
             )),
         )
         .child(
-            col().grow(1.0).child(labeled_input(
+            col().grow(1.0).shrink().min_w(0.0).child(labeled_input(
                 "settings-last-name",
                 "Фамилия",
                 "Ваша фамилия",
@@ -228,278 +408,263 @@ fn account_tab(s: &State, t: Theme) -> El {
         t,
         |s: &mut State| &mut s.settings.bio_input,
     );
-
     let status_el = if s.settings.status.is_empty() {
         el().size(0.0, 0.0)
     } else {
-        text(s.settings.status.clone())
-            .font(type_::LABEL)
-            .color(tg_blue())
-    };
-    let actions = row()
-        .w_full()
-        .center_y()
-        .justify_between()
-        .child(status_el)
-        .child(
-            el().key("settings-account-save")
-                .role("button")
-                .label("Сохранить профиль")
-                .px(18.0)
-                .h(38.0)
-                .radius(radius::SM)
-                .fill(tg_blue())
-                .press_scale(0.95)
-                .motion(motion::SNAPPY)
-                .center()
-                .child(text("Сохранить").font(type_::LABEL).color(Color::WHITE))
-                .on_press(|s: &mut State| s.save_account()),
-        );
-
-    col()
-        .w_full()
-        .gap(14.0)
-        .child(
-            row()
-                .w_full()
-                .padding(16.0)
-                .gap(14.0)
-                .center_y()
-                .radius(14.0)
-                .fill(t.card)
-                .child(header),
+        row().w_full().center().child(
+            text(s.settings.status.clone())
+                .font(SUB_13)
+                .color(tg_blue()),
         )
-        .child(section(t, "Профиль", vec![name_row, username_field, bio_field]))
-        .child(actions)
+    };
+    let save = el().key("settings-account-save")
+        .role("button")
+        .label("Сохранить профиль")
+        .w_full()
+        .h(46.0)
+        .radius(14.0)
+        .fill(tg_blue())
+        .hover(Color::srgb_u8(0x2A, 0x93, 0xFF))
+        .press_scale(0.98)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(text("Сохранить").font(BUTTON_15).color(Color::WHITE))
+        .on_press(|s: &mut State| s.save_account());
+
+    page_scroll()
+        .child(header)
+        .child(section(
+            "Профиль",
+            card_box(vec![name_row, username_field, bio_field]),
+            t,
+        ))
+        .child(status_el)
+        .child(save)
 }
 
-fn proxy_tab(s: &State, t: Theme) -> El {
-    let type_tabs = row()
-        .w_full()
-        .gap(6.0)
-        .child(type_tab(s.proxy.proxy_type, ProxyType::Socks5, t))
-        .child(type_tab(s.proxy.proxy_type, ProxyType::Http, t))
-        .child(type_tab(s.proxy.proxy_type, ProxyType::Mtproto, t));
-
+fn proxy_page(s: &State, t: Theme) -> El {
+    let seg = segmented_proxy(s.proxy.proxy_type, t);
     let server_row = row()
         .w_full()
         .gap(8.0)
         .child(
-            col()
-                .grow(1.0)
-                .gap(4.0)
-                .child(text("Сервер").font(type_::LABEL).color(t.text_secondary))
-                .child(modal_input(
-                    "proxy-server",
-                    "Сервер прокси",
-                    "127.0.0.1",
-                    &s.proxy.server,
-                    t,
-                    |s: &mut State| &mut s.proxy.server,
-                )),
+            col().grow(1.0).shrink().min_w(0.0).child(labeled_input(
+                "proxy-server",
+                "Сервер",
+                "127.0.0.1",
+                &s.proxy.server,
+                t,
+                |s: &mut State| &mut s.proxy.server,
+            )),
         )
         .child(
-            col()
-                .w(110.0)
-                .gap(4.0)
-                .child(text("Порт").font(type_::LABEL).color(t.text_secondary))
-                .child(modal_input(
-                    "proxy-port",
-                    "Порт прокси",
-                    "1080",
-                    &s.proxy.port,
-                    t,
-                    |s: &mut State| &mut s.proxy.port,
-                )),
-        );
-
-    let creds = if s.proxy.proxy_type == ProxyType::Mtproto {
-        col()
-            .w_full()
-            .gap(4.0)
-            .child(text("Secret").font(type_::LABEL).color(t.text_secondary))
-            .child(modal_input(
-                "proxy-secret",
-                "MTProto Secret",
-                "dd...",
-                &s.proxy.secret,
+            col().w(104.0).child(labeled_input(
+                "proxy-port",
+                "Порт",
+                "1080",
+                &s.proxy.port,
                 t,
-                |s: &mut State| &mut s.proxy.secret,
-            ))
+                |s: &mut State| &mut s.proxy.port,
+            )),
+        );
+    let creds = if s.proxy.proxy_type == ProxyType::Mtproto {
+        labeled_input(
+            "proxy-secret",
+            "Secret",
+            "dd...",
+            &s.proxy.secret,
+            t,
+            |s: &mut State| &mut s.proxy.secret,
+        )
     } else {
         row()
             .w_full()
             .gap(8.0)
             .child(
-                col()
-                    .grow(1.0)
-                    .gap(4.0)
-                    .child(text("Логин").font(type_::LABEL).color(t.text_secondary))
-                    .child(modal_input(
-                        "proxy-user",
-                        "Логин прокси",
-                        "опционально",
-                        &s.proxy.user,
-                        t,
-                        |s: &mut State| &mut s.proxy.user,
-                    )),
+                col().grow(1.0).shrink().min_w(0.0).child(labeled_input(
+                    "proxy-user",
+                    "Логин",
+                    "опционально",
+                    &s.proxy.user,
+                    t,
+                    |s: &mut State| &mut s.proxy.user,
+                )),
             )
             .child(
-                col()
-                    .grow(1.0)
-                    .gap(4.0)
-                    .child(text("Пароль").font(type_::LABEL).color(t.text_secondary))
-                    .child(modal_input(
-                        "proxy-pass",
-                        "Пароль прокси",
-                        "опционально",
-                        &s.proxy.pass,
-                        t,
-                        |s: &mut State| &mut s.proxy.pass,
-                    )),
+                col().grow(1.0).shrink().min_w(0.0).child(labeled_input(
+                    "proxy-pass",
+                    "Пароль",
+                    "опционально",
+                    &s.proxy.pass,
+                    t,
+                    |s: &mut State| &mut s.proxy.pass,
+                )),
             )
     };
-
+    let active_el = if s.proxy.loaded {
+        let (dot, label) = match &s.proxy.active {
+            Some(name) => (
+                Color::srgb_u8(0x30, 0xD1, 0x58),
+                format!("Активный прокси: {name}"),
+            ),
+            None => (t.text_secondary, "Прокси не подключён".to_string()),
+        };
+        row()
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .child(el().size(8.0, 8.0).radius(4.0).fill(dot))
+            .child(text(label).font(SUB_13).color(t.text_secondary))
+    } else {
+        el().size(0.0, 0.0)
+    };
     let status_el = if s.proxy.status.is_empty() {
         el().size(0.0, 0.0)
     } else {
-        text(s.proxy.status.clone())
-            .font(type_::LABEL)
-            .color(tg_blue())
+        row().w_full().center().child(
+            text(s.proxy.status.clone())
+                .font(SUB_13)
+                .color(tg_blue()),
+        )
     };
-
     let buttons = row()
         .w_full()
         .gap(8.0)
-        .justify_end()
         .child(
             el().key("proxy-disable")
                 .role("button")
                 .label("Отключить прокси")
-                .px(16.0)
-                .h(38.0)
-                .radius(radius::SM)
-                .fill(t.card)
-                .hover(t.control_off)
-                .press_scale(0.95)
+                .grow(1.0)
+                .h(46.0)
+                .radius(14.0)
+                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1C))
+                .press_scale(0.98)
                 .motion(motion::SNAPPY)
                 .center()
-                .child(text("Отключить").font(type_::LABEL).color(t.text))
+                .child(text("Отключить").font(BUTTON_15).color(t.text))
                 .on_press(|s: &mut State| s.disable_proxy()),
         )
         .child(
             el().key("proxy-save")
                 .role("button")
                 .label("Сохранить прокси")
-                .px(18.0)
-                .h(38.0)
-                .radius(radius::SM)
+                .grow(1.0)
+                .h(46.0)
+                .radius(14.0)
                 .fill(tg_blue())
-                .press_scale(0.95)
+                .hover(Color::srgb_u8(0x2A, 0x93, 0xFF))
+                .press_scale(0.98)
                 .motion(motion::SNAPPY)
                 .center()
-                .child(text("Сохранить").font(type_::LABEL).color(Color::WHITE))
+                .child(text("Сохранить").font(BUTTON_15).color(Color::WHITE))
                 .on_press(|s: &mut State| s.save_and_apply_proxy()),
         );
 
-    let mut tab = col()
-        .w_full()
-        .gap(14.0)
-        .child(
-            text("Прокси-сервер")
-                .font(type_::SECTION)
-                .color(t.text_secondary),
-        )
-        .child(type_tabs)
-        .child(server_row)
-        .child(creds);
-    if s.proxy.loaded {
-        let (dot_color, label) = match &s.proxy.active {
-            Some(name) => (
-                Color::srgb_u8(0x34, 0xC7, 0x59),
-                format!("Активный прокси: {name}"),
-            ),
-            None => (t.text_secondary, "Прокси не подключён".to_string()),
-        };
-        tab = tab.child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .center_y()
-                .child(el().size(8.0, 8.0).radius(4.0).fill(dot_color))
-                .child(text(label).font(type_::BODY).color(t.text_secondary)),
-        );
-    }
-    tab.child(status_el).child(buttons)
+    page_scroll()
+        .child(section(
+            "Прокси-сервер",
+            card_box(vec![seg, server_row, creds, active_el]),
+            t,
+        ))
+        .child(status_el)
+        .child(buttons)
 }
 
-fn about_tab(t: Theme) -> El {
-    col()
-        .w_full()
-        .gap(14.0)
-        .child(
-            text("О приложении")
-                .font(type_::SECTION)
-                .color(t.text_secondary),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(8.0)
-                .padding(18.0)
-                .radius(14.0)
-                .fill(t.card)
-                .child(text("RunaGram").font(type_::TITLE).color(t.text))
-                .child(
-                    text("Нативный Telegram-клиент на Rust, Rune и TDLib.")
-                        .font(type_::BODY)
-                        .color(t.text_secondary),
-                )
-                .child(
-                    text("Версия 0.1.0")
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
-                )
-                .child(
-                    text("UI: Rune · API: TDLib 1.8.72")
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
-                ),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(8.0)
-                .padding(18.0)
-                .radius(14.0)
-                .fill(t.card)
-                .child(text("Горячие клавиши").font(type_::LABEL).color(t.text))
-                .child(
-                    text("Esc — закрыть активное окно или панель")
-                        .font(type_::BODY)
-                        .color(t.text_secondary),
-                ),
-        )
-}
-
-fn type_tab(active: ProxyType, kind: ProxyType, t: Theme) -> El {
-    let selected = active == kind;
-    el().key(format!("proxy-type-{}", kind.label()))
-        .role("button")
-        .label(kind.label())
-        .grow(1.0)
-        .h(34.0)
-        .radius(radius::SM)
-        .fill(if selected { tg_blue() } else { t.card })
-        .press_scale(0.96)
-        .motion(motion::SNAPPY)
+fn about_page(t: Theme) -> El {
+    let icon = el().size(64.0, 64.0)
+        .radius(16.0)
+        .continuous_corners()
+        .fill(tg_blue())
         .center()
         .child(
-            text(kind.label())
-                .font(type_::LABEL)
-                .color(if selected { Color::WHITE } else { t.text_secondary }),
+            text("R")
+                .font(TextStyle::new(30.0, 700.0))
+                .color(Color::WHITE),
+        );
+    let header = col()
+        .w_full()
+        .items_center()
+        .gap(5.0)
+        .pt(4.0)
+        .pb(4.0)
+        .child(icon)
+        .child(
+            text("RunaGram")
+                .font(TextStyle::new(20.0, 600.0))
+                .color(t.text),
         )
-        .on_press(move |s: &mut State| s.proxy.proxy_type = kind)
+        .child(
+            text("Нативный Telegram-клиент на Rust, Rune и TDLib.")
+                .font(SUB_13)
+                .color(t.text_secondary),
+        );
+    let info_card = card_box(vec![
+        info_row("Версия", "0.1.0", t),
+        info_row("UI", "Rune", t),
+        info_row("API", "TDLib 1.8.72", t),
+    ]);
+    let keys_card = card_box(vec![info_row("Esc", "Назад / закрыть окно", t)]);
+    page_scroll()
+        .child(header)
+        .child(section("О приложении", info_card, t))
+        .child(section("Горячие клавиши", keys_card, t))
+}
+
+fn info_row(label: &str, value: &str, t: Theme) -> El {
+    row()
+        .w_full()
+        .h(28.0)
+        .center_y()
+        .child(text(label).font(ROW_15).color(t.text))
+        .child(el().grow(1.0))
+        .child(text(value).font(BODY_15).color(t.text_secondary))
+}
+
+fn segmented_proxy(active: ProxyType, t: Theme) -> El {
+    let mut seg = row()
+        .w_full()
+        .h(36.0)
+        .padding(2.0)
+        .gap(2.0)
+        .radius(11.0)
+        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x33))
+        .border(1.0, hairline());
+    for kind in [ProxyType::Socks5, ProxyType::Http, ProxyType::Mtproto] {
+        let selected = active == kind;
+        seg = seg.child(
+            el().key(format!("proxy-type-{}", kind.label()))
+                .role("button")
+                .label(kind.label())
+                .grow(1.0)
+                .h(30.0)
+                .radius(9.0)
+                .fill(if selected {
+                    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1F)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .hover(if selected {
+                    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x24)
+                } else {
+                    row_hover()
+                })
+                .press_scale(0.96)
+                .motion(motion::SNAPPY)
+                .center()
+                .child(
+                    text(kind.label())
+                        .font(if selected {
+                            TextStyle::new(13.0, 600.0)
+                        } else {
+                            TextStyle::new(13.0, 500.0)
+                        })
+                        .color(if selected { t.text } else { t.text_secondary }),
+                )
+                .on_press(move |s: &mut State| s.proxy.proxy_type = kind),
+        );
+    }
+    seg
 }
 
 fn modal_input(
@@ -510,7 +675,7 @@ fn modal_input(
     t: Theme,
     on_edit: fn(&mut State) -> &mut TextEdit,
 ) -> El {
-    text_input(edit, type_::BODY)
+    text_input(edit, TextStyle::new(15.0, 400.0))
         .key(key)
         .label(label)
         .placeholder(placeholder, t.text_secondary)
@@ -519,8 +684,9 @@ fn modal_input(
         .h(38.0)
         .px(12.0)
         .py(9.0)
-        .radius(radius::SM)
-        .fill(Color::srgb_u8(0x10, 0x12, 0x17))
+        .radius(10.0)
+        .fill(field_fill())
+        .border(1.0, hairline())
         .on_edit(on_edit)
 }
 
@@ -535,6 +701,64 @@ fn labeled_input(
     col()
         .w_full()
         .gap(4.0)
-        .child(text(label).font(type_::LABEL).color(t.text_secondary))
+        .child(text(label).font(SECTION_12).color(t.text_secondary))
         .child(modal_input(key, label, placeholder, edit, t, on_edit))
+}
+
+fn chevron_left(color: Color) -> El {
+    let s = Shape::new().stroke_svg("M12.0 4.0 L6.0 10.0 L12.0 16.0", 1.9, LineCap::Round, color);
+    el().size(15.0, 18.0).shape(s)
+}
+
+fn chevron_right(color: Color) -> El {
+    let s = Shape::new().stroke_svg("M8.0 4.0 L14.0 10.0 L8.0 16.0", 1.7, LineCap::Round, color);
+    el().size(13.0, 16.0).shape(s)
+}
+
+fn person_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M10.0 3.8 A2.9 2.9 0 1 0 10.0 9.6 A2.9 2.9 0 1 0 10.0 3.8",
+            1.5,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg(
+            "M4.4 16.2 C4.4 12.8 6.9 11.0 10.0 11.0 C13.1 11.0 15.6 12.8 15.6 16.2",
+            1.5,
+            LineCap::Round,
+            color,
+        );
+    el().size(18.0, 18.0).shape(s)
+}
+
+fn globe_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M10.0 2.8 A7.2 7.2 0 1 0 10.0 17.2 A7.2 7.2 0 1 0 10.0 2.8",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M2.8 10.0 L17.2 10.0", 1.4, LineCap::Round, color)
+        .stroke_svg(
+            "M10.0 2.8 C6.8 6.0 6.8 14.0 10.0 17.2 C13.2 14.0 13.2 6.0 10.0 2.8",
+            1.4,
+            LineCap::Round,
+            color,
+        );
+    el().size(18.0, 18.0).shape(s)
+}
+
+fn info_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M10.0 2.8 A7.2 7.2 0 1 0 10.0 17.2 A7.2 7.2 0 1 0 10.0 2.8",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M10.0 9.0 L10.0 13.8", 1.5, LineCap::Round, color)
+        .stroke_svg("M10.0 6.2 L10.0 6.4", 1.8, LineCap::Round, color);
+    el().size(18.0, 18.0).shape(s)
 }

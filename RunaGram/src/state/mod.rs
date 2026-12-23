@@ -154,6 +154,7 @@ pub struct MediaState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsTab {
     #[default]
+    Root,
     Account,
     Proxy,
     About,
@@ -162,9 +163,19 @@ pub enum SettingsTab {
 impl SettingsTab {
     pub fn label(self) -> &'static str {
         match self {
+            SettingsTab::Root => "Настройки",
             SettingsTab::Account => "Аккаунт",
             SettingsTab::Proxy => "Прокси",
             SettingsTab::About => "О приложении",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            SettingsTab::Root => "root",
+            SettingsTab::Account => "account",
+            SettingsTab::Proxy => "proxy",
+            SettingsTab::About => "about",
         }
     }
 }
@@ -172,6 +183,7 @@ impl SettingsTab {
 pub struct SettingsState {
     pub open: bool,
     pub tab: SettingsTab,
+    pub nav_back: bool,
     pub me: Option<MeProfile>,
     pub first_input: TextEdit,
     pub last_input: TextEdit,
@@ -187,7 +199,8 @@ impl Default for SettingsState {
     fn default() -> Self {
         Self {
             open: false,
-            tab: SettingsTab::Account,
+            tab: SettingsTab::Root,
+            nav_back: false,
             me: None,
             first_input: TextEdit::new(""),
             last_input: TextEdit::new(""),
