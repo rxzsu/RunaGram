@@ -141,7 +141,7 @@ fn decode_file(path: &Path, is_avatar: bool) -> Option<DecodedImage> {
             pixels,
         })
     } else {
-        let (w, h, rgba) = raster_rgba_contain(&bytes, 720, 560, limits).ok()?;
+        let (w, h, rgba) = raster_rgba_contain(&bytes, 960, 780, limits).ok()?;
         let pixels = Pixels::from_rgba(w, h, rgba);
         Some(DecodedImage {
             path: path.to_path_buf(),

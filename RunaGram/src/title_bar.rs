@@ -3,7 +3,7 @@ use rune::{Color, El, Tx, col, el, row, text};
 
 pub const TITLEBAR_HEIGHT: f32 = 36.0;
 
-pub fn title_bar<S: 'static>(maximized: bool, connected: bool) -> El {
+pub fn title_bar<S: 'static>(maximized: bool, connected: bool, active_title: Option<&str>) -> El {
     let t = tok::theme(true);
     let bg = Color::srgb_u8(0x10, 0x11, 0x15);
     let border = Color::srgb_u8(0x1E, 0x20, 0x28);
@@ -68,6 +68,22 @@ pub fn title_bar<S: 'static>(maximized: bool, connected: bool) -> El {
         |tx: &mut Tx| tx.close_window(),
     );
 
+    let center_title = if let Some(chat_name) = active_title {
+        el().key("titlebar-center")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .center()
+            .child(
+                text(chat_name.to_string())
+                    .font(type_::LABEL)
+                    .color(t.text)
+                    .truncate(),
+            )
+    } else {
+        el().size(0.0, 0.0)
+    };
+
     let bar = row()
         .key("titlebar")
         .w_full()
@@ -78,6 +94,12 @@ pub fn title_bar<S: 'static>(maximized: bool, connected: bool) -> El {
         .child(brand)
         .child(drag_spacer)
         .child(row().h_full().child(min_btn).child(max_btn).child(close_btn));
+
+    let bar = el()
+        .w_full()
+        .h(TITLEBAR_HEIGHT)
+        .child(bar)
+        .child(center_title);
 
     col()
         .w_full()

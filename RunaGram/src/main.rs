@@ -10,9 +10,9 @@ use media::ImageCache;
 use proxy::{ProxySettings, ProxyType};
 use rune::tok::{self, Theme, motion, radius, type_};
 use rune::{
-    App, AppSpec, Chrome, Color, Cx, El, FileDialogOptions, GrowthSpec, ScrollSpec, SurfaceFit,
-    TextEdit, Titlebar, Transition, Tx, Waker, auto_grow, col, el, open_path, row, text,
-    text_input,
+    App, AppSpec, BackdropBlur, Chrome, Color, Cx, El, FileDialogOptions, GrowthSpec, LineCap,
+    Live, ScrollPos, ScrollSpec, Shape, SurfaceFit, TextEdit, Titlebar, Transition, Tx, Waker,
+    auto_grow, col, el, open_path, row, text, text_input,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -74,6 +74,7 @@ struct State {
     messages: HashMap<i64, Vec<ChatMessage>>,
     loading_more: HashSet<i64>,
     history_exhausted: HashSet<i64>,
+    preloaded_chats: HashSet<i64>,
     user_statuses: HashMap<i64, String>,
     user_bios: HashMap<i64, String>,
     chat_actions: HashMap<i64, String>,
@@ -88,6 +89,9 @@ struct State {
     requested_files: HashSet<i32>,
     pending_open_files: HashSet<i32>,
     last_typing_sent: Option<(i64, std::time::Instant)>,
+    scroll_btn_opacity: Live<f32>,
+    scroll_btn_scale: Live<f32>,
+    font_applied: bool,
     lightbox_path: Option<PathBuf>,
     proxy_open: bool,
     proxy_type: ProxyType,
@@ -120,6 +124,7 @@ impl Default for State {
             messages: HashMap::new(),
             loading_more: HashSet::new(),
             history_exhausted: HashSet::new(),
+            preloaded_chats: HashSet::new(),
             user_statuses: HashMap::new(),
             user_bios: HashMap::new(),
             chat_actions: HashMap::new(),
@@ -134,6 +139,9 @@ impl Default for State {
             requested_files: HashSet::new(),
             pending_open_files: HashSet::new(),
             last_typing_sent: None,
+            scroll_btn_opacity: Live::new(0.0),
+            scroll_btn_scale: Live::new(0.75),
+            font_applied: false,
             lightbox_path: None,
             proxy_open: false,
             proxy_type: p.proxy_type,
@@ -267,7 +275,15 @@ impl State {
                 } else if let Some(fid) = chat.photo_file_id {
                     self.request_file(fid, 4);
                 }
-                self.chats.insert(chat.id, chat);
+                let chat_id = chat.id;
+                let should_preload = self.preloaded_chats.len() < 10
+                    && !self.preloaded_chats.contains(&chat_id)
+                    && (chat.order != 0 || chat.is_pinned);
+                self.chats.insert(chat_id, chat);
+                if should_preload && let Some(td) = &self.td {
+                    self.preloaded_chats.insert(chat_id);
+                    td.get_chat_history(chat_id, 0, 30);
+                }
             }
             TdEvent::ChatLastMessage {
                 chat_id,
@@ -366,6 +382,12 @@ impl State {
                 }
                 if self.selected_chat == Some(chat_id) {
                     self.mark_chat_read(chat_id);
+                    // Background-fill up to 200 messages in memory so scrolling
+                    // up is instant with no manual "Load more" button.
+                    let count = self.messages.get(&chat_id).map_or(0, Vec::len);
+                    if !is_empty && count < 200 {
+                        self.load_older_messages(chat_id);
+                    }
                 }
             }
             TdEvent::NewMessage(msg) => {
@@ -604,6 +626,7 @@ impl State {
             }
         }
         if let Some(tid) = last_temp_id {
+            tx.scroll_to_bottom("messages");
             tx.launch_rising("attach-btn", format!("msg-{tid}"), 18.0);
             self.composer = TextEdit::new("");
         }
@@ -614,6 +637,8 @@ impl State {
         self.selected_msg = None;
         self.reply_to = None;
         self.editing = None;
+        self.scroll_btn_opacity.set(0.0);
+        self.scroll_btn_scale.set(0.75);
         let user_id = self.chats.get(&chat_id).and_then(|c| c.user_id);
         if let Some(td) = &self.td {
             td.get_chat_history(chat_id, 0, 40);
@@ -672,6 +697,7 @@ impl State {
             if let Some(chat) = self.chats.get_mut(&chat_id) {
                 chat.last_message = body.clone();
             }
+            tx.scroll_to_bottom("messages");
             tx.launch_rising("composer-input", format!("msg-{temp_id}"), 18.0);
 
             if let Some(td) = &self.td {
@@ -847,12 +873,20 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.proxy_open {
         body_stack = body_stack.child(overlays::proxy_modal(s));
     }
+    let active_title = s
+        .selected_chat
+        .and_then(|id| s.chats.get(&id))
+        .map(|c| c.title.as_str());
     col()
         .w_full()
         .h_full()
         .min_h(0.0)
         .fill(Color::srgb_u8(0x0D, 0x0D, 0x11))
-        .child(title_bar::title_bar::<State>(cx.is_maximized(), connected))
+        .child(title_bar::title_bar::<State>(
+            cx.is_maximized(),
+            connected,
+            active_title,
+        ))
         .child(body_stack)
 }
 
@@ -1035,8 +1069,14 @@ fn main_layout(s: &State, t: Theme) -> El {
             .get(&chat_id)
             .map(|c| c.title.as_str())
             .unwrap_or("Чат");
+        let header_online = s
+            .chats
+            .get(&chat_id)
+            .and_then(|c| c.user_id)
+            .and_then(|uid| s.user_statuses.get(&uid))
+            .is_some_and(|st| st == "в сети");
         let header_avatar = if let Some(chat) = s.chats.get(&chat_id) {
-            if let Some(path) = &chat.photo_path
+            let base = if let Some(path) = &chat.photo_path
                 && let Some(decoded) = s.images.get(path, true)
             {
                 el().size(34.0, 34.0)
@@ -1056,7 +1096,8 @@ fn main_layout(s: &State, t: Theme) -> El {
                     .fill(tg_blue())
                     .center()
                     .child(text(initial).font(type_::LABEL).color(Color::WHITE))
-            }
+            };
+            with_online_dot(base, 34.0, header_online, Color::srgb_u8(0x18, 0x19, 0x1E))
         } else {
             el().size(0.0, 0.0)
         };
@@ -1084,20 +1125,73 @@ fn main_layout(s: &State, t: Theme) -> El {
         } else {
             col().child(text(title).font(type_::TITLE).color(t.text).truncate())
         };
-        let header = row()
+        let glass_bar = BackdropBlur::new(22.0).saturate(1.25).brightness(0.95);
+        let glass_fill = Color::srgba_u8(0x18, 0x19, 0x1E, 0xB0);
+        let glass_border = Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16);
+
+        let back_btn = el()
+            .key("header-back-btn")
+            .role("button")
+            .label("Назад к чатам")
+            .size(32.0, 32.0)
+            .radius(16.0)
+            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+            .press_scale(0.92)
+            .motion(motion::SNAPPY)
+            .center()
+            .child(text("‹").font(type_::TITLE).color(t.text))
+            .on_press(|s: &mut State| {
+                s.selected_chat = None;
+                s.profile_open = false;
+            });
+
+        let more_btn = el()
+            .key("header-more-btn")
+            .role("button")
+            .label("Открыть профиль")
+            .size(34.0, 34.0)
+            .radius(17.0)
+            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+            .press_scale(0.92)
+            .motion(motion::SNAPPY)
+            .center()
+            .child(text("⋯").font(type_::TITLE).color(t.text_secondary))
+            .on_press(|s: &mut State| s.profile_open = !s.profile_open);
+
+        let header_pill = row()
             .key("chat-header")
             .w_full()
-            .h(54.0)
-            .px(18.0)
+            .h(52.0)
+            .pl(10.0)
+            .pr(12.0)
             .gap(10.0)
             .center_y()
-            .fill(Color::srgb_u8(0x14, 0x15, 0x19))
-            .hover(Color::srgb_u8(0x19, 0x1B, 0x21))
-            .on_press(|s: &mut State| s.profile_open = !s.profile_open)
-            .child(header_avatar)
-            .child(header_meta);
+            .radius(26.0)
+            .backdrop_blur(glass_bar)
+            .fill(glass_fill)
+            .border(1.0, glass_border)
+            .shadow(8.0, 22.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
+            .child(back_btn)
+            .child(
+                row()
+                    .grow(1.0)
+                    .shrink()
+                    .gap(10.0)
+                    .center_y()
+                    .on_press(|s: &mut State| s.profile_open = !s.profile_open)
+                    .child(header_avatar)
+                    .child(header_meta),
+            )
+            .child(more_btn);
 
-        let pinned_banner = if let Some(pin) = s.pinned_messages.get(&chat_id) {
+        let mut top_overlay = col()
+            .key("top-glass-overlay")
+            .pin(Some(12.0), Some(10.0), Some(12.0), None)
+            .gap(8.0)
+            .child(header_pill);
+
+        let has_pin = s.pinned_messages.contains_key(&chat_id);
+        if let Some(pin) = s.pinned_messages.get(&chat_id) {
             let pin_id = pin.id;
             let preview = if pin.text.is_empty() {
                 pin.media_kind
@@ -1106,17 +1200,33 @@ fn main_layout(s: &State, t: Theme) -> El {
             } else {
                 pin.text.clone()
             };
-            row()
+            let mut pin_row = row()
                 .key("pinned-banner")
                 .w_full()
-                .h(42.0)
-                .px(16.0)
+                .h(46.0)
+                .pl(12.0)
+                .pr(10.0)
                 .gap(10.0)
                 .center_y()
-                .fill(Color::srgb_u8(0x13, 0x15, 0x1B))
+                .radius(23.0)
+                .backdrop_blur(glass_bar)
+                .fill(glass_fill)
+                .border(1.0, glass_border)
+                .shadow(6.0, 18.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x3D))
                 .transition(Transition::offset(0.0, -10.0).combined(Transition::opacity()))
                 .motion(motion::SNAPPY)
-                .child(el().w(3.0).h(26.0).radius(2.0).fill(tg_blue()))
+                .child(el().w(3.0).h(24.0).radius(2.0).fill(tg_blue()));
+            if let Some(ppath) = &pin.photo_path
+                && let Some(decoded) = s.images.get(ppath, false)
+            {
+                pin_row = pin_row.child(
+                    el().size(30.0, 30.0)
+                        .radius(6.0)
+                        .clip_rounded(6.0)
+                        .pixels_fit(&decoded.pixels, SurfaceFit::Fit),
+                );
+            }
+            pin_row = pin_row
                 .child(
                     col()
                         .grow(1.0)
@@ -1138,9 +1248,11 @@ fn main_layout(s: &State, t: Theme) -> El {
                     el().key("unpin-btn")
                         .role("button")
                         .label("Открепить сообщение")
-                        .size(26.0, 26.0)
-                        .radius(13.0)
-                        .hover(t.card)
+                        .size(28.0, 28.0)
+                        .radius(14.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                        .press_scale(0.92)
+                        .motion(motion::SNAPPY)
                         .center()
                         .child(text("✕").font(type_::LABEL).color(t.text_secondary))
                         .on_press(move |s: &mut State| {
@@ -1149,10 +1261,9 @@ fn main_layout(s: &State, t: Theme) -> El {
                             }
                             s.pinned_messages.remove(&chat_id);
                         }),
-                )
-        } else {
-            el().size(0.0, 0.0)
-        };
+                );
+            top_overlay = top_overlay.child(pin_row);
+        }
 
         let last_read_outbox = s
             .chats
@@ -1160,36 +1271,16 @@ fn main_layout(s: &State, t: Theme) -> El {
             .map(|c| c.last_read_outbox_message_id)
             .unwrap_or(0);
 
-        let mut msg_col = col().key("messages").w_full().gap(6.0).padding(16.0);
+        let top_pad = if has_pin { 126.0 } else { 76.0 };
+        let mut msg_col = col()
+            .key("messages-stack")
+            .w_full()
+            .gap(6.0)
+            .pt(top_pad)
+            .pb(76.0)
+            .px(16.0)
+            .growth(GrowthSpec::default());
         if let Some(list) = s.messages.get(&chat_id) {
-            if !list.is_empty() && !s.history_exhausted.contains(&chat_id) {
-                let loading = s.loading_more.contains(&chat_id);
-                msg_col = msg_col.child(
-                    row().w_full().center().pb(6.0).child(
-                        el().key("load-older-btn")
-                            .role("button")
-                            .label("Загрузить ещё сообщения")
-                            .px(14.0)
-                            .h(28.0)
-                            .radius(14.0)
-                            .fill(t.card)
-                            .hover(t.control_off)
-                            .press_scale(0.95)
-                            .motion(motion::SNAPPY)
-                            .center()
-                            .child(
-                                text(if loading {
-                                    "Загрузка…"
-                                } else {
-                                    "Загрузить ещё"
-                                })
-                                .font(type_::LABEL)
-                                .color(t.text_secondary),
-                            )
-                            .on_press(move |s: &mut State| s.load_older_messages(chat_id)),
-                    ),
-                );
-            }
             let mut last_day: Option<i64> = None;
             for msg in list {
                 let dkey = format::day_key(msg.date);
@@ -1216,6 +1307,13 @@ fn main_layout(s: &State, t: Theme) -> El {
                 let msg_text_copy = msg.text.clone();
                 let is_out = msg.is_outgoing;
                 let is_selected = s.selected_msg == Some(msg_id);
+                let is_doc = msg.media_kind.as_deref() == Some("document") || msg.file_name.is_some();
+                let has_photo = !is_doc && (msg.photo_file_id.is_some() || msg.photo_path.is_some());
+                let photo_only = has_photo
+                    && msg.text.is_empty()
+                    && msg.reply_to_message_id.is_none()
+                    && msg.file_name.is_none();
+                let photo_with_caption = has_photo && !photo_only;
                 let bubble_fill = if is_out {
                     Color::srgb_u8(0x1E, 0x5A, 0x8A)
                 } else {
@@ -1224,16 +1322,7 @@ fn main_layout(s: &State, t: Theme) -> El {
                 let mut bubble = col()
                     .key(format!("msg-{render_key}"))
                     .max_w(520.0)
-                    .px(10.0)
-                    .py(8.0)
-                    .gap(4.0)
                     .radius(14.0)
-                    .fill(bubble_fill)
-                    .hover(if is_out {
-                        Color::srgb_u8(0x23, 0x67, 0x9C)
-                    } else {
-                        Color::srgb_u8(0x25, 0x28, 0x30)
-                    })
                     .press_scale(0.985)
                     .motion(motion::SNAPPY)
                     .on_press(move |s: &mut State| {
@@ -1243,6 +1332,122 @@ fn main_layout(s: &State, t: Theme) -> El {
                             Some(msg_id)
                         };
                     });
+                if photo_only {
+                    bubble = bubble.clip_rounded(14.0);
+                } else if photo_with_caption {
+                    bubble = bubble
+                        .clip_rounded(14.0)
+                        .gap(0.0)
+                        .fill(bubble_fill)
+                        .hover(if is_out {
+                            Color::srgb_u8(0x23, 0x67, 0x9C)
+                        } else {
+                            Color::srgb_u8(0x25, 0x28, 0x30)
+                        });
+                } else {
+                    bubble = bubble
+                        .px(10.0)
+                        .py(8.0)
+                        .gap(4.0)
+                        .fill(bubble_fill)
+                        .hover(if is_out {
+                            Color::srgb_u8(0x23, 0x67, 0x9C)
+                        } else {
+                            Color::srgb_u8(0x25, 0x28, 0x30)
+                        });
+                }
+
+                let ts = format::format_time(msg.date);
+                let build_meta = || {
+                    let mut meta_row = row().gap(5.0).center_y();
+                    if !ts.is_empty() {
+                        meta_row = meta_row.child(
+                            text(ts.clone()).font(type_::LABEL).color(if photo_only {
+                                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xE6)
+                            } else {
+                                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x80)
+                            }),
+                        );
+                    }
+                    if is_out {
+                        let read = last_read_outbox >= msg_id;
+                        let check_color = if read {
+                            if photo_only {
+                                Color::srgb_u8(0x74, 0xD0, 0xFF)
+                            } else {
+                                Color::srgba_u8(0xB8, 0xE6, 0xFF, 0xF5)
+                            }
+                        } else if photo_only {
+                            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xE6)
+                        } else {
+                            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xA8)
+                        };
+                        meta_row = meta_row.child(tg_checkmarks(read, check_color));
+                    }
+                    meta_row
+                };
+
+                if has_photo {
+                    let (pw, ph, photo_el) = if let Some(path) = &msg.photo_path
+                        && let Some(decoded) = s.images.get(path, false)
+                    {
+                        let (pw, ph) = s.images.fit_size(path, 460.0, 440.0);
+                        let click_path = path.clone();
+                        let img = el()
+                            .size(pw, ph)
+                            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+                            .on_press(move |s: &mut State| {
+                                s.lightbox_path = Some(click_path.clone());
+                            });
+                        (pw, ph, img)
+                    } else {
+                        let placeholder = el()
+                            .size(320.0, 220.0)
+                            .fill(Color::srgb_u8(0x28, 0x2B, 0x33))
+                            .center()
+                            .child(
+                                text("Загрузка фото…")
+                                    .font(type_::LABEL)
+                                    .color(t.text_secondary),
+                            );
+                        (320.0, 220.0, placeholder)
+                    };
+                    if photo_only {
+                        let mut frame = el()
+                            .size(pw, ph)
+                            .radius(14.0)
+                            .clip_rounded(14.0)
+                            .child(photo_el);
+                        if !ts.is_empty() || is_out {
+                            frame = frame.child(
+                                el().absolute(0.0, 0.0)
+                                    .w_full()
+                                    .h_full()
+                                    .padding(8.0)
+                                    .justify_end()
+                                    .items_end()
+                                    .child(
+                                        el().px(8.0)
+                                            .h(20.0)
+                                            .radius(10.0)
+                                            .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x8A))
+                                            .center()
+                                            .child(build_meta()),
+                                    ),
+                            );
+                        }
+                        bubble = bubble.child(frame);
+                    } else {
+                        bubble = bubble.child(photo_el);
+                    }
+                }
+
+                let mut body = if photo_with_caption {
+                    col().w_full().px(12.0).py(8.0).gap(4.0)
+                } else {
+                    col().gap(4.0)
+                };
+
                 if let Some(rid) = msg.reply_to_message_id {
                     let quote_text = list
                         .iter()
@@ -1259,7 +1464,7 @@ fn main_layout(s: &State, t: Theme) -> El {
                             }
                         })
                         .unwrap_or_else(|| "Сообщение".into());
-                    bubble = bubble.child(
+                    body = body.child(
                         row()
                             .key(format!("reply-quote-{render_key}"))
                             .gap(8.0)
@@ -1277,36 +1482,6 @@ fn main_layout(s: &State, t: Theme) -> El {
                             ),
                     );
                 }
-                let is_doc = msg.media_kind.as_deref() == Some("document") || msg.file_name.is_some();
-                if !is_doc {
-                    if let Some(path) = &msg.photo_path
-                        && let Some(decoded) = s.images.get(path, false)
-                    {
-                        let (pw, ph) = s.images.fit_size(path, 380.0, 320.0);
-                        let click_path = path.clone();
-                        bubble = bubble.child(
-                            el().size(pw, ph)
-                                .radius(10.0)
-                                .clip_rounded(10.0)
-                                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
-                                .on_press(move |s: &mut State| {
-                                    s.lightbox_path = Some(click_path.clone());
-                                }),
-                        );
-                    } else if msg.photo_file_id.is_some() {
-                        bubble = bubble.child(
-                            el().size(220.0, 140.0)
-                                .radius(10.0)
-                                .fill(Color::srgb_u8(0x28, 0x2B, 0x33))
-                                .center()
-                                .child(
-                                    text("Загрузка фото…")
-                                        .font(type_::LABEL)
-                                        .color(t.text_secondary),
-                                ),
-                        );
-                    }
-                }
                 if let Some(fname) = &msg.file_name {
                     let fsize = msg
                         .file_size
@@ -1321,92 +1496,91 @@ fn main_layout(s: &State, t: Theme) -> El {
                         .to_uppercase();
                     let doc_fid = msg.photo_file_id;
                     let doc_path = msg.photo_path.clone();
-                    bubble = bubble.child(
+                    let badge_fill = if is_out {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x26)
+                    } else {
+                        tg_blue()
+                    };
+                    let doc_meta = if fsize.is_empty() {
+                        ext.clone()
+                    } else {
+                        format!("{fsize} · {ext}")
+                    };
+                    body = body.child(
                         row()
                             .key(format!("doc-{render_key}"))
                             .role("button")
                             .label(format!("Открыть файл {fname}"))
-                            .gap(10.0)
+                            .gap(12.0)
                             .center_y()
-                            .px(8.0)
-                            .py(6.0)
+                            .pr(6.0)
+                            .py(2.0)
                             .radius(10.0)
-                            .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x26))
-                            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0F))
-                            .press_scale(0.97)
+                            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                            .press_scale(0.98)
                             .motion(motion::SNAPPY)
                             .on_press(move |s: &mut State| {
                                 s.open_document(doc_fid, doc_path.clone());
                             })
                             .child(
-                                el().size(38.0, 38.0)
-                                    .radius(10.0)
-                                    .fill(tg_blue())
+                                el().size(44.0, 44.0)
+                                    .radius(22.0)
+                                    .fill(badge_fill)
                                     .center()
                                     .child(text(ext).font(type_::LABEL).color(Color::WHITE)),
                             )
                             .child(
                                 col()
                                     .shrink()
-                                    .gap(1.0)
+                                    .gap(2.0)
                                     .child(
                                         text(fname.clone())
                                             .font(type_::LABEL)
-                                            .color(t.text)
+                                            .color(Color::WHITE)
                                             .truncate(),
                                     )
                                     .child(
-                                        text(fsize)
+                                        text(doc_meta)
                                             .font(type_::LABEL)
-                                            .color(t.text_secondary),
+                                            .color(if is_out {
+                                                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xB8)
+                                            } else {
+                                                t.text_secondary
+                                            }),
                                     ),
                             ),
                     );
                 }
                 if !msg.text.is_empty() {
-                    bubble = bubble.child(text(msg.text.clone()).font(type_::BODY).color(t.text));
-                } else if msg.photo_file_id.is_none() && msg.file_name.is_none() {
+                    body = body.child(text(msg.text.clone()).font(type_::BODY).color(t.text));
+                } else if !has_photo && msg.file_name.is_none() {
                     let fallback = msg
                         .media_kind
                         .clone()
                         .unwrap_or_else(|| "Сообщение".into());
-                    bubble = bubble.child(text(fallback).font(type_::BODY).color(t.text));
+                    body = body.child(text(fallback).font(type_::BODY).color(t.text));
                 }
-                let ts = format::format_time(msg.date);
-                if !ts.is_empty() || is_out {
-                    let mut meta_row = row().w_full().gap(5.0).justify_end().center_y();
-                    if !ts.is_empty() {
-                        meta_row = meta_row.child(
-                            text(ts)
-                                .font(type_::LABEL)
-                                .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x80)),
-                        );
-                    }
-                    if is_out {
-                        let read = last_read_outbox >= msg_id;
-                        meta_row = meta_row.child(
-                            text(if read { "✓✓" } else { "✓" })
-                                .font(type_::LABEL)
-                                .color(if read {
-                                    Color::srgb_u8(0x74, 0xD0, 0xFF)
-                                } else {
-                                    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x80)
-                                }),
-                        );
-                    }
-                    bubble = bubble.child(meta_row);
+                if !photo_only && (!ts.is_empty() || is_out) {
+                    body = body.child(row().w_full().justify_end().child(build_meta()));
+                }
+                if !photo_only {
+                    bubble = bubble.child(body);
                 }
 
+                // OpenCode-style single-spring arrival: `arrives_whole()` lets the
+                // growth stack glide the viewport in one motion, while outgoing
+                // messages rely cleanly on `tx.launch_rising` without competing
+                // scale/offset/opacity transitions.
                 let mut block = col()
                     .key(format!("msg-block-{render_key}"))
                     .gap(4.0)
-                    .transition(
-                        Transition::offset(0.0, 14.0)
-                            .combined(Transition::scale(0.94))
-                            .combined(Transition::opacity()),
-                    )
-                    .motion(motion::SNAPPY)
-                    .child(bubble);
+                    .arrives_whole();
+                if !is_out {
+                    block = block
+                        .transition(Transition::opacity())
+                        .motion(motion::SNAPPY);
+                }
+                block = block.child(bubble);
                 if is_selected {
                     let r_text = msg_text_copy.clone();
                     let e_text = msg_text_copy.clone();
@@ -1487,19 +1661,22 @@ fn main_layout(s: &State, t: Theme) -> El {
             .key("composer-box")
             .grow(1.0)
             .shrink()
-            .px(14.0)
-            .py(9.0)
-            .radius(19.0)
-            .fill(t.card)
+            .px(16.0)
+            .py(11.0)
+            .radius(21.0)
+            .backdrop_blur(glass_bar)
+            .fill(glass_fill)
+            .border(1.0, glass_border)
+            .shadow(8.0, 20.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
             .motion(motion::SNAPPY)
             .child(auto_grow(composer_field, 1, 6));
         let send_btn = el()
             .key("send-btn")
             .role("button")
             .label("Отправить сообщение")
-            .px(16.0)
-            .h(38.0)
-            .radius(19.0)
+            .px(18.0)
+            .h(42.0)
+            .radius(21.0)
             .fill(tg_blue())
             .press_scale(0.93)
             .motion(motion::SNAPPY)
@@ -1510,10 +1687,13 @@ fn main_layout(s: &State, t: Theme) -> El {
             .key("attach-btn")
             .role("button")
             .label("Прикрепить файл")
-            .size(38.0, 38.0)
-            .radius(19.0)
-            .fill(t.card)
-            .hover(t.control_off)
+            .size(42.0, 42.0)
+            .radius(21.0)
+            .backdrop_blur(glass_bar)
+            .fill(glass_fill)
+            .border(1.0, glass_border)
+            .shadow(8.0, 20.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
+            .hover(Color::srgba_u8(0x1F, 0x22, 0x2D, 0xB8))
             .press_scale(0.92)
             .motion(motion::SNAPPY)
             .center()
@@ -1534,34 +1714,68 @@ fn main_layout(s: &State, t: Theme) -> El {
         let composer = row()
             .key("composer-row")
             .w_full()
-            .px(14.0)
-            .py(10.0)
             .gap(8.0)
             .items_end()
-            .fill(Color::srgb_u8(0x14, 0x15, 0x19))
             .child(attach_btn)
             .child(composer_box)
             .child(send_btn);
 
-        col()
-            .key(format!("pane-{chat_id}"))
+        let bottom_overlay = col()
+            .key("bottom-glass-overlay")
+            .pin(Some(14.0), None, Some(14.0), Some(12.0))
+            .gap(8.0)
+            .child(compose_banner)
+            .child(composer);
+
+        let scroll_btn_opacity_live = s.scroll_btn_opacity.clone();
+        let scroll_btn_scale_live = s.scroll_btn_scale.clone();
+        let scroll_bottom_btn = el()
+            .key("scroll-bottom-btn")
+            .role("button")
+            .label("К последнему сообщению")
+            .pin(None, None, Some(16.0), Some(66.0))
+            .size(38.0, 38.0)
+            .radius(19.0)
+            .backdrop_blur(glass_bar)
+            .fill(glass_fill)
+            .border(1.0, glass_border)
+            .shadow(6.0, 16.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
+            .hover(Color::srgba_u8(0x22, 0x25, 0x30, 0xC8))
+            .press_scale(0.9)
+            .motion(motion::SNAPPY)
+            .live_opacity(&s.scroll_btn_opacity)
+            .live_scale(&s.scroll_btn_scale)
+            .center()
+            .child(chevron_down_icon(t.text_secondary))
+            .on_press(|_s: &mut State, tx: &mut Tx| {
+                tx.scroll_to_bottom("messages");
+            });
+
+        el().key(format!("pane-{chat_id}"))
             .grow(1.0)
             .h_full()
             .min_h(0.0)
             .fill(Color::srgb_u8(0x0D, 0x0D, 0x11))
             .transition(Transition::opacity())
             .motion(motion::SNAPPY)
-            .child(header)
-            .child(pinned_banner)
             .child(
-                msg_col
+                col()
+                    .key("messages")
                     .scroll(ScrollSpec::stick_bottom())
-                    .grow(1.0)
-                    .shrink()
-                    .min_h(0.0),
+                    .on_scroll_offset(move |pos: ScrollPos| {
+                        let dist = (pos.max[1] - pos.offset[1]).max(0.0);
+                        let t = ((dist - 40.0) / 110.0).clamp(0.0, 1.0);
+                        scroll_btn_opacity_live.set(t);
+                        scroll_btn_scale_live.set(0.75 + 0.25 * t);
+                    })
+                    .w_full()
+                    .h_full()
+                    .min_h(0.0)
+                    .child(msg_col),
             )
-            .child(compose_banner)
-            .child(composer)
+            .child(top_overlay)
+            .child(scroll_bottom_btn)
+            .child(bottom_overlay)
     } else {
         col()
             .grow(1.0)
@@ -1606,6 +1820,12 @@ fn main_layout(s: &State, t: Theme) -> El {
             .and_then(|uid| s.user_statuses.get(&uid))
             .map(String::as_str)
             .unwrap_or("—");
+        let avatar_el = with_online_dot(
+            avatar_el,
+            76.0,
+            status == "в сети",
+            Color::srgb_u8(0x14, 0x15, 0x19),
+        );
         let bio = chat
             .user_id
             .and_then(|uid| s.user_bios.get(&uid))
@@ -1685,7 +1905,11 @@ fn chat_row_view(s: &State, id: i64) -> El {
         .unwrap_or('?')
         .to_uppercase()
         .to_string();
-    let avatar = if let Some(path) = &chat.photo_path
+    let is_online = chat
+        .user_id
+        .and_then(|uid| s.user_statuses.get(&uid))
+        .is_some_and(|st| st == "в сети");
+    let avatar_base = if let Some(path) = &chat.photo_path
         && let Some(decoded) = s.images.get(path, true)
     {
         el().size(40.0, 40.0)
@@ -1699,6 +1923,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
             .center()
             .child(text(initial).font(type_::LABEL).color(Color::WHITE))
     };
+    let avatar = with_online_dot(avatar_base, 40.0, is_online, Color::srgb_u8(0x14, 0x15, 0x19));
     let title_row = if chat.is_pinned {
         row()
             .w_full()
@@ -1820,6 +2045,51 @@ fn filter_pill(active: ChatFilter, kind: ChatFilter, badge: usize, t: Theme) -> 
     pill
 }
 
+fn with_online_dot(avatar: El, size: f32, online: bool, ring_color: Color) -> El {
+    if !online {
+        return avatar;
+    }
+    let dot_size = if size >= 64.0 {
+        16.0
+    } else if size >= 38.0 {
+        12.0
+    } else {
+        10.0
+    };
+    let ring = if size >= 64.0 { 3.0 } else { 2.0 };
+    let total = dot_size + ring * 2.0;
+    let pos = size - total + ring * 0.5;
+    el().size(size, size).child(avatar).child(
+        el().absolute(pos, pos)
+            .size(total, total)
+            .radius(total * 0.5)
+            .fill(ring_color)
+            .center()
+            .child(
+                el().size(dot_size, dot_size)
+                    .radius(dot_size * 0.5)
+                    .fill(Color::srgb_u8(0x34, 0xC7, 0x59)),
+            ),
+    )
+}
+
+fn tg_checkmarks(read: bool, color: Color) -> El {
+    let w = if read { 16.0 } else { 12.0 };
+    let s = if read {
+        Shape::new()
+            .stroke_svg("M1.5 6.4 L4.5 9.4 L10.0 3.0", 1.45, LineCap::Round, color)
+            .stroke_svg("M5.6 6.4 L8.6 9.4 L14.4 3.0", 1.45, LineCap::Round, color)
+    } else {
+        Shape::new().stroke_svg("M1.5 6.4 L4.5 9.4 L10.2 3.0", 1.45, LineCap::Round, color)
+    };
+    el().size(w, 12.0).shape(s)
+}
+
+fn chevron_down_icon(color: Color) -> El {
+    let s = Shape::new().stroke_svg("M4.5 6.8 L9.0 11.3 L13.5 6.8", 1.7, LineCap::Round, color);
+    el().size(18.0, 18.0).shape(s)
+}
+
 fn action_pill(label: &'static str, t: Theme, on_press: impl Fn(&mut State) + 'static) -> El {
     el().role("button")
         .label(label)
@@ -1843,12 +2113,18 @@ fn compose_mode_banner(
 ) -> El {
     row()
         .key("compose-mode-banner")
-        .w_full()
-        .h(40.0)
-        .px(16.0)
-        .gap(10.0)
+        .self_start()
+        .max_w(460.0)
+        .h(38.0)
+        .pl(12.0)
+        .pr(8.0)
+        .gap(8.0)
         .center_y()
-        .fill(Color::srgb_u8(0x14, 0x16, 0x1C))
+        .radius(19.0)
+        .backdrop_blur(BackdropBlur::new(20.0).saturate(1.3).brightness(0.95))
+        .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xA8))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A))
+        .shadow(6.0, 16.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x3D))
         .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()))
         .motion(motion::SNAPPY)
         .child(el().w(3.0).h(24.0).radius(2.0).fill(tg_blue()))
@@ -1928,6 +2204,7 @@ fn demo_chats(s: &mut State) {
         },
     );
     s.selected_chat = Some(2);
+    s.user_statuses.insert(100, "в сети".into());
     s.user_statuses.insert(101, "в сети".into());
     s.user_bios
         .insert(101, "Нативный Telegram-клиент на Rust и Rune.".into());
@@ -2031,7 +2308,15 @@ fn main() {
     spec.setup = Some(|s: &mut State, waker| {
         s.start_tdlib(waker);
     });
-    spec.poll = Some(|s: &mut State, _, _tx: &mut Tx| s.drain_events());
+    spec.poll = Some(|s: &mut State, _, tx: &mut Tx| {
+        let mut changed = false;
+        if !s.font_applied {
+            s.font_applied = true;
+            tx.set_font_families("Inter", "ui-monospace");
+            changed = true;
+        }
+        changed | s.drain_events()
+    });
     App::new(spec)
         .titlebar(Titlebar::new(title_bar::TITLEBAR_HEIGHT).controls(false))
         .chrome(Chrome {
