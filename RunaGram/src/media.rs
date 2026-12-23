@@ -1,4 +1,7 @@
-use rune::{ImageLimits, Lottie, LottieCache, LottieControl, Pixels, Waker, raster_rgba_contain, raster_rgba_cover};
+use rune::{
+    ImageLimits, Lottie, LottieCache, LottieCacheConfig, LottieControl, Pixels, Waker,
+    raster_rgba_contain, raster_rgba_cover,
+};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
@@ -66,7 +69,10 @@ impl LottieStore {
             *g = Some(waker.clone());
         }
         if self.cache.is_none() {
-            self.cache = Some(LottieCache::new(waker));
+            let mut cfg = LottieCacheConfig::default();
+            cfg.max_entries = 48;
+            cfg.max_bytes = 24 * 1024 * 1024;
+            self.cache = Some(LottieCache::with_config(waker, cfg));
         }
     }
 
@@ -91,6 +97,10 @@ impl LottieStore {
                     self.pending_tgs.remove(&path);
                     if let Some(cache) = &self.cache {
                         let handle = cache.load(json);
+                        if let Some(ctrl) = handle.control() {
+                            ctrl.set_looping(true);
+                            ctrl.set_fps(30.0);
+                        }
                         self.handles.insert(path, handle);
                         changed = true;
                     }
@@ -105,20 +115,29 @@ impl LottieStore {
     }
 
     pub fn control(&self, path: &Path) -> Option<LottieControl> {
-        self.handles.get(path).and_then(Lottie::control)
+        let ctrl = self.handles.get(path).and_then(Lottie::control)?;
+        ctrl.set_looping(true);
+        ctrl.set_fps(30.0);
+        Some(ctrl)
+    }
+
+    pub fn trim_unused(&self) {
+        if let Some(cache) = &self.cache {
+            cache.trim_unused();
+        }
     }
 
     pub fn animation(&self, path: &Path) -> Option<Arc<rune::LottieAnimation>> {
         self.handles.get(path).and_then(Lottie::animation).cloned()
     }
 
-    /// Steps only the currently visible Lottie animations at ~24 FPS using monotonic time.
+    /// Steps only the currently visible Lottie animations at ~30 FPS using monotonic time.
     /// `LottieControl::step` bumps `rev` directly so `canvas_with_live` repaints without
     /// triggering a full UI tree rebuild.
     pub fn step_visible<'a>(&mut self, paths: impl Iterator<Item = &'a Path>) {
         let now_inst = std::time::Instant::now();
         if let Some(prev) = self.last_step
-            && now_inst.duration_since(prev).as_millis() < 42
+            && now_inst.duration_since(prev).as_millis() < 33
         {
             return;
         }
@@ -126,6 +145,8 @@ impl LottieStore {
         let elapsed = now_inst.duration_since(self.start_instant).as_secs_f64();
         for p in paths {
             if let Some(ctrl) = self.handles.get(p).and_then(Lottie::control) {
+                ctrl.set_looping(true);
+                ctrl.set_fps(30.0);
                 ctrl.step(elapsed, false, true);
             }
         }

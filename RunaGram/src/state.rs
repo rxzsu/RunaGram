@@ -966,6 +966,7 @@ impl State {
         self.selected_chat = Some(chat_id);
         self.selected_msg = None;
         self.selected_gift = None;
+        self.lottie.trim_unused();
         self.reply_to = None;
         self.editing = None;
         self.chat_search_open = false;

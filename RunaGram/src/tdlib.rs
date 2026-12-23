@@ -1466,8 +1466,21 @@ impl TdClient {
                                         .and_then(|s| s.get("sticker"))
                                         .map(extract_td_file)
                                         .unwrap_or((None, None, None));
-                                    let (thumb_file_id, thumb_path, _) = sticker
+                                    let thumb_obj = sticker
                                         .and_then(|s| s.get("thumbnail"))
+                                        .filter(|t| {
+                                            matches!(
+                                                t.get("format")
+                                                    .and_then(|f| f.get("@type"))
+                                                    .and_then(|v| v.as_str()),
+                                                Some(
+                                                    "thumbnailFormatWebp"
+                                                        | "thumbnailFormatPng"
+                                                        | "thumbnailFormatJpeg"
+                                                )
+                                            )
+                                        });
+                                    let (thumb_file_id, thumb_path, _) = thumb_obj
                                         .and_then(|t| t.get("file"))
                                         .map(extract_td_file)
                                         .unwrap_or((None, None, None));
