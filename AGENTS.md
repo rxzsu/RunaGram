@@ -15,7 +15,7 @@
 
 ## 2. Всегда сверяйся с TL-схемой TDLib
 Перед добавлением/изменением любого метода, типа или апдейта TDLib в `RunaGram/src/tdlib.rs` — **обязательно проверяй точные имена полей и типов в TL-схеме**:
-- Основная TL-схема в репозитории: `teleggo/scripts/td_api.tl`
+- Основная TL-схема в репозитории: `RunaGram/docs/td_api.tl`
 - Библиотека TDLib: `RunaGram/vendor/tdlib/tdlib-v1.8.72-windows-x64/bin/libtdjson.dll` (слой проверяется по логу запуска `Create Td with layer ...`).
 
 Не выдумывай названия полей (`@type`, `order` как строка/число, вложенные `formattedText`, `reply_to`, `positions` и т.д.) — сверяй по `td_api.tl`.

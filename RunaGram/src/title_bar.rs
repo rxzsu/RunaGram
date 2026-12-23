@@ -1,16 +1,35 @@
 use rune::tok::{self, motion, type_};
-use rune::{Color, El, Tx, col, el, row, text};
+use rune::{Color, El, ImageLimits, Pixels, SurfaceFit, Tx, col, el, raster_rgba_cover, row, text};
+use std::sync::OnceLock;
 
 pub const TITLEBAR_HEIGHT: f32 = 36.0;
 
-pub fn title_bar<S: 'static>(maximized: bool, connected: bool, active_title: Option<&str>) -> El {
+fn logo_pixels() -> Option<&'static Pixels> {
+    static LOGO: OnceLock<Option<Pixels>> = OnceLock::new();
+    LOGO.get_or_init(|| {
+        let bytes = include_bytes!("../logo.png");
+        let rgba = raster_rgba_cover(bytes, 48, ImageLimits::default()).ok()?;
+        Some(Pixels::from_rgba(48, 48, rgba))
+    })
+    .as_ref()
+}
+
+pub fn title_bar<S: 'static>(maximized: bool, active_title: Option<&str>) -> El {
     let t = tok::theme(true);
     let bg = Color::srgb_u8(0x10, 0x11, 0x15);
     let border = Color::srgb_u8(0x1E, 0x20, 0x28);
-    let dot_color = if connected {
-        Color::srgb_u8(0x34, 0xC7, 0x59)
+
+    let logo_badge = if let Some(px) = logo_pixels() {
+        el().size(20.0, 20.0)
+            .radius(10.0)
+            .clip_rounded(10.0)
+            .pixels_fit(px, SurfaceFit::Fit)
     } else {
-        Color::srgb_u8(0x2A, 0xAB, 0xEE)
+        el().size(20.0, 20.0)
+            .radius(10.0)
+            .fill(Color::srgb_u8(0x2A, 0xAB, 0xEE))
+            .center()
+            .child(text("R").font(type_::LABEL).color(Color::WHITE))
     };
 
     let brand = row()
@@ -18,20 +37,8 @@ pub fn title_bar<S: 'static>(maximized: bool, connected: bool, active_title: Opt
         .px(12.0)
         .gap(8.0)
         .center_y()
-        .child(
-            el().size(18.0, 18.0)
-                .radius(9.0)
-                .fill(Color::srgb_u8(0x2A, 0xAB, 0xEE))
-                .center()
-                .child(text("R").font(type_::LABEL).color(Color::WHITE)),
-        )
-        .child(text("RunaGram").font(type_::LABEL).color(t.text))
-        .child(
-            el().key("conn-dot")
-                .size(6.0, 6.0)
-                .radius(3.0)
-                .fill(dot_color),
-        );
+        .child(logo_badge)
+        .child(text("RunaGram").font(type_::LABEL).color(t.text));
 
     let drag_spacer = el().key("titlebar-drag").grow(1.0).h_full().window_drag();
 

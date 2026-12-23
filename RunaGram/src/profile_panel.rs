@@ -4,18 +4,19 @@ use crate::state::{State, tg_blue};
 use crate::tdlib::{ChatMessage, GiftItem, ProfileTab};
 use rune::tok::{Theme, motion, type_};
 use rune::{
-    Color, El, ScrollSpec, SurfaceFit, Transition, VectorFit, col, el, lottie_fit, open_path, row,
-    text,
+    Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, Transition, VectorFit, col, el,
+    lottie_fit, lottie_static, open_path, row, text,
 };
 
 pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     let chat = s.chats.get(&chat_id)?;
+    let avatar_size = 112.0;
     let avatar_el = if let Some(path) = &chat.photo_path
         && let Some(decoded) = s.images.get(path, true)
     {
-        el().size(80.0, 80.0)
-            .radius(40.0)
-            .clip_rounded(40.0)
+        el().size(avatar_size, avatar_size)
+            .radius(avatar_size * 0.5)
+            .clip_rounded(avatar_size * 0.5)
             .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
     } else {
         let initial = chat
@@ -25,8 +26,8 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             .unwrap_or('?')
             .to_uppercase()
             .to_string();
-        el().size(80.0, 80.0)
-            .radius(40.0)
+        el().size(avatar_size, avatar_size)
+            .radius(avatar_size * 0.5)
             .fill(tg_blue())
             .center()
             .child(text(initial).font(type_::TITLE).color(Color::WHITE))
@@ -44,7 +45,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         s.user_statuses
             .get(&uid)
             .cloned()
-            .unwrap_or_else(|| "не в сети".into())
+            .unwrap_or_else(|| "был(а) недавно".into())
     } else if let Some(gi) = group_info
         && gi.member_count > 0
     {
@@ -53,7 +54,12 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         "Чат".into()
     };
     let is_online = status_text == "в сети";
-    let avatar_el = with_online_dot(avatar_el, 80.0, is_online, Color::srgb_u8(0x14, 0x15, 0x19));
+    let avatar_el = with_online_dot(
+        avatar_el,
+        avatar_size,
+        is_online,
+        Color::srgb_u8(0x1C, 0x1E, 0x24),
+    );
 
     let bio = user_full
         .map(|u| u.bio.as_str())
@@ -69,17 +75,78 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     let phone = identity.map(|i| i.1.as_str()).unwrap_or("");
     let birthdate = user_full.map(|u| u.birthdate.as_str()).unwrap_or("");
 
-    let mut body = col()
+    let header_actions = row()
         .w_full()
-        .min_w(0.0)
-        .gap(12.0)
-        .px(12.0)
-        .pb(18.0)
-        .child(row().w_full().center().pt(6.0).child(avatar_el))
+        .max_w(780.0)
+        .gap(8.0)
+        .child(action_card(
+            "profile-act-chat",
+            "Открыть чат",
+            chat_icon(t.text),
+            t,
+            true,
+        ))
+        .child(action_card(
+            "profile-act-call",
+            "Позвонить",
+            phone_icon(t.text_secondary),
+            t,
+            false,
+        ))
+        .child(action_card(
+            "profile-act-video",
+            "Видеозвонок",
+            video_icon(t.text_secondary),
+            t,
+            false,
+        ))
+        .child(action_card(
+            "profile-act-mute",
+            "Звук",
+            bell_icon(t.text_secondary),
+            t,
+            false,
+        ))
+        .child(action_card(
+            "profile-act-more",
+            "Ещё",
+            more_icon(t.text_secondary),
+            t,
+            false,
+        ));
+
+    let hero = col()
+        .w_full()
+        .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+        .pt(12.0)
+        .pb(20.0)
+        .px(24.0)
+        .gap(14.0)
+        .items_center()
+        .child(
+            row()
+                .w_full()
+                .max_w(780.0)
+                .justify_start()
+                .child(
+                    el().key("profile-close")
+                        .role("button")
+                        .label("Назад к чату")
+                        .size(34.0, 34.0)
+                        .radius(17.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                        .press_scale(0.92)
+                        .motion(motion::SNAPPY)
+                        .center()
+                        .child(back_icon(t.text))
+                        .on_press(|s: &mut State| s.profile_open = false),
+                ),
+        )
+        .child(avatar_el)
         .child(
             col()
                 .w_full()
-                .gap(3.0)
+                .gap(4.0)
                 .center()
                 .child(
                     text(chat.title.clone())
@@ -92,37 +159,47 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                 } else {
                     t.text_secondary
                 })),
-        );
+        )
+        .child(header_actions);
 
-    let has_info = !bio.is_empty()
-        || !username.is_empty()
-        || !phone.is_empty()
-        || !birthdate.is_empty();
-    if has_info {
-        let mut card = col()
-            .w_full()
-            .padding(12.0)
-            .gap(10.0)
-            .radius(12.0)
-            .fill(t.card);
-        if !bio.is_empty() {
-            card = card.child(info_row("О себе", bio, t, false));
-        }
-        if !username.is_empty() {
-            card = card.child(info_row("Имя пользователя", &format!("@{username}"), t, true));
-        }
-        if !phone.is_empty() {
-            let formatted = if phone.starts_with('+') {
-                phone.to_string()
-            } else {
-                format!("+{phone}")
-            };
-            card = card.child(info_row("Телефон", &formatted, t, false));
-        }
-        if !birthdate.is_empty() {
-            card = card.child(info_row("День рождения", birthdate, t, false));
-        }
-        body = body.child(card);
+    let mut content = col()
+        .w_full()
+        .max_w(780.0)
+        .gap(8.0)
+        .px(24.0)
+        .pt(16.0)
+        .pb(28.0);
+
+    if !bio.is_empty() {
+        content = content.child(info_card("О себе", bio, info_icon(t.text_secondary), t, false));
+    }
+    if !phone.is_empty() {
+        let formatted = format_phone(phone);
+        content = content.child(info_card(
+            "Телефон",
+            &formatted,
+            phone_icon(t.text_secondary),
+            t,
+            false,
+        ));
+    }
+    if !username.is_empty() {
+        content = content.child(info_card(
+            "Имя пользователя",
+            &format!("@{username}"),
+            at_icon(t.text_secondary),
+            t,
+            true,
+        ));
+    }
+    if !birthdate.is_empty() {
+        content = content.child(info_card(
+            "День рождения",
+            birthdate,
+            cake_icon(t.text_secondary),
+            t,
+            false,
+        ));
     }
 
     let tabs = [
@@ -132,62 +209,38 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         ProfileTab::Voice,
         ProfileTab::Links,
     ];
-    let mut tab_bar = row().key("profile-tabs").w_full().min_w(0.0).gap(0.0);
+    let mut tab_bar = row().key("profile-tabs").gap(6.0).pt(8.0).pb(6.0).center();
     for tab in tabs {
         let active = s.profile_tab == tab;
         tab_bar = tab_bar.child(
-            col()
-                .key(format!("ptab-{}", tab.key()))
+            el().key(format!("ptab-{}", tab.key()))
                 .role("button")
                 .label(tab.label())
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .h(34.0)
-                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
-                .press_scale(0.96)
+                .h(30.0)
+                .px(14.0)
+                .radius(15.0)
+                .fill(if active {
+                    tg_blue().alpha(0.22)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .hover(if active {
+                    tg_blue().alpha(0.28)
+                } else {
+                    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A)
+                })
+                .press_scale(0.95)
                 .motion(motion::SNAPPY)
-                .justify_between()
-                .child(
-                    el().w_full()
-                        .grow(1.0)
-                        .center()
-                        .px(2.0)
-                        .child(
-                            text(tab.label())
-                                .font(type_::LABEL)
-                                .color(if active {
-                                    tg_blue()
-                                } else {
-                                    t.text_secondary
-                                })
-                                .truncate(),
-                        ),
-                )
-                .child(
-                    el().w_full()
-                        .h(2.0)
-                        .radius(1.0)
-                        .fill(if active {
-                            tg_blue()
-                        } else {
-                            Color::TRANSPARENT
-                        }),
-                )
+                .center()
+                .child(text(tab.label()).font(type_::LABEL).color(if active {
+                    tg_blue()
+                } else {
+                    t.text_secondary
+                }))
                 .on_press(move |s: &mut State| s.set_profile_tab(tab)),
         );
     }
-    body = body.child(
-        col()
-            .w_full()
-            .min_w(0.0)
-            .child(tab_bar)
-            .child(
-                el().w_full()
-                    .h(1.0)
-                    .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C)),
-            ),
-    );
+    content = content.child(row().w_full().center().child(tab_bar));
 
     let tab_content = match s.profile_tab {
         ProfileTab::Gifts => gifts_grid(s, t, chat_id),
@@ -196,65 +249,114 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         ProfileTab::Voice => voice_list(s, t, chat_id),
         ProfileTab::Links => links_list(s, t, chat_id),
     };
-    body = body.child(tab_content);
+    content = content.child(tab_content);
 
     Some(
         col()
-            .key("profile-panel")
-            .w(348.0)
+            .key(format!("profile-panel-{chat_id}"))
+            .grow(1.0)
             .shrink()
+            .min_w(0.0)
             .h_full()
             .min_h(0.0)
-            .fill(Color::srgb_u8(0x14, 0x15, 0x19))
-            .transition(Transition::offset(32.0, 0.0).combined(Transition::opacity()))
+            .fill(Color::srgb_u8(0x13, 0x15, 0x1B))
+            .transition(Transition::opacity())
             .motion(motion::SNAPPY)
             .child(
-                row()
+                col()
                     .w_full()
-                    .h(52.0)
-                    .px(16.0)
-                    .justify_between()
-                    .center_y()
-                    .child(text("Профиль").font(type_::TITLE).color(t.text))
-                    .child(
-                        el().key("profile-close")
-                            .role("button")
-                            .label("Закрыть профиль")
-                            .size(28.0, 28.0)
-                            .radius(14.0)
-                            .hover(t.card)
-                            .center()
-                            .child(text("✕").font(type_::LABEL).color(t.text_secondary))
-                            .on_press(|s: &mut State| s.profile_open = false),
-                    ),
-            )
-            .child(
-                el().w_full()
                     .grow(1.0)
                     .shrink()
                     .min_h(0.0)
                     .scroll(ScrollSpec {
                         stick_bottom: false,
                     })
-                    .child(body),
+                    .child(
+                        col()
+                            .w_full()
+                            .items_center()
+                            .child(hero)
+                            .child(content),
+                    ),
             ),
     )
 }
 
-fn info_row(label: &str, value: &str, t: Theme, accent: bool) -> El {
-    col()
-        .w_full()
-        .gap(2.0)
+fn action_card(key: &'static str, label: &'static str, icon: El, t: Theme, closes: bool) -> El {
+    let base = col()
+        .key(key)
+        .role("button")
+        .label(label)
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .h(58.0)
+        .gap(5.0)
+        .radius(10.0)
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+        .press_scale(0.96)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(icon)
         .child(
-            text(value.to_string())
-                .font(type_::BODY)
-                .color(if accent { tg_blue() } else { t.text }),
-        )
-        .child(
-            text(label.to_string())
+            text(label)
                 .font(type_::LABEL)
-                .color(t.text_secondary),
+                .color(if closes { t.text } else { t.text_secondary })
+                .truncate(),
+        );
+    if closes {
+        base.on_press(|s: &mut State| s.profile_open = false)
+    } else {
+        base
+    }
+}
+
+fn info_card(label: &str, value: &str, icon: El, t: Theme, accent: bool) -> El {
+    row()
+        .w_full()
+        .min_w(0.0)
+        .px(16.0)
+        .py(12.0)
+        .gap(16.0)
+        .radius(10.0)
+        .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+        .center_y()
+        .child(icon)
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text(value.to_string())
+                        .font(type_::BODY)
+                        .color(if accent { tg_blue() } else { t.text }),
+                )
+                .child(
+                    text(label.to_string())
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                ),
         )
+}
+
+fn format_phone(raw: &str) -> String {
+    let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
+    if digits.len() == 11 && (digits.starts_with('7') || digits.starts_with('8')) {
+        format!(
+            "+7 {} {} {} {}",
+            &digits[1..4],
+            &digits[4..7],
+            &digits[7..9],
+            &digits[9..11]
+        )
+    } else if raw.starts_with('+') {
+        raw.to_string()
+    } else {
+        format!("+{raw}")
+    }
 }
 
 fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
@@ -264,35 +366,59 @@ fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
     if list.is_empty() {
         return empty_state("Подарков пока нет", t);
     }
-    let mut grid = col().w_full().min_w(0.0).gap(8.0);
-    for chunk in list.chunks(3) {
-        let mut r = row().w_full().min_w(0.0).gap(8.0);
-        for g in chunk {
-            r = r.child(gift_card(s, t, g));
-        }
-        for _ in chunk.len()..3 {
-            r = r.child(el().grow(1.0).shrink().min_w(0.0));
-        }
-        grid = grid.child(r);
-    }
-    grid
+    let row_count = list.len().div_ceil(5);
+    col()
+        .key(format!("gifts-vgrid-{chat_id}"))
+        .w_full()
+        .min_w(0.0)
+        .gap(8.0)
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            row_count,
+            120.0,
+            move |_s: &State, row_idx| format!("gift-row-{chat_id}-{row_idx}").into(),
+            move |s: &State, row_idx| {
+                let Some((_, list)) = s.gifts.get(&chat_id) else {
+                    return el().h(112.0);
+                };
+                let start = row_idx * 5;
+                let end = (start + 5).min(list.len());
+                let t = rune::tok::theme(true);
+                let mut r = row().w_full().min_w(0.0).gap(8.0);
+                for (offset, g) in list[start..end].iter().enumerate() {
+                    let idx = start + offset;
+                    let is_live = s.selected_gift == Some(idx);
+                    r = r.child(gift_card(s, t, g, idx, is_live));
+                }
+                for _ in (end - start)..5 {
+                    r = r.child(el().grow(1.0).shrink().min_w(0.0));
+                }
+                r
+            },
+        )
 }
 
-fn gift_card(s: &State, t: Theme, g: &GiftItem) -> El {
-    let visual = if let Some(p) = &g.sticker_path
+fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize, is_live: bool) -> El {
+    let visual = if is_live
+        && let Some(p) = &g.sticker_path
         && let Some(ctrl) = s.lottie.control(p)
     {
-        el().size(56.0, 56.0)
+        el().size(64.0, 64.0)
             .child(lottie_fit(&ctrl, VectorFit::Contain).w_full().h_full())
     } else if let Some(p) = &g.thumb_path
         && let Some(decoded) = s.images.get(p, true).or_else(|| s.images.get(p, false))
     {
-        el().size(56.0, 56.0)
+        el().size(64.0, 64.0)
             .radius(10.0)
             .clip_rounded(10.0)
             .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+    } else if let Some(p) = &g.sticker_path
+        && let Some(anim) = s.lottie.animation(p)
+    {
+        el().size(64.0, 64.0)
+            .child(lottie_static(anim, 0.0, VectorFit::Contain).w_full().h_full())
     } else {
-        el().size(56.0, 56.0)
+        el().size(64.0, 64.0)
             .center()
             .child(text(g.emoji.clone()).font(type_::TITLE).color(t.text))
     };
@@ -306,20 +432,32 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem) -> El {
     };
 
     col()
-        .key(format!("gift-{}", g.id))
+        .key(format!("gift-{idx}"))
+        .role("button")
+        .label(g.title.clone())
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .h(98.0)
+        .h(112.0)
         .padding(8.0)
         .gap(6.0)
-        .radius(12.0)
+        .radius(10.0)
         .fill(if g.is_upgraded {
-            tg_blue().alpha(0.16)
+            tg_blue().alpha(0.14)
         } else {
-            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05)
+            Color::srgb_u8(0x1C, 0x1E, 0x24)
         })
+        .hover(if g.is_upgraded {
+            tg_blue().alpha(0.22)
+        } else {
+            Color::srgb_u8(0x23, 0x26, 0x2E)
+        })
+        .press_scale(0.96)
+        .motion(motion::SNAPPY)
         .center()
+        .on_press(move |s: &mut State| {
+            s.selected_gift = Some(idx);
+        })
         .child(visual)
         .child(
             text(badge)
@@ -363,9 +501,9 @@ fn media_grid(s: &State, t: Theme, chat_id: i64) -> El {
     if items.is_empty() {
         return empty_state("Нет медиафайлов", t);
     }
-    let mut grid = col().w_full().min_w(0.0).gap(4.0);
-    for chunk in items.chunks(3) {
-        let mut r = row().w_full().min_w(0.0).gap(4.0);
+    let mut grid = col().w_full().min_w(0.0).gap(6.0);
+    for chunk in items.chunks(5) {
+        let mut r = row().w_full().min_w(0.0).gap(6.0);
         for m in chunk {
             let path = m.photo_path.clone();
             let mut tile = el()
@@ -373,10 +511,10 @@ fn media_grid(s: &State, t: Theme, chat_id: i64) -> El {
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .h(88.0)
+                .h(112.0)
                 .radius(8.0)
                 .clip_rounded(8.0)
-                .fill(t.card)
+                .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
                 .center();
             if let Some(p) = &path
                 && let Some(decoded) = s.images.get(p, false)
@@ -397,8 +535,8 @@ fn media_grid(s: &State, t: Theme, chat_id: i64) -> El {
             }
             r = r.child(tile);
         }
-        for _ in chunk.len()..3 {
-            r = r.child(el().grow(1.0));
+        for _ in chunk.len()..5 {
+            r = r.child(el().grow(1.0).shrink().min_w(0.0));
         }
         grid = grid.child(r);
     }
@@ -431,20 +569,20 @@ fn files_list(s: &State, t: Theme, chat_id: i64) -> El {
                 .role("button")
                 .label(name.clone())
                 .w_full()
-                .padding(8.0)
-                .gap(10.0)
+                .padding(10.0)
+                .gap(12.0)
                 .radius(10.0)
-                .fill(t.card)
-                .hover(t.control_off)
-                .press_scale(0.98)
+                .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+                .hover(Color::srgb_u8(0x23, 0x26, 0x2E))
+                .press_scale(0.99)
                 .motion(motion::SNAPPY)
                 .center_y()
                 .on_press(move |s: &mut State| {
                     s.open_document(fid, path.clone());
                 })
                 .child(
-                    el().size(36.0, 36.0)
-                        .radius(18.0)
+                    el().size(40.0, 40.0)
+                        .radius(20.0)
                         .fill(tg_blue())
                         .center()
                         .child(text(ext).font(type_::LABEL).color(Color::WHITE)),
@@ -485,20 +623,20 @@ fn voice_list(s: &State, t: Theme, chat_id: i64) -> El {
                 .role("button")
                 .label(format!("Голосовое сообщение {dur}"))
                 .w_full()
-                .padding(8.0)
-                .gap(10.0)
+                .padding(10.0)
+                .gap(12.0)
                 .radius(10.0)
-                .fill(t.card)
-                .hover(t.control_off)
-                .press_scale(0.98)
+                .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+                .hover(Color::srgb_u8(0x23, 0x26, 0x2E))
+                .press_scale(0.99)
                 .motion(motion::SNAPPY)
                 .center_y()
                 .on_press(move |s: &mut State| {
                     s.open_document(fid, path.clone());
                 })
                 .child(
-                    el().size(36.0, 36.0)
-                        .radius(18.0)
+                    el().size(40.0, 40.0)
+                        .radius(20.0)
                         .fill(tg_blue())
                         .center()
                         .child(text("▶").font(type_::LABEL).color(Color::WHITE)),
@@ -540,22 +678,17 @@ fn links_list(s: &State, t: Theme, chat_id: i64) -> El {
                 .role("button")
                 .label(url.clone())
                 .w_full()
-                .padding(10.0)
+                .padding(12.0)
                 .gap(2.0)
                 .radius(10.0)
-                .fill(t.card)
-                .hover(t.control_off)
-                .press_scale(0.98)
+                .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+                .hover(Color::srgb_u8(0x23, 0x26, 0x2E))
+                .press_scale(0.99)
                 .motion(motion::SNAPPY)
                 .on_press(move |_s: &mut State| {
                     let _ = open_path(&url_open);
                 })
-                .child(
-                    text(url)
-                        .font(type_::BODY)
-                        .color(tg_blue())
-                        .truncate(),
-                )
+                .child(text(url).font(type_::BODY).color(tg_blue()).truncate())
                 .child(text(time).font(type_::LABEL).color(t.text_secondary)),
         );
     }
@@ -563,7 +696,7 @@ fn links_list(s: &State, t: Theme, chat_id: i64) -> El {
 }
 
 fn empty_state(label: &str, t: Theme) -> El {
-    el().w_full().py(24.0).center().child(
+    el().w_full().py(28.0).center().child(
         text(label.to_string())
             .font(type_::LABEL)
             .color(t.text_secondary),
@@ -573,10 +706,106 @@ fn empty_state(label: &str, t: Theme) -> El {
 fn extract_urls(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for word in text.split_whitespace() {
-        let clean = word.trim_matches(|c: char| matches!(c, ',' | '.' | ')' | '(' | ']' | '[' | '"' | '\''));
+        let clean = word.trim_matches(|c: char| {
+            matches!(c, ',' | '.' | ')' | '(' | ']' | '[' | '"' | '\'')
+        });
         if clean.starts_with("https://") || clean.starts_with("http://") {
             out.push(clean.to_string());
         }
     }
     out
+}
+
+fn back_icon(color: Color) -> El {
+    let s = Shape::new().stroke_svg("M12 4 L6 10 L12 16", 1.8, LineCap::Round, color);
+    el().size(20.0, 20.0).shape(s)
+}
+
+fn chat_icon(color: Color) -> El {
+    let s = Shape::new().stroke_svg(
+        "M3.5 5.0 C3.5 4.2 4.2 3.5 5.0 3.5 L15.0 3.5 C15.8 3.5 16.5 4.2 16.5 5.0 L16.5 12.0 C16.5 12.8 15.8 13.5 15.0 13.5 L8.0 13.5 L4.5 16.5 L4.5 13.5 L5.0 13.5 C4.2 13.5 3.5 12.8 3.5 12.0 Z",
+        1.4,
+        LineCap::Round,
+        color,
+    );
+    el().size(18.0, 18.0).shape(s)
+}
+
+fn phone_icon(color: Color) -> El {
+    let s = Shape::new().stroke_svg(
+        "M5.5 3.5 L8.0 3.5 L9.2 6.8 L7.3 8.0 C8.2 10.0 10.0 11.8 12.0 12.7 L13.2 10.8 L16.5 12.0 L16.5 14.5 C16.5 15.6 15.6 16.5 14.5 16.5 C8.5 16.2 3.8 11.5 3.5 5.5 C3.5 4.4 4.4 3.5 5.5 3.5 Z",
+        1.4,
+        LineCap::Round,
+        color,
+    );
+    el().size(18.0, 18.0).shape(s)
+}
+
+fn video_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M3.0 6.0 C3.0 5.2 3.7 4.5 4.5 4.5 L11.5 4.5 C12.3 4.5 13.0 5.2 13.0 6.0 L13.0 14.0 C13.0 14.8 12.3 15.5 11.5 15.5 L4.5 15.5 C3.7 15.5 3.0 14.8 3.0 14.0 Z",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M13.0 8.2 L17.0 5.8 L17.0 14.2 L13.0 11.8", 1.4, LineCap::Round, color);
+    el().size(18.0, 18.0).shape(s)
+}
+
+fn bell_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M10.0 3.0 C7.5 3.0 5.5 5.0 5.5 7.5 L5.5 11.5 L4.0 13.5 L16.0 13.5 L14.5 11.5 L14.5 7.5 C14.5 5.0 12.5 3.0 10.0 3.0 Z",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M8.2 15.8 C8.7 16.5 9.3 16.8 10.0 16.8 C10.7 16.8 11.3 16.5 11.8 15.8", 1.4, LineCap::Round, color);
+    el().size(18.0, 18.0).shape(s)
+}
+
+fn more_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg("M5.5 10.0 L5.6 10.0", 2.2, LineCap::Round, color)
+        .stroke_svg("M10.0 10.0 L10.1 10.0", 2.2, LineCap::Round, color)
+        .stroke_svg("M14.5 10.0 L14.6 10.0", 2.2, LineCap::Round, color);
+    el().size(18.0, 18.0).shape(s)
+}
+
+fn info_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M10.0 2.8 A7.2 7.2 0 1 0 10.0 17.2 A7.2 7.2 0 1 0 10.0 2.8",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M10.0 9.0 L10.0 13.8", 1.5, LineCap::Round, color)
+        .stroke_svg("M10.0 6.2 L10.0 6.4", 1.8, LineCap::Round, color);
+    el().size(20.0, 20.0).shape(s)
+}
+
+fn at_icon(color: Color) -> El {
+    let s = Shape::new().stroke_svg(
+        "M13.2 10.0 A3.2 3.2 0 1 0 10.0 13.2 C11.8 13.2 13.2 11.8 13.2 10.0 L13.2 11.8 C13.2 12.8 14.0 13.5 15.0 13.5 C16.4 13.5 17.2 12.0 17.2 10.0 A7.2 7.2 0 1 0 13.8 16.1",
+        1.4,
+        LineCap::Round,
+        color,
+    );
+    el().size(20.0, 20.0).shape(s)
+}
+
+fn cake_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M4.0 10.5 L16.0 10.5 L16.0 16.2 L4.0 16.2 Z",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M10.0 5.5 L10.0 10.5", 1.4, LineCap::Round, color)
+        .stroke_svg("M6.5 7.2 L6.5 10.5", 1.4, LineCap::Round, color)
+        .stroke_svg("M13.5 7.2 L13.5 10.5", 1.4, LineCap::Round, color);
+    el().size(20.0, 20.0).shape(s)
 }

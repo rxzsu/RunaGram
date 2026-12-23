@@ -45,8 +45,18 @@ pub fn message_bubble_block(
                 Some(msg_id)
             };
         });
-    if is_search_match {
-        bubble = bubble.border(1.5, tg_blue());
+    let is_reply_hl = s
+        .reply_highlight_msg
+        .is_some_and(|(id, at)| id == msg_id && at.elapsed().as_secs_f32() < 1.6);
+    if is_search_match || is_reply_hl {
+        bubble = bubble.border(
+            if is_reply_hl { 2.0 } else { 1.5 },
+            if is_reply_hl {
+                Color::srgb_u8(0x52, 0xC4, 0xFF)
+            } else {
+                tg_blue()
+            },
+        );
     }
     if photo_only {
         bubble = bubble.clip_rounded(14.0);
@@ -163,36 +173,73 @@ pub fn message_bubble_block(
     };
 
     if let Some(rid) = msg.reply_to_message_id {
-        let quote_text = list
-            .iter()
-            .find(|m| m.id == rid)
+        let target = list.iter().find(|m| m.id == rid);
+        let quote_sender = target
+            .map(|m| s.sender_display_name(m))
+            .unwrap_or_else(|| "Сообщение".into());
+        let quote_text = target
             .map(|m| {
                 if !m.text.is_empty() {
                     m.text.clone()
                 } else if let Some(fn_) = &m.file_name {
                     fn_.clone()
                 } else {
-                    m.media_kind
-                        .clone()
-                        .unwrap_or_else(|| "Сообщение".into())
+                    match m.media_kind.as_deref() {
+                        Some("photo") => "Фото".into(),
+                        Some("video") => "Видео".into(),
+                        Some("gif") => "GIF".into(),
+                        Some("voice") => "Голосовое сообщение".into(),
+                        Some("sticker") => "Стикер".into(),
+                        Some(other) => other.to_string(),
+                        None => "Сообщение".into(),
+                    }
                 }
             })
-            .unwrap_or_else(|| "Сообщение".into());
+            .unwrap_or_else(|| "Перейти к сообщению".into());
+        let accent = if is_out {
+            Color::srgb_u8(0xA8, 0xE0, 0xFF)
+        } else {
+            tg_blue()
+        };
+        let quote_bg = if is_out {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12)
+        } else {
+            Color::srgba_u8(0x2A, 0xAB, 0xEE, 0x14)
+        };
+        let quote_hover = if is_out {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1E)
+        } else {
+            Color::srgba_u8(0x2A, 0xAB, 0xEE, 0x22)
+        };
         body = body.child(
             row()
                 .key(format!("reply-quote-{render_key}"))
+                .role("button")
+                .label(format!("Ответ на сообщение от {quote_sender}"))
                 .gap(8.0)
                 .px(8.0)
-                .py(4.0)
-                .radius(6.0)
-                .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x22))
+                .py(5.0)
+                .radius(8.0)
+                .fill(quote_bg)
+                .hover(quote_hover)
+                .press_scale(0.97)
+                .motion(motion::SNAPPY)
                 .center_y()
-                .child(el().w(2.0).h(18.0).radius(1.0).fill(tg_blue()))
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                    s.jump_to_message(rid, tx);
+                })
+                .child(el().w(3.0).h(28.0).radius(1.5).fill(accent))
                 .child(
-                    text(quote_text)
-                        .font(type_::LABEL)
-                        .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xB8))
-                        .truncate(),
+                    col()
+                        .gap(1.0)
+                        .shrink()
+                        .child(text(quote_sender).font(type_::LABEL).color(accent).truncate())
+                        .child(
+                            text(quote_text)
+                                .font(type_::LABEL)
+                                .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xCC))
+                                .truncate(),
+                        ),
                 ),
         );
     }

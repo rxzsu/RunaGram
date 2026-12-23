@@ -34,20 +34,83 @@ fn month_name_ru(month: u32) -> &'static str {
     }
 }
 
-/// Format unix timestamp as `HH:MM`.
+/// Local timezone offset from UTC in seconds (e.g. +10800 for UTC+3 / MSK).
+fn local_offset_secs() -> i64 {
+    #[cfg(windows)]
+    {
+        use std::sync::OnceLock;
+        static OFFSET: OnceLock<i64> = OnceLock::new();
+        *OFFSET.get_or_init(|| {
+            #[repr(C)]
+            struct SystemTimeWin {
+                year: u16,
+                month: u16,
+                day_of_week: u16,
+                day: u16,
+                hour: u16,
+                minute: u16,
+                second: u16,
+                milliseconds: u16,
+            }
+            #[repr(C)]
+            struct TimeZoneInformation {
+                bias: i32,
+                standard_name: [u16; 32],
+                standard_date: SystemTimeWin,
+                standard_bias: i32,
+                daylight_name: [u16; 32],
+                daylight_date: SystemTimeWin,
+                daylight_bias: i32,
+            }
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn GetTimeZoneInformation(lp: *mut TimeZoneInformation) -> u32;
+            }
+            let mut tzi = unsafe { std::mem::zeroed::<TimeZoneInformation>() };
+            let res = unsafe { GetTimeZoneInformation(&mut tzi) };
+            // Win32: UTC = local + active_bias (minutes)
+            let active_bias = match res {
+                2 => tzi.bias + tzi.daylight_bias,
+                1 => tzi.bias + tzi.standard_bias,
+                _ => tzi.bias,
+            };
+            -(active_bias as i64) * 60
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+/// Format unix timestamp as local `HH:MM`.
 pub fn format_time(ts: i64) -> String {
     if ts <= 0 {
         return String::new();
     }
-    let secs_in_day = ts.rem_euclid(86_400);
+    let local = ts + local_offset_secs();
+    let secs_in_day = local.rem_euclid(86_400);
     let hour = secs_in_day / 3600;
     let minute = (secs_in_day % 3600) / 60;
     format!("{hour:02}:{minute:02}")
 }
 
-/// Day bucket (UTC day index) used to insert date separators between messages.
+/// Format unix timestamp as local `DD.MM.YYYY в HH:MM`.
+pub fn format_date_time(ts: i64) -> String {
+    if ts <= 0 {
+        return String::new();
+    }
+    let local = ts + local_offset_secs();
+    let (year, month, day) = civil_from_days(local.div_euclid(86_400));
+    let secs_in_day = local.rem_euclid(86_400);
+    let hour = secs_in_day / 3600;
+    let minute = (secs_in_day % 3600) / 60;
+    format!("{day:02}.{month:02}.{year} в {hour:02}:{minute:02}")
+}
+
+/// Day bucket (local day index) used to insert date separators between messages.
 pub fn day_key(ts: i64) -> i64 {
-    ts.div_euclid(86_400)
+    (ts + local_offset_secs()).div_euclid(86_400)
 }
 
 /// Format a day bucket as a human-readable Russian separator label.

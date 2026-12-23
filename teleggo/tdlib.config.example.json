@@ -1,7 +1,0 @@
-{
-  "api_id": 0,
-  "api_hash": "your_api_hash_here",
-  "use_test_dc": false,
-  "database_directory": "tdlib_data",
-  "files_directory": "tdlib_files"
-}

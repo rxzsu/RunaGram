@@ -11,6 +11,8 @@ pub struct LottieStore {
     tgs_tx: mpsc::Sender<PathBuf>,
     tgs_rx: mpsc::Receiver<Result<(PathBuf, Vec<u8>), PathBuf>>,
     waker_slot: Arc<Mutex<Option<Waker>>>,
+    start_instant: std::time::Instant,
+    last_step: Option<std::time::Instant>,
 }
 
 impl Default for LottieStore {
@@ -52,6 +54,8 @@ impl Default for LottieStore {
             tgs_tx,
             tgs_rx,
             waker_slot,
+            start_instant: std::time::Instant::now(),
+            last_step: None,
         }
     }
 }
@@ -104,19 +108,27 @@ impl LottieStore {
         self.handles.get(path).and_then(Lottie::control)
     }
 
-    pub fn has_active(&self) -> bool {
-        self.handles.values().any(|h| h.control().is_some())
+    pub fn animation(&self, path: &Path) -> Option<Arc<rune::LottieAnimation>> {
+        self.handles.get(path).and_then(Lottie::animation).cloned()
     }
 
-    pub fn step_all(&self, now: f64) -> bool {
-        let mut animating = false;
-        for h in self.handles.values() {
-            if let Some(ctrl) = h.control() {
-                ctrl.step(now, false, true);
-                animating = true;
+    /// Steps only the currently visible Lottie animations at ~24 FPS using monotonic time.
+    /// `LottieControl::step` bumps `rev` directly so `canvas_with_live` repaints without
+    /// triggering a full UI tree rebuild.
+    pub fn step_visible<'a>(&mut self, paths: impl Iterator<Item = &'a Path>) {
+        let now_inst = std::time::Instant::now();
+        if let Some(prev) = self.last_step
+            && now_inst.duration_since(prev).as_millis() < 42
+        {
+            return;
+        }
+        self.last_step = Some(now_inst);
+        let elapsed = now_inst.duration_since(self.start_instant).as_secs_f64();
+        for p in paths {
+            if let Some(ctrl) = self.handles.get(p).and_then(Lottie::control) {
+                ctrl.step(elapsed, false, true);
             }
         }
-        animating
     }
 }
 

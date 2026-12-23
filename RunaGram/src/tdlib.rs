@@ -95,6 +95,11 @@ pub struct GiftItem {
     pub number: i32,
     pub is_upgraded: bool,
     pub is_tgs: bool,
+    pub is_private: bool,
+    pub date: i64,
+    pub text: String,
+    pub sender_user_id: Option<i64>,
+    pub sender_chat_id: Option<i64>,
     pub sticker_file_id: Option<i32>,
     pub sticker_path: Option<PathBuf>,
     pub thumb_file_id: Option<i32>,
@@ -150,6 +155,8 @@ pub struct ReactionInfo {
 pub struct ChatMessage {
     pub id: i64,
     pub chat_id: i64,
+    pub sender_user_id: Option<i64>,
+    pub sender_chat_id: Option<i64>,
     pub text: String,
     pub date: i64,
     pub is_outgoing: bool,
@@ -198,6 +205,7 @@ pub enum TdEvent {
     },
     UserIdentity {
         user_id: i64,
+        name: String,
         username: String,
         phone: String,
     },
@@ -650,6 +658,15 @@ fn parse_message(msg: &Value) -> Option<ChatMessage> {
         .and_then(|r| r.get("message_id"))
         .and_then(|v| v.as_i64())
         .filter(|&n| n != 0);
+    let sender = msg.get("sender_id");
+    let sender_user_id = sender
+        .filter(|s| s.get("@type").and_then(|v| v.as_str()) == Some("messageSenderUser"))
+        .and_then(|s| s.get("user_id"))
+        .and_then(|v| v.as_i64());
+    let sender_chat_id = sender
+        .filter(|s| s.get("@type").and_then(|v| v.as_str()) == Some("messageSenderChat"))
+        .and_then(|s| s.get("chat_id"))
+        .and_then(|v| v.as_i64());
     let reactions = msg
         .get("interaction_info")
         .map(extract_reactions)
@@ -657,6 +674,8 @@ fn parse_message(msg: &Value) -> Option<ChatMessage> {
     Some(ChatMessage {
         id,
         chat_id,
+        sender_user_id,
+        sender_chat_id,
         text,
         date,
         is_outgoing,
@@ -1020,6 +1039,15 @@ impl TdClient {
                                         status: format_user_status(st),
                                     });
                                 }
+                                let first = user
+                                    .get("first_name")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                let last = user
+                                    .get("last_name")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                let name = format!("{first} {last}").trim().to_string();
                                 let username = user
                                     .get("usernames")
                                     .and_then(|u| u.get("active_usernames"))
@@ -1038,9 +1066,10 @@ impl TdClient {
                                     .and_then(|v| v.as_str())
                                     .unwrap_or("")
                                     .to_string();
-                                if !username.is_empty() || !phone.is_empty() {
+                                if !name.is_empty() || !username.is_empty() || !phone.is_empty() {
                                     emit(TdEvent::UserIdentity {
                                         user_id,
+                                        name,
                                         username,
                                         phone,
                                     });
@@ -1442,6 +1471,35 @@ impl TdClient {
                                         .and_then(|t| t.get("file"))
                                         .map(extract_td_file)
                                         .unwrap_or((None, None, None));
+                                    let is_private = item
+                                        .get("is_private")
+                                        .and_then(|v| v.as_bool())
+                                        .unwrap_or(false);
+                                    let date = item
+                                        .get("date")
+                                        .and_then(|v| v.as_i64())
+                                        .unwrap_or(0);
+                                    let text = item
+                                        .get("text")
+                                        .and_then(|t| t.get("text"))
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string();
+                                    let sender = item.get("sender_id");
+                                    let sender_user_id = sender
+                                        .filter(|s| {
+                                            s.get("@type").and_then(|v| v.as_str())
+                                                == Some("messageSenderUser")
+                                        })
+                                        .and_then(|s| s.get("user_id"))
+                                        .and_then(|v| v.as_i64());
+                                    let sender_chat_id = sender
+                                        .filter(|s| {
+                                            s.get("@type").and_then(|v| v.as_str())
+                                                == Some("messageSenderChat")
+                                        })
+                                        .and_then(|s| s.get("chat_id"))
+                                        .and_then(|v| v.as_i64());
                                     gifts.push(GiftItem {
                                         id,
                                         title,
@@ -1450,6 +1508,11 @@ impl TdClient {
                                         number,
                                         is_upgraded,
                                         is_tgs,
+                                        is_private,
+                                        date,
+                                        text,
+                                        sender_user_id,
+                                        sender_chat_id,
                                         sticker_file_id,
                                         sticker_path,
                                         thumb_file_id,

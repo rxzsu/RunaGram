@@ -12,8 +12,7 @@ pub fn user_data_root() -> PathBuf {
 }
 
 /// Folders where shipped resources (DLLs, tdlib.config.json) are looked up, in order:
-/// `TELEGGO_RESOURCE_DIR` override, exe dir, cwd, repo sibling `teleggo/` (dev runs),
-/// user data dir.
+/// `TELEGGO_RESOURCE_DIR` override, exe dir, cwd, `RunaGram/`, user data dir.
 pub fn resource_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Ok(dir) = std::env::var("TELEGGO_RESOURCE_DIR") {
@@ -33,8 +32,8 @@ pub fn resource_dirs() -> Vec<PathBuf> {
                 }
             }
         }
-        // target/debug/runagram.exe -> <repo>/teleggo
-        dirs.push(dir.join("../../../teleggo"));
+        // target/debug/runagram.exe -> RunaGram/
+        dirs.push(dir.join("../.."));
     }
     if let Ok(entries) = std::fs::read_dir("vendor/tdlib") {
         for entry in entries.flatten() {
@@ -45,7 +44,7 @@ pub fn resource_dirs() -> Vec<PathBuf> {
         }
     }
     dirs.push(PathBuf::from("."));
-    dirs.push(PathBuf::from("../teleggo"));
+    dirs.push(PathBuf::from("RunaGram"));
     dirs.push(user_data_root());
     dirs
 }

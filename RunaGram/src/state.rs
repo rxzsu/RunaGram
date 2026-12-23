@@ -55,10 +55,12 @@ pub struct State {
     pub preloaded_chats: HashSet<i64>,
     pub user_statuses: HashMap<i64, String>,
     pub user_bios: HashMap<i64, String>,
+    pub user_names: HashMap<i64, String>,
     pub user_identities: HashMap<i64, (String, String)>,
     pub user_full_profiles: HashMap<i64, UserFullProfile>,
     pub group_full_profiles: HashMap<i64, GroupFullProfile>,
     pub gifts: HashMap<i64, (i32, Vec<GiftItem>)>,
+    pub selected_gift: Option<usize>,
     pub profile_tab: ProfileTab,
     pub profile_tab_items: HashMap<(i64, ProfileTab), Vec<ChatMessage>>,
     pub chat_actions: HashMap<i64, String>,
@@ -66,6 +68,7 @@ pub struct State {
     pub reply_to: Option<(i64, String)>,
     pub editing: Option<(i64, String)>,
     pub selected_msg: Option<i64>,
+    pub reply_highlight_msg: Option<(i64, std::time::Instant)>,
     pub profile_open: bool,
     pub chat_search_open: bool,
     pub chat_search_input: TextEdit,
@@ -120,10 +123,12 @@ impl Default for State {
             preloaded_chats: HashSet::new(),
             user_statuses: HashMap::new(),
             user_bios: HashMap::new(),
+            user_names: HashMap::new(),
             user_identities: HashMap::new(),
             user_full_profiles: HashMap::new(),
             group_full_profiles: HashMap::new(),
             gifts: HashMap::new(),
+            selected_gift: None,
             profile_tab: ProfileTab::Gifts,
             profile_tab_items: HashMap::new(),
             chat_actions: HashMap::new(),
@@ -131,6 +136,7 @@ impl Default for State {
             reply_to: None,
             editing: None,
             selected_msg: None,
+            reply_highlight_msg: None,
             profile_open: false,
             chat_search_open: false,
             chat_search_input: TextEdit::new(""),
@@ -252,6 +258,12 @@ impl State {
 
     pub fn drain_events(&mut self) -> bool {
         let mut changed = self.images.drain() | self.lottie.drain();
+        if let Some((_, at)) = self.reply_highlight_msg
+            && at.elapsed().as_secs_f32() >= 1.6
+        {
+            self.reply_highlight_msg = None;
+            changed = true;
+        }
         let Some(rx) = self.rx.as_ref() else {
             return changed;
         };
@@ -400,9 +412,13 @@ impl State {
             }
             TdEvent::UserIdentity {
                 user_id,
+                name,
                 username,
                 phone,
             } => {
+                if !name.is_empty() {
+                    self.user_names.insert(user_id, name);
+                }
                 let entry = self.user_identities.entry(user_id).or_default();
                 if !username.is_empty() {
                     entry.0 = username;
@@ -813,6 +829,34 @@ impl State {
         }
     }
 
+    pub fn sender_display_name(&self, msg: &ChatMessage) -> String {
+        if msg.is_outgoing {
+            return "Вы".into();
+        }
+        if let Some(uid) = msg.sender_user_id
+            && let Some(name) = self.user_names.get(&uid)
+            && !name.is_empty()
+        {
+            return name.clone();
+        }
+        if let Some(cid) = msg.sender_chat_id
+            && let Some(chat) = self.chats.get(&cid)
+        {
+            return chat.title.clone();
+        }
+        if let Some(chat) = self.chats.get(&msg.chat_id) {
+            return chat.title.clone();
+        }
+        "Сообщение".into()
+    }
+
+    pub fn jump_to_message(&mut self, msg_id: i64, tx: &mut Tx) {
+        self.reply_highlight_msg = Some((msg_id, std::time::Instant::now()));
+        let render_key = self.stable_msg_keys.get(&msg_id).copied().unwrap_or(msg_id);
+        tx.release_stick_bottom("messages");
+        tx.scroll_center_in("messages", format!("msg-{render_key}"));
+    }
+
     pub fn step_chat_search(&mut self, delta: isize, tx: &mut Tx) {
         let len = self.chat_search_matches.len();
         if len == 0 {
@@ -857,6 +901,8 @@ impl State {
             self.messages.entry(chat_id).or_default().push(ChatMessage {
                 id: temp_id,
                 chat_id,
+                sender_user_id: None,
+                sender_chat_id: None,
                 text: cap.to_string(),
                 date: now,
                 is_outgoing: true,
@@ -919,6 +965,7 @@ impl State {
     pub fn select_chat(&mut self, chat_id: i64) {
         self.selected_chat = Some(chat_id);
         self.selected_msg = None;
+        self.selected_gift = None;
         self.reply_to = None;
         self.editing = None;
         self.chat_search_open = false;
@@ -965,6 +1012,8 @@ impl State {
             self.messages.entry(chat_id).or_default().push(ChatMessage {
                 id: temp_id,
                 chat_id,
+                sender_user_id: None,
+                sender_chat_id: None,
                 text: body.clone(),
                 date: now,
                 is_outgoing: true,
