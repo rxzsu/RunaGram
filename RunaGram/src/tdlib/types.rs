@@ -248,6 +248,11 @@ pub enum TdEvent {
     },
     Me(MeProfile),
     AccountStatus(String),
+    ScopeNotif {
+        scope: String,
+        settings: ScopeNotif,
+    },
+    ScopeNotifSaved(String),
     ProxyActive(Option<String>),
     Error(String),
 }
@@ -271,4 +276,73 @@ pub enum AuthStateEvent {
     WaitOtherDeviceConfirmation(String),
     Ready,
     Closed,
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NotifScope {
+    Private,
+    Groups,
+    Channels,
+}
+
+impl NotifScope {
+    pub const ALL: [NotifScope; 3] = [
+        NotifScope::Private,
+        NotifScope::Groups,
+        NotifScope::Channels,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            NotifScope::Private => "private",
+            NotifScope::Groups => "groups",
+            NotifScope::Channels => "channels",
+        }
+    }
+
+    pub fn from_key(s: &str) -> Option<Self> {
+        match s {
+            "private" => Some(NotifScope::Private),
+            "groups" => Some(NotifScope::Groups),
+            "channels" => Some(NotifScope::Channels),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            NotifScope::Private => "Личные чаты",
+            NotifScope::Groups => "Группы",
+            NotifScope::Channels => "Каналы",
+        }
+    }
+
+    pub fn td_type(self) -> &'static str {
+        match self {
+            NotifScope::Private => "notificationSettingsScopePrivateChats",
+            NotifScope::Groups => "notificationSettingsScopeGroupChats",
+            NotifScope::Channels => "notificationSettingsScopeChannelChats",
+        }
+    }
+}
+
+/// Subset of TDLib `scopeNotificationSettings` exposed in the Notifications page.
+#[derive(Debug, Clone)]
+pub struct ScopeNotif {
+    pub mute_for: i64,
+    pub sound_id: i64,
+    pub show_preview: bool,
+    pub use_default_mute_stories: bool,
+    pub mute_stories: bool,
+    pub story_sound_id: i64,
+    pub show_story_poster: bool,
+    pub disable_pinned_message_notifications: bool,
+    pub disable_mention_notifications: bool,
+}
+
+impl ScopeNotif {
+    pub fn muted(&self) -> bool {
+        self.mute_for > 0
+    }
 }

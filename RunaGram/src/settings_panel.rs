@@ -1,5 +1,6 @@
 use crate::proxy::ProxyType;
 use crate::state::{SettingsTab, State, tg_blue};
+use crate::tdlib::NotifScope;
 use rune::tok::{self, Theme, motion};
 use rune::{
     BackdropBlur, Color, Edge, El, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit, TextStyle,
@@ -157,34 +158,48 @@ fn subpage(s: &State, tab: SettingsTab, t: Theme) -> El {
     match tab {
         SettingsTab::Root => root_page(t),
         SettingsTab::Account => account_page(s, t),
+        SettingsTab::Notifications => notifications_page(s, t),
+        SettingsTab::Appearance => appearance_page(s, t),
         SettingsTab::Proxy => proxy_page(s, t),
         SettingsTab::About => about_page(t),
     }
 }
 
 fn root_page(t: Theme) -> El {
+    let icon_color = Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xD2);
     let rows = vec![
         nav_row(
             "settings-nav-account",
             "Аккаунт",
-            person_icon(Color::WHITE),
-            Color::srgb_u8(0x0A, 0x84, 0xFF),
+            person_icon(icon_color),
             SettingsTab::Account,
+            t,
+        ),
+        nav_row(
+            "settings-nav-notifications",
+            "Уведомления",
+            bell_icon(icon_color),
+            SettingsTab::Notifications,
+            t,
+        ),
+        nav_row(
+            "settings-nav-appearance",
+            "Внешний вид",
+            sun_icon(icon_color),
+            SettingsTab::Appearance,
             t,
         ),
         nav_row(
             "settings-nav-proxy",
             "Прокси",
-            globe_icon(Color::WHITE),
-            Color::srgb_u8(0x30, 0xD1, 0x58),
+            globe_icon(icon_color),
             SettingsTab::Proxy,
             t,
         ),
         nav_row(
             "settings-nav-about",
             "О приложении",
-            info_icon(Color::WHITE),
-            Color::srgb_u8(0x8E, 0x8E, 0x93),
+            info_icon(icon_color),
             SettingsTab::About,
             t,
         ),
@@ -210,7 +225,6 @@ fn nav_row(
     key: &'static str,
     label: &str,
     icon: El,
-    tint: Color,
     tab: SettingsTab,
     t: Theme,
 ) -> El {
@@ -232,7 +246,8 @@ fn nav_row(
             el().size(30.0, 30.0)
                 .radius(8.0)
                 .continuous_corners()
-                .fill(tint)
+                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+                .border(1.0, hairline())
                 .center()
                 .child(icon),
         )
@@ -440,6 +455,138 @@ fn account_page(s: &State, t: Theme) -> El {
         ))
         .child(status_el)
         .child(save)
+}
+
+fn appearance_page(s: &State, t: Theme) -> El {
+    page_scroll()
+        .child(section(
+            "Интерфейс",
+            card_box(vec![
+                toggle_row(
+                    "pref-chat-time",
+                    "Время в списке чатов",
+                    s.prefs.show_chat_time,
+                    |s: &mut State| s.toggle_show_chat_time(),
+                    t,
+                ),
+                toggle_row(
+                    "pref-read-ticks",
+                    "Галочки прочтения",
+                    s.prefs.show_read_ticks,
+                    |s: &mut State| s.toggle_show_read_ticks(),
+                    t,
+                ),
+            ]),
+            t,
+        ))
+        .child(section(
+            "Подарки",
+            card_box(vec![toggle_row(
+                "pref-gift-animations",
+                "Анимации подарков",
+                s.prefs.gift_animations,
+                |s: &mut State| s.toggle_gift_animations(),
+                t,
+            )]),
+            t,
+        ))
+        .child(
+            text("Настройки применяются сразу и сохраняются локально.")
+                .font(SUB_13)
+                .color(t.text_secondary)
+                .ml(6.0),
+        )
+}
+
+fn notifications_page(s: &State, t: Theme) -> El {
+    let mut page = page_scroll();
+    for scope in NotifScope::ALL {
+        let rows = match s.settings.notifs.get(scope.key()) {
+            Some(n) => vec![
+                toggle_row(
+                    "notif-mute",
+                    "Уведомления",
+                    !n.muted(),
+                    move |s: &mut State| s.toggle_notif_mute(scope),
+                    t,
+                ),
+                toggle_row(
+                    "notif-preview",
+                    "Показывать текст",
+                    n.show_preview,
+                    move |s: &mut State| s.toggle_notif_preview(scope),
+                    t,
+                ),
+            ],
+            None => vec![
+                row()
+                    .key("notif-loading")
+                    .w_full()
+                    .h(50.0)
+                    .px(14.0)
+                    .center_y()
+                    .child(
+                        text("Загрузка…")
+                            .font(BODY_15)
+                            .color(t.text_secondary),
+                    ),
+            ],
+        };
+        page = page.child(section(scope.label(), card_box(rows), t));
+    }
+    page.child(
+        text("Применяется к уведомлениям Telegram на всех устройствах.")
+            .font(SUB_13)
+            .color(t.text_secondary)
+            .ml(6.0),
+    )
+}
+
+fn toggle_row<F: Fn(&mut State) + 'static>(
+    key: &'static str,
+    label: &str,
+    on: bool,
+    flip: F,
+    t: Theme,
+) -> El {
+    row()
+        .key(key)
+        .role("switch")
+        .label(label)
+        .checked(on)
+        .w_full()
+        .h(50.0)
+        .px(14.0)
+        .center_y()
+        .hover(row_hover())
+        .press(row_press())
+        .press_scale(0.99)
+        .motion(motion::SNAPPY)
+        .on_press(flip)
+        .child(text(label).font(ROW_15).color(t.text))
+        .child(el().grow(1.0))
+        .child(ios_switch(on))
+}
+
+fn ios_switch(on: bool) -> El {
+    let (w, h, k) = (46.0, 28.0, 24.0);
+    let inset = (h - k) / 2.0;
+    el().size(w, h)
+        .radius(h / 2.0)
+        .fill(if on {
+            Color::srgb_u8(0x34, 0xC7, 0x59)
+        } else {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x22)
+        })
+        .motion(motion::SNAPPY)
+        .child(
+            el().size(k, k)
+                .radius(k / 2.0)
+                .absolute(if on { w - k - inset } else { inset }, inset)
+                .fill(Color::WHITE)
+                .shadow(1.0, 3.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
+                .motion(motion::SNAPPY),
+        )
 }
 
 fn proxy_page(s: &State, t: Theme) -> El {
@@ -713,6 +860,37 @@ fn chevron_left(color: Color) -> El {
 fn chevron_right(color: Color) -> El {
     let s = Shape::new().stroke_svg("M8.0 4.0 L14.0 10.0 L8.0 16.0", 1.7, LineCap::Round, color);
     el().size(13.0, 16.0).shape(s)
+}
+
+fn bell_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M10.0 3.2 C7.2 3.2 5.4 5.2 5.4 8.0 L5.4 11.4 L4.2 13.8 L15.8 13.8 L14.6 11.4 L14.6 8.0 C14.6 5.2 12.8 3.2 10.0 3.2 Z",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M8.4 16.2 C8.8 17.0 9.4 17.4 10.0 17.4 C10.6 17.4 11.2 17.0 11.6 16.2", 1.4, LineCap::Round, color);
+    el().size(18.0, 18.0).shape(s)
+}
+
+fn sun_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M10.0 6.4 A3.6 3.6 0 1 0 10.0 13.6 A3.6 3.6 0 1 0 10.0 6.4",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M10.0 2.4 L10.0 4.0", 1.4, LineCap::Round, color)
+        .stroke_svg("M10.0 16.0 L10.0 17.6", 1.4, LineCap::Round, color)
+        .stroke_svg("M2.4 10.0 L4.0 10.0", 1.4, LineCap::Round, color)
+        .stroke_svg("M16.0 10.0 L17.6 10.0", 1.4, LineCap::Round, color)
+        .stroke_svg("M4.6 4.6 L5.8 5.8", 1.4, LineCap::Round, color)
+        .stroke_svg("M14.2 14.2 L15.4 15.4", 1.4, LineCap::Round, color)
+        .stroke_svg("M15.4 4.6 L14.2 5.8", 1.4, LineCap::Round, color)
+        .stroke_svg("M5.8 14.2 L4.6 15.4", 1.4, LineCap::Round, color);
+    el().size(18.0, 18.0).shape(s)
 }
 
 fn person_icon(color: Color) -> El {

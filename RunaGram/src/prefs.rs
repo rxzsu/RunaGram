@@ -1,0 +1,47 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
+
+fn yes() -> bool {
+    true
+}
+
+/// Local app preferences persisted to `prefs.json` in the user data directory.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppPrefs {
+    #[serde(default = "yes")]
+    pub show_chat_time: bool,
+    #[serde(default = "yes")]
+    pub show_read_ticks: bool,
+    #[serde(default = "yes")]
+    pub gift_animations: bool,
+}
+
+impl Default for AppPrefs {
+    fn default() -> Self {
+        Self {
+            show_chat_time: true,
+            show_read_ticks: true,
+            gift_animations: true,
+        }
+    }
+}
+
+pub fn prefs_path() -> PathBuf {
+    crate::paths::user_data_root().join("prefs.json")
+}
+
+pub fn load_prefs() -> AppPrefs {
+    let Ok(data) = fs::read_to_string(prefs_path()) else {
+        return AppPrefs::default();
+    };
+    serde_json::from_str(&data).unwrap_or_default()
+}
+
+pub fn save_prefs(prefs: &AppPrefs) -> Result<(), String> {
+    let dir = crate::paths::user_data_root();
+    fs::create_dir_all(&dir).map_err(|e| format!("Не удалось создать папку конфига: {e}"))?;
+    let data =
+        serde_json::to_string_pretty(prefs).map_err(|e| format!("Ошибка сериализации: {e}"))?;
+    fs::write(prefs_path(), data).map_err(|e| format!("Ошибка записи prefs.json: {e}"))
+}

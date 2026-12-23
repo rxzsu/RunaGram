@@ -767,6 +767,48 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             events.push(TdEvent::PublicChatsFound { chat_ids });
                         }
                     }
+                    Some("scopeNotificationSettings") => {
+                        if let Some(scope) = val
+                            .get("@extra")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.strip_prefix("notif:"))
+                            .map(str::to_string)
+                        {
+                            let settings = ScopeNotif {
+                                mute_for: val.get("mute_for").and_then(|v| v.as_i64()).unwrap_or(0),
+                                sound_id: val.get("sound_id").and_then(|v| v.as_i64()).unwrap_or(0),
+                                show_preview: val
+                                    .get("show_preview")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(true),
+                                use_default_mute_stories: val
+                                    .get("use_default_mute_stories")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false),
+                                mute_stories: val
+                                    .get("mute_stories")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false),
+                                story_sound_id: val
+                                    .get("story_sound_id")
+                                    .and_then(|v| v.as_i64())
+                                    .unwrap_or(0),
+                                show_story_poster: val
+                                    .get("show_story_poster")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(true),
+                                disable_pinned_message_notifications: val
+                                    .get("disable_pinned_message_notifications")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false),
+                                disable_mention_notifications: val
+                                    .get("disable_mention_notifications")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false),
+                            };
+                            events.push(TdEvent::ScopeNotif { scope, settings });
+                        }
+                    }
                     Some("user") => {
                         if val.get("@extra").and_then(|v| v.as_str()) == Some("me")
                             && let Some(me) = parse_me(val)
@@ -810,6 +852,9 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                         let extra = val.get("@extra").and_then(|v| v.as_str());
                         if matches!(extra, Some("setName" | "setBio" | "setUsername")) {
                             events.push(TdEvent::AccountStatus("Сохранено".into()));
+                        }
+                        if let Some(scope) = extra.and_then(|s| s.strip_prefix("notif_set:")) {
+                            events.push(TdEvent::ScopeNotifSaved(scope.to_string()));
                         }
                     }
                     Some("error") => {

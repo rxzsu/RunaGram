@@ -13,6 +13,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("proxy", proxy_scene),
     ("settings", settings_scene),
     ("settings-root", settings_root_scene),
+    ("notifications", notifications_scene),
+    ("appearance", appearance_scene),
     ("about", about_scene),
 ];
 
@@ -85,6 +87,36 @@ fn about_scene(s: &mut State) {
 fn settings_root_scene(s: &mut State) {
     demo_chats(s);
     s.open_settings(SettingsTab::Root);
+}
+
+fn notifications_scene(s: &mut State) {
+    demo_chats(s);
+    s.open_settings(SettingsTab::Notifications);
+    for scope in crate::tdlib::NotifScope::ALL {
+        s.settings.notifs.insert(
+            scope.key().into(),
+            crate::tdlib::ScopeNotif {
+                mute_for: if scope == crate::tdlib::NotifScope::Groups {
+                    2_147_483_647
+                } else {
+                    0
+                },
+                sound_id: -1,
+                show_preview: scope != crate::tdlib::NotifScope::Channels,
+                use_default_mute_stories: false,
+                mute_stories: false,
+                story_sound_id: -1,
+                show_story_poster: true,
+                disable_pinned_message_notifications: false,
+                disable_mention_notifications: false,
+            },
+        );
+    }
+}
+
+fn appearance_scene(s: &mut State) {
+    demo_chats(s);
+    s.open_settings(SettingsTab::Appearance);
 }
 
 fn demo_chats(s: &mut State) {

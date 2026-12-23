@@ -6,6 +6,7 @@ mod format;
 mod media;
 mod overlays;
 mod paths;
+mod prefs;
 mod profile_panel;
 mod proxy;
 mod settings_panel;
@@ -144,7 +145,9 @@ fn main() {
             changed = true;
         }
         changed |= s.drain_events();
-        let gifts_open = s.profile.open && s.profile.profile_tab == tdlib::ProfileTab::Gifts;
+        let gifts_open = s.profile.open
+            && s.profile.profile_tab == tdlib::ProfileTab::Gifts
+            && s.prefs.gift_animations;
         let gift_path = |idx: Option<usize>| {
             idx.and_then(|idx| {
                 let chat_id = s.chat.selected_chat?;

@@ -410,6 +410,16 @@ impl State {
             TdEvent::AccountStatus(msg) => {
                 self.settings.status = msg;
             }
+            TdEvent::ScopeNotif { scope, settings } => {
+                self.settings.notifs.insert(scope, settings);
+            }
+            TdEvent::ScopeNotifSaved(scope) => {
+                if let Some(td) = &self.td
+                    && let Some(sc) = NotifScope::from_key(&scope)
+                {
+                    td.get_scope_notification_settings(sc);
+                }
+            }
             TdEvent::ProxyActive(active) => {
                 self.proxy.active = active;
                 self.proxy.loaded = true;

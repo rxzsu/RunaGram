@@ -212,12 +212,12 @@ fn chat_row_view(s: &State, id: i64) -> El {
                 .truncate(),
         ),
     );
-    if chat.last_message_outgoing && typing.is_none() {
+    if s.prefs.show_read_ticks && chat.last_message_outgoing && typing.is_none() {
         let read = chat.last_message_id > 0
             && chat.last_read_outbox_message_id >= chat.last_message_id;
         title_row = title_row.child(tg_checkmarks(read, tg_blue()));
     }
-    if !time_label.is_empty() {
+    if s.prefs.show_chat_time && !time_label.is_empty() {
         title_row = title_row.child(text(time_label).font(type_::LABEL).color(time_color));
     }
     let preview_text = typing

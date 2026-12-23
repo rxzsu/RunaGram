@@ -99,6 +99,34 @@ impl TdClient {
         }));
     }
 
+    pub fn get_scope_notification_settings(&self, scope: NotifScope) {
+        self.send_json(json!({
+            "@type": "getScopeNotificationSettings",
+            "@extra": format!("notif:{}", scope.key()),
+            "scope": { "@type": scope.td_type() }
+        }));
+    }
+
+    pub fn set_scope_notification_settings(&self, scope: NotifScope, s: &ScopeNotif) {
+        self.send_json(json!({
+            "@type": "setScopeNotificationSettings",
+            "@extra": format!("notif_set:{}", scope.key()),
+            "scope": { "@type": scope.td_type() },
+            "notification_settings": {
+                "@type": "scopeNotificationSettings",
+                "mute_for": s.mute_for,
+                "sound_id": s.sound_id,
+                "show_preview": s.show_preview,
+                "use_default_mute_stories": s.use_default_mute_stories,
+                "mute_stories": s.mute_stories,
+                "story_sound_id": s.story_sound_id,
+                "show_story_poster": s.show_story_poster,
+                "disable_pinned_message_notifications": s.disable_pinned_message_notifications,
+                "disable_mention_notifications": s.disable_mention_notifications
+            }
+        }));
+    }
+
     pub fn get_proxies(&self) {
         self.send_json(json!({
             "@type": "getProxies",

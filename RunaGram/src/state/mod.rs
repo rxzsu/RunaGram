@@ -8,9 +8,10 @@ mod sidebar;
 
 use crate::media::{ImageCache, LottieStore};
 use crate::proxy::{self as proxy_settings, ProxyType};
+use crate::prefs::AppPrefs;
 use crate::tdlib::{
-    ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, GroupFullProfile, MeProfile, ProfileTab,
-    TdClient, TdEvent, UserFullProfile,
+    ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, GroupFullProfile, MeProfile, NotifScope,
+    ProfileTab, ScopeNotif, TdClient, TdEvent, UserFullProfile,
 };
 use rune::{Color, Live, TextEdit, Waker};
 use std::collections::{HashMap, HashSet};
@@ -156,6 +157,8 @@ pub enum SettingsTab {
     #[default]
     Root,
     Account,
+    Notifications,
+    Appearance,
     Proxy,
     About,
 }
@@ -165,6 +168,8 @@ impl SettingsTab {
         match self {
             SettingsTab::Root => "Настройки",
             SettingsTab::Account => "Аккаунт",
+            SettingsTab::Notifications => "Уведомления",
+            SettingsTab::Appearance => "Внешний вид",
             SettingsTab::Proxy => "Прокси",
             SettingsTab::About => "О приложении",
         }
@@ -174,6 +179,8 @@ impl SettingsTab {
         match self {
             SettingsTab::Root => "root",
             SettingsTab::Account => "account",
+            SettingsTab::Notifications => "notifications",
+            SettingsTab::Appearance => "appearance",
             SettingsTab::Proxy => "proxy",
             SettingsTab::About => "about",
         }
@@ -193,6 +200,7 @@ pub struct SettingsState {
     pub username_loaded: bool,
     pub bio_loaded: bool,
     pub status: String,
+    pub notifs: HashMap<String, ScopeNotif>,
 }
 
 impl Default for SettingsState {
@@ -210,6 +218,7 @@ impl Default for SettingsState {
             username_loaded: false,
             bio_loaded: false,
             status: String::new(),
+            notifs: HashMap::new(),
         }
     }
 }
@@ -257,6 +266,7 @@ pub struct State {
     pub media: MediaState,
     pub settings: SettingsState,
     pub proxy: ProxyState,
+    pub prefs: AppPrefs,
 }
 
 impl Default for State {
@@ -274,6 +284,7 @@ impl Default for State {
             media: MediaState::default(),
             settings: SettingsState::default(),
             proxy: ProxyState::default(),
+            prefs: crate::prefs::load_prefs(),
         }
     }
 }

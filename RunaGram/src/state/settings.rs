@@ -8,8 +8,9 @@ impl State {
         self.settings.status.clear();
         match tab {
             SettingsTab::Account => self.load_account(),
+            SettingsTab::Notifications => self.load_notifs(),
             SettingsTab::Proxy => self.load_proxies(),
-            SettingsTab::Root | SettingsTab::About => {}
+            SettingsTab::Root | SettingsTab::Appearance | SettingsTab::About => {}
         }
     }
 
@@ -20,8 +21,9 @@ impl State {
         self.settings.status.clear();
         match tab {
             SettingsTab::Account => self.load_account(),
+            SettingsTab::Notifications => self.load_notifs(),
             SettingsTab::Proxy => self.load_proxies(),
-            SettingsTab::Root | SettingsTab::About => {}
+            SettingsTab::Root | SettingsTab::Appearance | SettingsTab::About => {}
         }
     }
 
@@ -50,6 +52,57 @@ impl State {
         if let Some(td) = &self.td {
             td.get_proxies();
         }
+    }
+
+    pub fn load_notifs(&mut self) {
+        if let Some(td) = &self.td {
+            for scope in NotifScope::ALL {
+                td.get_scope_notification_settings(scope);
+            }
+        }
+    }
+
+    pub fn toggle_notif_mute(&mut self, scope: NotifScope) {
+        let Some(cur) = self.settings.notifs.get(scope.key()).cloned() else {
+            return;
+        };
+        let mut next = cur.clone();
+        next.mute_for = if cur.muted() { 0 } else { 2_147_483_647 };
+        self.settings
+            .notifs
+            .insert(scope.key().to_string(), next.clone());
+        if let Some(td) = &self.td {
+            td.set_scope_notification_settings(scope, &next);
+        }
+    }
+
+    pub fn toggle_notif_preview(&mut self, scope: NotifScope) {
+        let Some(cur) = self.settings.notifs.get(scope.key()).cloned() else {
+            return;
+        };
+        let mut next = cur.clone();
+        next.show_preview = !cur.show_preview;
+        self.settings
+            .notifs
+            .insert(scope.key().to_string(), next.clone());
+        if let Some(td) = &self.td {
+            td.set_scope_notification_settings(scope, &next);
+        }
+    }
+
+    pub fn toggle_show_chat_time(&mut self) {
+        self.prefs.show_chat_time = !self.prefs.show_chat_time;
+        let _ = crate::prefs::save_prefs(&self.prefs);
+    }
+
+    pub fn toggle_show_read_ticks(&mut self) {
+        self.prefs.show_read_ticks = !self.prefs.show_read_ticks;
+        let _ = crate::prefs::save_prefs(&self.prefs);
+    }
+
+    pub fn toggle_gift_animations(&mut self) {
+        self.prefs.gift_animations = !self.prefs.gift_animations;
+        let _ = crate::prefs::save_prefs(&self.prefs);
     }
 
     pub fn save_account(&mut self) {
