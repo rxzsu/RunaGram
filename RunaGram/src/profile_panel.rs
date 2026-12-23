@@ -4,8 +4,8 @@ use crate::state::{State, tg_blue};
 use crate::tdlib::{ChatMessage, GiftItem, ProfileTab};
 use rune::tok::{Theme, motion, type_};
 use rune::{
-    Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, Transition, VectorFit, col, el,
-    lottie_fit, open_path, row, text,
+    Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, Transition, col, el, open_path,
+    row, text,
 };
 
 pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
@@ -383,6 +383,7 @@ fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
     if list.is_empty() {
         return empty_state("Подарков пока нет", t);
     }
+    s.media.lottie.begin_visible_frame();
     let row_count = list.len().div_ceil(5);
     col()
         .key(format!("gifts-vgrid-{chat_id}"))
@@ -415,19 +416,13 @@ fn gifts_grid(s: &State, t: Theme, chat_id: i64) -> El {
 }
 
 fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
-    let is_live = s.profile.hover_gift == Some(idx);
-    let visual = if is_live
-        && let Some(p) = &g.sticker_path
+    if let Some(p) = &g.sticker_path {
+        s.media.lottie.note_visible(p);
+    }
+    let visual = if let Some(p) = &g.sticker_path
         && let Some(pix) = s.media.lottie.pixels(p)
     {
         el().size(64.0, 64.0).pixels_fit(pix, SurfaceFit::Fit)
-    } else if is_live
-        && let Some(p) = &g.sticker_path
-        && s.media.lottie.is_raster_failed(p)
-        && let Some(ctrl) = s.media.lottie.control(p)
-    {
-        el().size(64.0, 64.0)
-            .child(lottie_fit(&ctrl, VectorFit::Contain).w_full().h_full())
     } else if let Some(p) = &g.thumb_path
         && let Some(decoded) = s.media.images.get(p, true).or_else(|| s.media.images.get(p, false))
     {
@@ -440,7 +435,10 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
             .center()
             .child(text(g.emoji.clone()).font(type_::TITLE).color(t.text))
     };
-    let live = is_live && g.sticker_path.is_some();
+    let live = g
+        .sticker_path
+        .as_ref()
+        .is_some_and(|p| s.media.lottie.pixels(p).is_some());
     let visual = visual.key(if live {
         "gift-visual-live"
     } else {
@@ -481,13 +479,6 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
         .center()
         .on_press(move |s: &mut State| {
             s.profile.selected_gift = Some(idx);
-        })
-        .on_hover_change(move |s: &mut State, inside, _tx| {
-            if inside {
-                s.profile.hover_gift = Some(idx);
-            } else if s.profile.hover_gift == Some(idx) {
-                s.profile.hover_gift = None;
-            }
         })
         .child(visual)
         .child(

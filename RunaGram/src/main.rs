@@ -149,11 +149,8 @@ fn main() {
             .and_then(|g| g.sticker_path.clone())
         };
         let (gift_changed, gift_active) = if gifts_open {
-            s.media
-                .lottie
-                .sync_and_step(gift_path(s.profile.selected_gift), gift_path(s.profile.hover_gift))
+            s.media.lottie.sync_and_step(gift_path(s.profile.selected_gift))
         } else {
-            s.profile.hover_gift = None;
             (s.media.lottie.clear_live(), false)
         };
         changed |= gift_changed;

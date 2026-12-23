@@ -9,15 +9,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
-/// Maximum number of gift animations stepped at once (modal gift + hovered grid card).
-const MAX_LIVE_LOTTIES: usize = 2;
+/// Maximum number of gift animations running at once (visible grid cards or modal gift).
+const MAX_LIVE_LOTTIES: usize = 15;
 /// Maximum number of parsed animations kept in memory; off-screen ones are evicted.
 const MAX_LOTTIE_HANDLES: usize = 16;
 /// Gifts include heavy 512x512 Lottie models; default limit (131072) rejects some of them.
 const GIFT_MAX_TOTAL_VERTICES: usize = 524_288;
-/// Rasterized gift frame max side (px) and playback cadence.
-const RASTER_MAX_SIDE: f32 = 128.0;
-const RASTER_FPS: f32 = 30.0;
+/// Rasterized gift frame max side (px) and playback cadence per context.
+const RASTER_GRID_SIDE: f32 = 64.0;
+const RASTER_MODAL_SIDE: f32 = 128.0;
+const RASTER_GRID_FPS: f32 = 24.0;
+const RASTER_MODAL_FPS: f32 = 30.0;
 
 enum RasterMsg {
     Ready(PathBuf),
@@ -40,6 +42,8 @@ pub struct LottieStore {
     waker_slot: Arc<Mutex<Option<Waker>>>,
     start_instant: std::time::Instant,
     last_step: Option<std::time::Instant>,
+    /// Gift sticker paths mounted by the last view build (visible virtual rows).
+    visible: Mutex<Vec<PathBuf>>,
     /// Paths currently stepped and rendered live.
     live: Vec<PathBuf>,
     /// Whether each live handle is parsed and ready to render (aligned with `live`).
@@ -97,6 +101,7 @@ impl Default for LottieStore {
             waker_slot,
             start_instant: std::time::Instant::now(),
             last_step: None,
+            visible: Mutex::new(Vec::new()),
             live: Vec::new(),
             live_ready: Vec::new(),
             raster_pixels: HashMap::new(),
@@ -175,6 +180,22 @@ impl LottieStore {
         self.controls.get(path).cloned()
     }
 
+    /// Resets the list of mounted gift cards. Called at the start of `gifts_grid`.
+    pub fn begin_visible_frame(&self) {
+        if let Ok(mut g) = self.visible.lock() {
+            g.clear();
+        }
+    }
+
+    /// Records a gift card built by the virtualized grid (visible rows only).
+    pub fn note_visible(&self, path: &Path) {
+        if let Ok(mut g) = self.visible.lock()
+            && !g.iter().any(|p| p == path)
+        {
+            g.push(path.to_path_buf());
+        }
+    }
+
     /// Rasterized frames for `path` once the first frame has been produced.
     pub fn pixels(&self, path: &Path) -> Option<&Pixels> {
         if self.raster_ready.contains(path) {
@@ -188,7 +209,7 @@ impl LottieStore {
         self.raster_failed.contains(path)
     }
 
-    fn start_raster(&mut self, path: &Path) {
+    fn start_raster(&mut self, path: &Path, max_side: f32, target_fps: f32) {
         if self.raster_workers.contains_key(path)
             || self.raster_ready.contains(path)
             || self.raster_failed.contains(path)
@@ -203,7 +224,15 @@ impl LottieStore {
         let tx = self.raster_tx.clone();
         let waker_slot = Arc::clone(&self.waker_slot);
         std::thread::spawn(move || {
-            raster_worker(&path_owned, &pixels, &stop_thread, &tx, &waker_slot);
+            raster_worker(
+                &path_owned,
+                &pixels,
+                &stop_thread,
+                &tx,
+                &waker_slot,
+                max_side,
+                target_fps,
+            );
         });
         self.raster_workers
             .insert(path.to_path_buf(), RasterWorker { stop });
@@ -215,20 +244,22 @@ impl LottieStore {
         }
     }
 
-    /// Recomputes the live set (open gift modal + hovered grid card, at most two animations),
-    /// lazily loads only those, evicts off-screen handles and steps them at ~30 FPS.
-    /// Returns `(changed, active)`: `changed` means the view should be rebuilt (live set or
-    /// ready state changed); `active` means a frame wake should be scheduled to keep
-    /// stepping/loading animations.
-    pub fn sync_and_step(
-        &mut self,
-        modal: Option<PathBuf>,
-        hovered: Option<PathBuf>,
-    ) -> (bool, bool) {
+    /// Recomputes the live set (open gift modal, otherwise all visible grid cards up to
+    /// `MAX_LIVE_LOTTIES`), starts/stops background raster workers, and steps Rune vector
+    /// fallbacks for unsupported animations. Returns `(changed, active)`.
+    pub fn sync_and_step(&mut self, modal: Option<PathBuf>) -> (bool, bool) {
         let mut desired: Vec<PathBuf> = Vec::with_capacity(MAX_LIVE_LOTTIES);
-        for p in [modal, hovered].into_iter().flatten() {
-            if desired.len() < MAX_LIVE_LOTTIES && !desired.iter().any(|d| d == &p) {
-                desired.push(p);
+        let modal_active = modal.is_some();
+        if let Some(m) = modal {
+            desired.push(m);
+        } else if let Ok(g) = self.visible.lock() {
+            for p in g.iter() {
+                if desired.len() >= MAX_LIVE_LOTTIES {
+                    break;
+                }
+                if !desired.iter().any(|d| d == p) {
+                    desired.push(p.clone());
+                }
             }
         }
         let mut changed = desired != self.live;
@@ -250,9 +281,16 @@ impl LottieStore {
             self.live_ready = vec![false; self.live.len()];
         }
         let live_snapshot = self.live.clone();
+        let (side, fps) = if modal_active {
+            (RASTER_MODAL_SIDE, RASTER_MODAL_FPS)
+        } else {
+            (RASTER_GRID_SIDE, RASTER_GRID_FPS)
+        };
         for p in &live_snapshot {
             if self.raster_failed.contains(p) {
-                if !self.handles.contains_key(p)
+                // Vector fallback is only worth its CPU for the single modal gift.
+                if modal_active
+                    && !self.handles.contains_key(p)
                     && !self.pending_tgs.contains(p)
                     && !self.failed.contains(p)
                 {
@@ -260,11 +298,12 @@ impl LottieStore {
                     let _ = self.tgs_tx.send(p.clone());
                 }
             } else {
-                self.start_raster(p);
+                self.start_raster(p, side, fps);
             }
         }
-        for p in &self.live {
-            if self.raster_failed.contains(p)
+        for p in &live_snapshot {
+            if modal_active
+                && self.raster_failed.contains(p)
                 && !self.controls.contains_key(p)
                 && let Some(ctrl) = self.handles.get(p).and_then(Lottie::control)
             {
@@ -288,12 +327,13 @@ impl LottieStore {
             self.live_ready = ready_now;
             changed = true;
         }
-        let active = self.live.iter().any(|p| {
-            self.raster_failed.contains(p)
-                && (self.controls.contains_key(p)
-                    || self.pending_tgs.contains(p)
-                    || self.handles.get(p).is_some_and(|h| h.is_pending()))
-        });
+        let active = modal_active
+            && self.live.iter().any(|p| {
+                self.raster_failed.contains(p)
+                    && (self.controls.contains_key(p)
+                        || self.pending_tgs.contains(p)
+                        || self.handles.get(p).is_some_and(|h| h.is_pending()))
+            });
         self.evict_handles();
         self.step_live();
         (changed, active)
@@ -307,6 +347,9 @@ impl LottieStore {
             || !self.raster_ready.is_empty();
         self.live.clear();
         self.live_ready.clear();
+        if let Ok(mut g) = self.visible.lock() {
+            g.clear();
+        }
         for (_, w) in self.raster_workers.drain() {
             w.stop.store(true, Ordering::Relaxed);
         }
@@ -405,6 +448,8 @@ fn raster_worker(
     stop: &AtomicBool,
     tx: &mpsc::Sender<RasterMsg>,
     waker_slot: &Arc<Mutex<Option<Waker>>>,
+    max_side: f32,
+    target_fps: f32,
 ) {
     let wake = || {
         if let Some(w) = waker_slot.lock().ok().and_then(|g| g.clone()) {
@@ -448,13 +493,13 @@ fn raster_worker(
         fail();
         return;
     }
-    let max_side = anim.width.max(anim.height).max(1) as f32;
-    let scale = (RASTER_MAX_SIDE / max_side).min(1.0);
+    let native_side = anim.width.max(anim.height).max(1) as f32;
+    let scale = (max_side / native_side).min(1.0);
     let cfg = RenderConfig::new(Rgba8::TRANSPARENT, scale);
     let fps = if anim.frame_rate > 0.0 {
         anim.frame_rate
     } else {
-        RASTER_FPS
+        target_fps
     };
     let mut first = true;
     let start = std::time::Instant::now();
@@ -483,11 +528,11 @@ fn raster_worker(
                 return;
             }
         }
-        let next = (elapsed * RASTER_FPS).floor() + 1.0;
-        let target = next / RASTER_FPS;
+        let next = (elapsed * target_fps).floor() + 1.0;
+        let target = next / target_fps;
         let wait = target - start.elapsed().as_secs_f32();
         if wait > 0.0 {
-            std::thread::sleep(Duration::from_secs_f32(wait.min(0.033)));
+            std::thread::sleep(Duration::from_secs_f32(wait.min(0.042)));
         }
     }
 }
