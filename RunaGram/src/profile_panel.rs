@@ -171,11 +171,19 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         .pb(28.0);
 
     if !bio.is_empty() {
-        content = content.child(info_card("О себе", bio, info_icon(t.text_secondary), t, false));
+        content = content.child(info_card(
+            "profile-info-bio",
+            "О себе",
+            bio,
+            info_icon(t.text_secondary),
+            t,
+            false,
+        ));
     }
     if !phone.is_empty() {
         let formatted = format_phone(phone);
         content = content.child(info_card(
+            "profile-info-phone",
             "Телефон",
             &formatted,
             phone_icon(t.text_secondary),
@@ -185,6 +193,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     }
     if !username.is_empty() {
         content = content.child(info_card(
+            "profile-info-username",
             "Имя пользователя",
             &format!("@{username}"),
             at_icon(t.text_secondary),
@@ -194,6 +203,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     }
     if !birthdate.is_empty() {
         content = content.child(info_card(
+            "profile-info-birthdate",
             "День рождения",
             birthdate,
             cake_icon(t.text_secondary),
@@ -240,7 +250,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                 .on_press(move |s: &mut State| s.set_profile_tab(tab)),
         );
     }
-    content = content.child(row().w_full().center().child(tab_bar));
+    content = content.child(row().key("profile-tabs-row").w_full().center().child(tab_bar));
 
     let tab_content = match s.profile.profile_tab {
         ProfileTab::Gifts => gifts_grid(s, t, chat_id),
@@ -249,7 +259,13 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         ProfileTab::Voice => voice_list(s, t, chat_id),
         ProfileTab::Links => links_list(s, t, chat_id),
     };
-    content = content.child(tab_content);
+    content = content.child(
+        col()
+            .key(format!("profile-tab-content-{}", s.profile.profile_tab.key()))
+            .w_full()
+            .min_w(0.0)
+            .child(tab_content),
+    );
 
     Some(
         col()
@@ -312,8 +328,9 @@ fn action_card(key: &'static str, label: &'static str, icon: El, t: Theme, close
     }
 }
 
-fn info_card(label: &str, value: &str, icon: El, t: Theme, accent: bool) -> El {
+fn info_card(key: &'static str, label: &str, value: &str, icon: El, t: Theme, accent: bool) -> El {
     row()
+        .key(key)
         .w_full()
         .min_w(0.0)
         .px(16.0)
@@ -421,6 +438,12 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
             .center()
             .child(text(g.emoji.clone()).font(type_::TITLE).color(t.text))
     };
+    let live = s.profile.hover_gift == Some(idx) && g.sticker_path.is_some();
+    let visual = visual.key(if live {
+        "gift-visual-live"
+    } else {
+        "gift-visual-static"
+    });
 
     let badge = if g.is_upgraded && g.number > 0 {
         format!("#{}", g.number)
