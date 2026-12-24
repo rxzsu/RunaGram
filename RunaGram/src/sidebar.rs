@@ -81,7 +81,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                         .motion(motion::SNAPPY)
                         .center()
                         .child(text("Настройки").font(type_::LABEL).color(t.text_secondary))
-                        .on_press(|s: &mut State| s.open_settings(SettingsTab::Root)),
+                        .on_press(|s: &mut State| s.open_settings(SettingsTab::Account)),
                 ),
         )
         .child(

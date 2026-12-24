@@ -12,7 +12,6 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("gift", gift_scene),
     ("proxy", proxy_scene),
     ("settings", settings_scene),
-    ("settings-root", settings_root_scene),
     ("notifications", notifications_scene),
     ("appearance", appearance_scene),
     ("about", about_scene),
@@ -82,11 +81,6 @@ fn settings_scene(s: &mut State) {
 fn about_scene(s: &mut State) {
     demo_chats(s);
     s.open_settings(SettingsTab::About);
-}
-
-fn settings_root_scene(s: &mut State) {
-    demo_chats(s);
-    s.open_settings(SettingsTab::Root);
 }
 
 fn notifications_scene(s: &mut State) {

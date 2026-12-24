@@ -155,10 +155,9 @@ pub struct MediaState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsTab {
     #[default]
-    Root,
     Account,
-    Notifications,
     Appearance,
+    Notifications,
     Proxy,
     About,
 }
@@ -166,21 +165,29 @@ pub enum SettingsTab {
 impl SettingsTab {
     pub fn label(self) -> &'static str {
         match self {
-            SettingsTab::Root => "Настройки",
             SettingsTab::Account => "Аккаунт",
-            SettingsTab::Notifications => "Уведомления",
             SettingsTab::Appearance => "Внешний вид",
+            SettingsTab::Notifications => "Уведомления",
             SettingsTab::Proxy => "Прокси",
             SettingsTab::About => "О приложении",
         }
     }
 
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            SettingsTab::Account => "Профиль и данные вашего Telegram-аккаунта",
+            SettingsTab::Appearance => "Как интерфейс выглядит и ведёт себя",
+            SettingsTab::Notifications => "Уведомления по типам чатов из Telegram",
+            SettingsTab::Proxy => "Подключение к Telegram через SOCKS5, HTTP или MTProto",
+            SettingsTab::About => "Версия и информация о сборке",
+        }
+    }
+
     pub fn key(self) -> &'static str {
         match self {
-            SettingsTab::Root => "root",
             SettingsTab::Account => "account",
-            SettingsTab::Notifications => "notifications",
             SettingsTab::Appearance => "appearance",
+            SettingsTab::Notifications => "notifications",
             SettingsTab::Proxy => "proxy",
             SettingsTab::About => "about",
         }
@@ -190,7 +197,6 @@ impl SettingsTab {
 pub struct SettingsState {
     pub open: bool,
     pub tab: SettingsTab,
-    pub nav_back: bool,
     pub me: Option<MeProfile>,
     pub first_input: TextEdit,
     pub last_input: TextEdit,
@@ -207,8 +213,7 @@ impl Default for SettingsState {
     fn default() -> Self {
         Self {
             open: false,
-            tab: SettingsTab::Root,
-            nav_back: false,
+            tab: SettingsTab::Account,
             me: None,
             first_input: TextEdit::new(""),
             last_input: TextEdit::new(""),

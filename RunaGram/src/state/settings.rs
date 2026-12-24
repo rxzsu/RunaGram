@@ -4,34 +4,26 @@ impl State {
     pub fn open_settings(&mut self, tab: SettingsTab) {
         self.settings.open = true;
         self.settings.tab = tab;
-        self.settings.nav_back = false;
         self.settings.status.clear();
         match tab {
             SettingsTab::Account => self.load_account(),
             SettingsTab::Notifications => self.load_notifs(),
             SettingsTab::Proxy => self.load_proxies(),
-            SettingsTab::Root | SettingsTab::Appearance | SettingsTab::About => {}
+            SettingsTab::Appearance | SettingsTab::About => {}
         }
     }
 
-    /// iOS-style push navigation from the root list to a subpage.
-    pub fn settings_nav(&mut self, tab: SettingsTab) {
+    pub fn select_settings_tab(&mut self, tab: SettingsTab) {
+        if self.settings.tab != tab {
+            self.settings.status.clear();
+        }
         self.settings.tab = tab;
-        self.settings.nav_back = false;
-        self.settings.status.clear();
         match tab {
             SettingsTab::Account => self.load_account(),
             SettingsTab::Notifications => self.load_notifs(),
             SettingsTab::Proxy => self.load_proxies(),
-            SettingsTab::Root | SettingsTab::Appearance | SettingsTab::About => {}
+            SettingsTab::Appearance | SettingsTab::About => {}
         }
-    }
-
-    /// iOS-style back navigation from a subpage to the root list.
-    pub fn settings_back(&mut self) {
-        self.settings.tab = SettingsTab::Root;
-        self.settings.nav_back = true;
-        self.settings.status.clear();
     }
 
     pub fn close_settings(&mut self) {
