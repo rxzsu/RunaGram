@@ -367,6 +367,22 @@ impl TdClient {
         }));
     }
 
+    pub fn log_out(&self) {
+        self.send_json(json!({
+            "@type": "logOut",
+            "@extra": "logout"
+        }));
+    }
+
+    pub fn delete_account(&self, password: &str) {
+        self.send_json(json!({
+            "@type": "deleteAccount",
+            "reason": "RunaGram settings",
+            "password": password,
+            "@extra": "delete_account"
+        }));
+    }
+
     pub fn get_proxies(&self) {
         self.send_json(json!({
             "@type": "getProxies",

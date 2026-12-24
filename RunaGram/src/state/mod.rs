@@ -10,10 +10,10 @@ use crate::media::{ImageCache, LottieStore};
 use crate::proxy::{self as proxy_settings, ProxyType};
 use crate::prefs::AppPrefs;
 use crate::tdlib::{
-    ArchiveSettings, AutoDownloadPresets, AutoDlField, ChatFolderInfo, ChatMessage,
-    ChatSummary, ConnectionStatus, GiftItem, GroupFullProfile, MeProfile, NetPreset, NotifScope,
-    PrivacyKind, PrivacyMode, ProfileTab, SavedSound, ScopeNotif, SessionInfo, TdClient, TdEvent,
-    UserFullProfile,
+    AccentSwatch, ArchiveSettings, AutoDownloadPresets, AutoDlField, AutoDlSize, ChatFolderInfo,
+    ChatMessage, ChatSummary, ConnectionStatus, GiftItem, GroupFullProfile, MeProfile, NetPreset,
+    NotifScope, PrivacyKind, PrivacyMode, ProfileTab, SavedSound, ScopeNotif, SessionInfo,
+    TdClient, TdEvent, UserFullProfile,
 };
 use rune::{Color, Live, TextEdit, Waker};
 use std::collections::{HashMap, HashSet};
@@ -39,8 +39,12 @@ pub fn accent_rgb(id: i32) -> u32 {
     }
 }
 
+pub fn set_accent_rgb(rgb: u32) {
+    ACCENT_RGB.store(rgb & 0x00FF_FFFF, Ordering::Relaxed);
+}
+
 pub fn set_accent_id(id: i32) {
-    ACCENT_RGB.store(accent_rgb(id), Ordering::Relaxed);
+    set_accent_rgb(accent_rgb(id));
 }
 
 pub fn tg_blue() -> Color {
@@ -226,6 +230,12 @@ impl SettingsTab {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsConfirm {
+    Logout,
+    DeleteAccount,
+}
+
 pub struct SettingsState {
     pub open: bool,
     pub tab: SettingsTab,
@@ -263,6 +273,9 @@ pub struct SettingsState {
     pub bool_options: HashMap<String, bool>,
     pub sounds: Vec<SavedSound>,
     pub sounds_loaded: bool,
+    pub custom_accents: Vec<AccentSwatch>,
+    pub confirm: Option<SettingsConfirm>,
+    pub delete_password: TextEdit,
 }
 
 impl Default for SettingsState {
@@ -304,6 +317,9 @@ impl Default for SettingsState {
             bool_options: HashMap::new(),
             sounds: Vec::new(),
             sounds_loaded: false,
+            custom_accents: Vec::new(),
+            confirm: None,
+            delete_password: TextEdit::new(""),
         }
     }
 }

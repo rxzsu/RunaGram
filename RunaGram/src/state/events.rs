@@ -74,6 +74,18 @@ impl State {
                 AuthStateEvent::WaitPhoneNumber => {
                     self.screen = Screen::AuthPhone;
                     self.status_hint.clear();
+                    self.settings.open = false;
+                    self.settings.confirm = None;
+                    self.settings.me = None;
+                    self.settings.delete_password = TextEdit::new("");
+                    self.sidebar.chats.clear();
+                    self.sidebar.chat_order.clear();
+                    self.sidebar.folders.clear();
+                    self.chat.selected_chat = None;
+                    self.chat.messages.clear();
+                    self.profile.open = false;
+                    self.auth.code = TextEdit::new("");
+                    self.auth.password = TextEdit::new("");
                 }
                 AuthStateEvent::WaitCode => {
                     self.screen = Screen::AuthCode;
@@ -476,6 +488,15 @@ impl State {
             TdEvent::SavedSounds(sounds) => {
                 self.settings.sounds = sounds;
                 self.settings.sounds_loaded = true;
+            }
+            TdEvent::AccentColors(colors) => {
+                self.settings.custom_accents = colors;
+                let id = self.prefs.accent_color_id;
+                if id > 6
+                    && let Some(c) = self.settings.custom_accents.iter().find(|c| c.id == id)
+                {
+                    set_accent_rgb(c.rgb);
+                }
             }
             TdEvent::MeRefresh => {
                 if let Some(td) = &self.td {

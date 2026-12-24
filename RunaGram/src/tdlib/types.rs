@@ -275,6 +275,7 @@ pub enum TdEvent {
     DefaultReaction(String),
     AutoDownloadPresets(AutoDownloadPresets),
     SavedSounds(Vec<SavedSound>),
+    AccentColors(Vec<AccentSwatch>),
     MeRefresh,
     BoolOption {
         name: String,
@@ -523,6 +524,12 @@ impl PrivacyMode {
 
 /// TDLib `session` exposed in the Devices settings page.
 #[derive(Debug, Clone, Default)]
+pub struct AccentSwatch {
+    pub id: i32,
+    pub rgb: u32,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct SavedSound {
     pub id: i64,
     pub title: String,
@@ -621,6 +628,13 @@ impl NetPreset {
             NetPreset::Roaming => "networkTypeMobileRoaming",
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoDlSize {
+    Photo,
+    Video,
+    Other,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

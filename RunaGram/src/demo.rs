@@ -261,6 +261,20 @@ fn appearance_scene(s: &mut State) {
     s.settings
         .bool_options
         .insert("disable_animated_emoji".into(), false);
+    s.settings.custom_accents = vec![
+        crate::tdlib::AccentSwatch {
+            id: 7,
+            rgb: 0x7C_5C_FF,
+        },
+        crate::tdlib::AccentSwatch {
+            id: 8,
+            rgb: 0xFF_7A_45,
+        },
+        crate::tdlib::AccentSwatch {
+            id: 9,
+            rgb: 0x20_B8_A6,
+        },
+    ];
 }
 
 fn demo_chats(s: &mut State) {

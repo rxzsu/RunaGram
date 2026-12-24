@@ -17,6 +17,45 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             });
                         }
                     }
+                    Some("updateAccentColors") => {
+                        if let Some(arr) = val.get("colors").and_then(|v| v.as_array()) {
+                            let available: std::collections::HashSet<i32> = val
+                                .get("available_accent_color_ids")
+                                .and_then(|v| v.as_array())
+                                .map(|ids| {
+                                    ids.iter()
+                                        .filter_map(|v| v.as_i64())
+                                        .map(|v| v as i32)
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            let colors: Vec<AccentSwatch> = arr
+                                .iter()
+                                .filter_map(|c| {
+                                    let id = c.get("id").and_then(|v| v.as_i64())? as i32;
+                                    if id <= 6 || (!available.is_empty() && !available.contains(&id)) {
+                                        return None;
+                                    }
+                                    let rgb = c
+                                        .get("dark_theme_colors")
+                                        .and_then(|v| v.as_array())
+                                        .and_then(|a| a.first())
+                                        .and_then(|v| v.as_i64())
+                                        .or_else(|| {
+                                            c.get("light_theme_colors")
+                                                .and_then(|v| v.as_array())
+                                                .and_then(|a| a.first())
+                                                .and_then(|v| v.as_i64())
+                                        })?;
+                                    Some(AccentSwatch {
+                                        id,
+                                        rgb: (rgb as u32) & 0x00FF_FFFF,
+                                    })
+                                })
+                                .collect();
+                            events.push(TdEvent::AccentColors(colors));
+                        }
+                    }
                     Some("updateUserPrivacySettingRules") => {
                         if let Some(kind) = val
                             .get("setting")
@@ -1005,7 +1044,12 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                     Some("ok") => {
                         let extra = val.get("@extra").and_then(|v| v.as_str());
                         if extra.is_some_and(is_settings_save_extra) {
-                            events.push(TdEvent::AccountStatus("Сохранено".into()));
+                            let msg = match extra {
+                                Some("logout") => "Выход…",
+                                Some("delete_account") => "Аккаунт удалён",
+                                _ => "Сохранено",
+                            };
+                            events.push(TdEvent::AccountStatus(msg.into()));
                         }
                         if matches!(extra, Some("term_session" | "term_others")) {
                             events.push(TdEvent::SessionsRefresh);
@@ -1085,6 +1129,8 @@ fn is_settings_save_extra(extra: &str) -> bool {
             | "default_reaction_set"
             | "setProfilePhoto"
             | "accent_set"
+            | "logout"
+            | "delete_account"
     ) || extra.starts_with("privacy_set:")
         || extra.starts_with("autodl_set:")
         || extra.starts_with("opt_set:")

@@ -1,7 +1,8 @@
 use crate::proxy::ProxyType;
-use crate::state::{ACCENT_IDS, SettingsTab, State, accent_rgb, tg_blue};
+use crate::state::{ACCENT_IDS, SettingsConfirm, SettingsTab, State, accent_rgb, tg_blue};
 use crate::tdlib::{
-    AutoDlField, ConnectionStatus, NetPreset, NotifScope, PrivacyKind, PrivacyMode, SessionInfo,
+    AutoDlField, AutoDlSize, ConnectionStatus, NetPreset, NotifScope, PrivacyKind, PrivacyMode,
+    SessionInfo,
 };
 use rune::tok::{self, Theme, motion};
 use rune::{
@@ -539,6 +540,7 @@ fn account_detail(s: &State, t: Theme) -> El {
         .child(primary_wide("settings-account-save", "Сохранить", |s: &mut State| {
             s.save_account()
         }))
+        .child(danger_zone(s, t))
 }
 
 fn avatar_el(photo: Option<&std::path::PathBuf>, name: &str, s: &State) -> El {
@@ -1135,6 +1137,27 @@ fn data_detail(s: &State, t: Theme) -> El {
                 move |s: &mut State| s.toggle_autodl(preset, AutoDlField::LessDataForCalls),
                 t,
             ),
+            cycle_row(
+                &format!("autodl-photo-{k}"),
+                "Макс. размер фото",
+                &mb_label(dl.max_photo_file_size as i64),
+                move |s: &mut State| s.cycle_autodl_size(preset, AutoDlSize::Photo),
+                t,
+            ),
+            cycle_row(
+                &format!("autodl-video-{k}"),
+                "Макс. размер видео",
+                &mb_label(dl.max_video_file_size),
+                move |s: &mut State| s.cycle_autodl_size(preset, AutoDlSize::Video),
+                t,
+            ),
+            cycle_row(
+                &format!("autodl-other-{k}"),
+                "Макс. размер файлов",
+                &mb_label(dl.max_other_file_size),
+                move |s: &mut State| s.cycle_autodl_size(preset, AutoDlSize::Other),
+                t,
+            ),
         ]));
     }
     out = out
@@ -1213,8 +1236,30 @@ fn photo_button(_t: Theme) -> El {
         })
 }
 
+fn accent_swatch(id: i32, color: Color, selected: bool) -> El {
+    el().key(format!("accent-{id}"))
+        .role("button")
+        .label(format!("Акцентный цвет {id}"))
+        .checked(selected)
+        .size(26.0, 26.0)
+        .radius(13.0)
+        .fill(color)
+        .border(
+            if selected { 2.0 } else { 1.0 },
+            if selected {
+                Color::WHITE
+            } else {
+                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A)
+            },
+        )
+        .shadow(2.0, 6.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x40))
+        .press_scale(0.9)
+        .motion(motion::SNAPPY)
+        .on_press(move |s: &mut State| s.set_accent(id))
+}
+
 fn accent_picker(s: &State, t: Theme) -> El {
-    let mut swatches = row().w_full().gap(8.0).center_y().justify_between();
+    let mut swatches = row().w_full().gap(8.0).center_y().flex_wrap();
     for id in ACCENT_IDS {
         let rgb = accent_rgb(id);
         let color = Color::srgb_u8(
@@ -1222,29 +1267,15 @@ fn accent_picker(s: &State, t: Theme) -> El {
             ((rgb >> 8) & 0xFF) as u8,
             (rgb & 0xFF) as u8,
         );
-        let selected = s.prefs.accent_color_id == id;
-        swatches = swatches.child(
-            el()
-                .key(format!("accent-{id}"))
-                .role("button")
-                .label(format!("Акцентный цвет {id}"))
-                .checked(selected)
-                .size(26.0, 26.0)
-                .radius(13.0)
-                .fill(color)
-                .border(
-                    if selected { 2.0 } else { 1.0 },
-                    if selected {
-                        Color::WHITE
-                    } else {
-                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A)
-                    },
-                )
-                .shadow(2.0, 6.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x40))
-                .press_scale(0.9)
-                .motion(motion::SNAPPY)
-                .on_press(move |s: &mut State| s.set_accent(id)),
+        swatches = swatches.child(accent_swatch(id, color, s.prefs.accent_color_id == id));
+    }
+    for c in &s.settings.custom_accents {
+        let color = Color::srgb_u8(
+            ((c.rgb >> 16) & 0xFF) as u8,
+            ((c.rgb >> 8) & 0xFF) as u8,
+            (c.rgb & 0xFF) as u8,
         );
+        swatches = swatches.child(accent_swatch(c.id, color, s.prefs.accent_color_id == c.id));
     }
     col()
         .w_full()
@@ -1262,6 +1293,156 @@ fn accent_picker(s: &State, t: Theme) -> El {
                 .color(t.text_secondary)
                 .wrap(),
         )
+}
+
+fn mb_label(bytes: i64) -> String {
+    let mb = bytes / (1024 * 1024);
+    if mb <= 0 {
+        "Без лимита".into()
+    } else {
+        format!("{mb} МБ")
+    }
+}
+
+fn danger_btn<F: Fn(&mut State) + 'static>(key: &str, label: &'static str, action: F) -> El {
+    el().key(key.to_string())
+        .role("button")
+        .label(label)
+        .grow(1.0)
+        .h(40.0)
+        .radius(12.0)
+        .continuous_corners()
+        .fill(Color::srgb_u8(0xE0, 0x52, 0x4A))
+        .hover(Color::srgb_u8(0xEC, 0x63, 0x5A))
+        .press_scale(0.97)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(text(label).font(BTN_13).color(Color::WHITE))
+        .on_press(action)
+}
+
+fn danger_tint_btn<F: Fn(&mut State) + 'static>(
+    key: &str,
+    label: &'static str,
+    action: F,
+) -> El {
+    el().key(key.to_string())
+        .role("button")
+        .label(label)
+        .w_full()
+        .h(40.0)
+        .radius(12.0)
+        .continuous_corners()
+        .fill(Color::srgba_u8(0xE0, 0x52, 0x4A, 0x14))
+        .border(1.0, Color::srgba_u8(0xE0, 0x52, 0x4A, 0x3A))
+        .hover(Color::srgba_u8(0xE0, 0x52, 0x4A, 0x24))
+        .press_scale(0.98)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(
+            text(label)
+                .font(BTN_13)
+                .color(Color::srgb_u8(0xF0, 0x8A, 0x82)),
+        )
+        .on_press(action)
+}
+
+fn danger_zone(s: &State, t: Theme) -> El {
+    let mut card = col()
+        .w_full()
+        .gap(10.0)
+        .padding(14.0)
+        .radius(16.0)
+        .continuous_corners()
+        .fill(card_bg())
+        .border_gradient(1.0, card_top_border(), card_bottom_border());
+    match s.settings.confirm {
+        Some(SettingsConfirm::Logout) => {
+            card = card
+                .child(
+                    text("Выйти из аккаунта на этом устройстве?")
+                        .font(BODY_13)
+                        .color(t.text)
+                        .wrap(),
+                )
+                .child(
+                    text("Понадобится снова войти по номеру телефона.")
+                        .font(SMALL_12)
+                        .color(t.text_secondary)
+                        .wrap(),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .child(secondary_btn("logout-cancel", "Отмена", |s: &mut State| {
+                            s.cancel_confirm()
+                        }))
+                        .child(danger_btn("logout-confirm", "Выйти", |s: &mut State| {
+                            s.logout()
+                        })),
+                );
+        }
+        Some(SettingsConfirm::DeleteAccount) => {
+            card = card
+                .child(
+                    text("Удалить аккаунт навсегда?")
+                        .font(BODY_13)
+                        .color(t.text),
+                )
+                .child(
+                    text("Аккаунт и все данные в Telegram будут удалены. Если включён двухфакторный пароль — введите его.")
+                        .font(SMALL_12)
+                        .color(t.text_secondary)
+                        .wrap(),
+                )
+                .child(field_h(
+                    "settings-delete-password",
+                    "Пароль 2FA",
+                    "Пусто, если 2FA не включён",
+                    &s.settings.delete_password,
+                    t,
+                    38.0,
+                    |s: &mut State| &mut s.settings.delete_password,
+                ))
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .child(secondary_btn("delete-cancel", "Отмена", |s: &mut State| {
+                            s.cancel_confirm()
+                        }))
+                        .child(danger_btn(
+                            "delete-confirm",
+                            "Удалить навсегда",
+                            |s: &mut State| s.delete_account(),
+                        )),
+                );
+        }
+        None => {
+            card = card
+                .child(
+                    text("Необратимые действия")
+                        .font(TextStyle::new(11.0, 700.0))
+                        .color(Color::srgb_u8(0xE0, 0x7A, 0x72)),
+                )
+                .child(danger_tint_btn(
+                    "account-logout",
+                    "Выйти из аккаунта",
+                    |s: &mut State| s.request_confirm(SettingsConfirm::Logout),
+                ))
+                .child(danger_tint_btn(
+                    "account-delete",
+                    "Удалить аккаунт",
+                    |s: &mut State| s.request_confirm(SettingsConfirm::DeleteAccount),
+                ));
+        }
+    }
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(section_label("Опасная зона", t))
+        .child(card)
 }
 
 fn proxy_detail(s: &State, t: Theme) -> El {

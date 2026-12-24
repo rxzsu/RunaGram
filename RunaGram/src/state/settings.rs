@@ -5,6 +5,7 @@ impl State {
         self.settings.open = true;
         self.settings.tab = tab;
         self.settings.status.clear();
+        self.settings.confirm = None;
         match tab {
             SettingsTab::Root => {
                 self.load_account();
@@ -25,6 +26,8 @@ impl State {
     pub fn select_settings_tab(&mut self, tab: SettingsTab) {
         if self.settings.tab != tab {
             self.settings.status.clear();
+            self.settings.confirm = None;
+            self.settings.delete_password = TextEdit::new("");
         }
         self.settings.tab = tab;
         match tab {
@@ -44,6 +47,8 @@ impl State {
         self.settings.open = false;
         self.settings.status.clear();
         self.settings.query = TextEdit::new("");
+        self.settings.confirm = None;
+        self.settings.delete_password = TextEdit::new("");
     }
 
     pub fn load_account(&mut self) {
@@ -86,13 +91,54 @@ impl State {
     }
 
     pub fn set_accent(&mut self, id: i32) {
+        let rgb = if (0..=6).contains(&id) {
+            accent_rgb(id)
+        } else {
+            self.settings
+                .custom_accents
+                .iter()
+                .find(|c| c.id == id)
+                .map(|c| c.rgb)
+                .unwrap_or_else(|| accent_rgb(5))
+        };
         self.prefs.accent_color_id = id;
         let _ = crate::prefs::save_prefs(&self.prefs);
-        set_accent_id(id);
+        set_accent_rgb(rgb);
         if let Some(td) = &self.td {
             td.set_accent_color(id);
         }
         self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn request_confirm(&mut self, c: SettingsConfirm) {
+        self.settings.confirm = Some(c);
+        self.settings.status = match c {
+            SettingsConfirm::Logout => "Подтвердите выход из аккаунта".into(),
+            SettingsConfirm::DeleteAccount => "Подтвердите удаление аккаунта".into(),
+        };
+    }
+
+    pub fn cancel_confirm(&mut self) {
+        self.settings.confirm = None;
+        self.settings.status.clear();
+        self.settings.delete_password = TextEdit::new("");
+    }
+
+    pub fn logout(&mut self) {
+        if let Some(td) = &self.td {
+            td.log_out();
+        }
+        self.settings.confirm = None;
+        self.settings.status = "Выход…".into();
+    }
+
+    pub fn delete_account(&mut self) {
+        let password = self.settings.delete_password.text.clone();
+        if let Some(td) = &self.td {
+            td.delete_account(&password);
+        }
+        self.settings.confirm = None;
+        self.settings.status = "Удаление аккаунта…".into();
     }
 
     pub fn cycle_notif_sound(&mut self, scope: NotifScope, story: bool) {
@@ -289,6 +335,40 @@ impl State {
             let dl = self.settings.auto_download.get_mut(preset);
             let next = !dl.get(field);
             dl.set(field, next);
+        }
+        let snapshot = self.settings.auto_download.get(preset).clone();
+        if let Some(td) = &self.td {
+            td.set_auto_download(preset, &snapshot);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn cycle_autodl_size(&mut self, preset: NetPreset, kind: AutoDlSize) {
+        {
+            let dl = self.settings.auto_download.get_mut(preset);
+            match kind {
+                AutoDlSize::Photo => {
+                    const P: [i32; 5] = [1, 2, 5, 10, 20];
+                    let cur_mb = dl.max_photo_file_size / (1024 * 1024);
+                    let idx = P.iter().position(|&x| x == cur_mb).unwrap_or(2);
+                    let next = P[(idx + 1) % P.len()];
+                    dl.max_photo_file_size = next * 1024 * 1024;
+                }
+                AutoDlSize::Video => {
+                    const P: [i64; 6] = [5, 10, 20, 50, 100, 200];
+                    let cur_mb = dl.max_video_file_size / (1024 * 1024);
+                    let idx = P.iter().position(|&x| x == cur_mb).unwrap_or(3);
+                    let next = P[(idx + 1) % P.len()];
+                    dl.max_video_file_size = next * 1024 * 1024;
+                }
+                AutoDlSize::Other => {
+                    const P: [i64; 5] = [1, 5, 10, 50, 100];
+                    let cur_mb = dl.max_other_file_size / (1024 * 1024);
+                    let idx = P.iter().position(|&x| x == cur_mb).unwrap_or(2);
+                    let next = P[(idx + 1) % P.len()];
+                    dl.max_other_file_size = next * 1024 * 1024;
+                }
+            }
         }
         let snapshot = self.settings.auto_download.get(preset).clone();
         if let Some(td) = &self.td {
