@@ -15,6 +15,14 @@ pub struct AppPrefs {
     pub show_read_ticks: bool,
     #[serde(default = "yes")]
     pub gift_animations: bool,
+    #[serde(default)]
+    pub compact_chats: bool,
+    #[serde(default = "yes")]
+    pub show_unread_badges: bool,
+    #[serde(default = "yes")]
+    pub show_folders: bool,
+    #[serde(default = "yes")]
+    pub online_dot: bool,
 }
 
 impl Default for AppPrefs {
@@ -23,6 +31,10 @@ impl Default for AppPrefs {
             show_chat_time: true,
             show_read_ticks: true,
             gift_animations: true,
+            compact_chats: false,
+            show_unread_badges: true,
+            show_folders: true,
+            online_dot: true,
         }
     }
 }

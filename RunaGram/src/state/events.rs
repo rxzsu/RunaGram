@@ -215,12 +215,17 @@ impl State {
                     self.profile.user_bios.insert(user_id, info.bio.clone());
                 }
                 let bio = info.bio.clone();
+                let birthdate = info.birthdate.clone();
                 self.profile.user_full_profiles.insert(user_id, info);
-                if self.settings.me.as_ref().is_some_and(|m| m.id == user_id)
-                    && !self.settings.bio_loaded
-                {
-                    self.settings.bio_input = TextEdit::new(bio);
-                    self.settings.bio_loaded = true;
+                if self.settings.me.as_ref().is_some_and(|m| m.id == user_id) {
+                    if !self.settings.bio_loaded {
+                        self.settings.bio_input = TextEdit::new(bio);
+                        self.settings.bio_loaded = true;
+                    }
+                    if !self.settings.birth_loaded {
+                        self.settings.birth_input = TextEdit::new(birthdate);
+                        self.settings.birth_loaded = true;
+                    }
                 }
             }
             TdEvent::GroupFullInfo { chat_id, info } => {

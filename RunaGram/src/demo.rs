@@ -15,6 +15,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("settings-list", settings_list_scene),
     ("notifications", notifications_scene),
     ("appearance", appearance_scene),
+    ("chats-settings", chats_settings_scene),
     ("about", about_scene),
 ];
 
@@ -86,10 +87,12 @@ fn settings_scene(s: &mut State) {
     s.settings.first_input = rune::TextEdit::new("Pavel");
     s.settings.last_input = rune::TextEdit::new("Durov");
     s.settings.username_input = rune::TextEdit::new("durov");
-    s.settings.bio_input = rune::TextEdit::new("Нативный Telegram-клиент на Rust и Rune.");
+    s.settings.bio_input = rune::TextEdit::new("Rust + Rune + TDLib");
+    s.settings.birth_input = rune::TextEdit::new("09.02.1984");
     s.settings.name_loaded = true;
     s.settings.username_loaded = true;
     s.settings.bio_loaded = true;
+    s.settings.birth_loaded = true;
     s.settings.open = true;
     s.settings.tab = SettingsTab::Account;
 }
@@ -122,6 +125,11 @@ fn notifications_scene(s: &mut State) {
             },
         );
     }
+}
+
+fn chats_settings_scene(s: &mut State) {
+    demo_chats(s);
+    s.open_settings(SettingsTab::Chats);
 }
 
 fn appearance_scene(s: &mut State) {

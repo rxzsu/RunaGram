@@ -3,6 +3,20 @@ use super::*;
 pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
     let mut events = Vec::new();
     match val.get("@type").and_then(|v| v.as_str()) {
+                    Some("updateScopeNotificationSettings") => {
+                        if let Some(scope) = val
+                            .get("scope")
+                            .and_then(|s| s.get("@type"))
+                            .and_then(|v| v.as_str())
+                            .and_then(NotifScope::from_td_type)
+                            && let Some(ns) = val.get("notification_settings")
+                        {
+                            events.push(TdEvent::ScopeNotif {
+                                scope: scope.key().to_string(),
+                                settings: parse_scope_notif(ns),
+                            });
+                        }
+                    }
                     Some("updateConnectionState") => {
                         if let Some(st) = val
                             .get("state")
@@ -782,41 +796,10 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             .get("@extra")
                             .and_then(|v| v.as_str())
                             .and_then(|s| s.strip_prefix("notif:"))
-                            .map(str::to_string)
+                            .and_then(NotifScope::from_key)
                         {
-                            let settings = ScopeNotif {
-                                mute_for: val.get("mute_for").and_then(|v| v.as_i64()).unwrap_or(0),
-                                sound_id: val.get("sound_id").and_then(|v| v.as_i64()).unwrap_or(0),
-                                show_preview: val
-                                    .get("show_preview")
-                                    .and_then(|v| v.as_bool())
-                                    .unwrap_or(true),
-                                use_default_mute_stories: val
-                                    .get("use_default_mute_stories")
-                                    .and_then(|v| v.as_bool())
-                                    .unwrap_or(false),
-                                mute_stories: val
-                                    .get("mute_stories")
-                                    .and_then(|v| v.as_bool())
-                                    .unwrap_or(false),
-                                story_sound_id: val
-                                    .get("story_sound_id")
-                                    .and_then(|v| v.as_i64())
-                                    .unwrap_or(0),
-                                show_story_poster: val
-                                    .get("show_story_poster")
-                                    .and_then(|v| v.as_bool())
-                                    .unwrap_or(true),
-                                disable_pinned_message_notifications: val
-                                    .get("disable_pinned_message_notifications")
-                                    .and_then(|v| v.as_bool())
-                                    .unwrap_or(false),
-                                disable_mention_notifications: val
-                                    .get("disable_mention_notifications")
-                                    .and_then(|v| v.as_bool())
-                                    .unwrap_or(false),
-                            };
-                            events.push(TdEvent::ScopeNotif { scope, settings });
+                            let settings = parse_scope_notif(val);
+                            events.push(TdEvent::ScopeNotif { scope: scope.key().to_string(), settings });
                         }
                     }
                     Some("user") => {
@@ -860,7 +843,7 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                     }
                     Some("ok") => {
                         let extra = val.get("@extra").and_then(|v| v.as_str());
-                        if matches!(extra, Some("setName" | "setBio" | "setUsername")) {
+                        if matches!(extra, Some("setName" | "setBio" | "setUsername" | "setBirthdate")) {
                             events.push(TdEvent::AccountStatus("Сохранено".into()));
                         }
                         if let Some(scope) = extra.and_then(|s| s.strip_prefix("notif_set:")) {
@@ -872,7 +855,7 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                         let extra = val.get("@extra").and_then(|v| v.as_str());
                         let is_load_chats_end = code == 404 && extra == Some("loadChats");
                         let is_account_save =
-                            matches!(extra, Some("setName" | "setBio" | "setUsername"));
+                            matches!(extra, Some("setName" | "setBio" | "setUsername" | "setBirthdate"));
                         if !is_load_chats_end {
                             let msg = val
                                 .get("message")
@@ -890,4 +873,30 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
         _ => {}
     }
     events
+}
+
+fn parse_scope_notif(val: &Value) -> ScopeNotif {
+    ScopeNotif {
+        mute_for: val.get("mute_for").and_then(|v| v.as_i64()).unwrap_or(0),
+        sound_id: val.get("sound_id").and_then(|v| v.as_i64()).unwrap_or(0),
+        show_preview: val.get("show_preview").and_then(|v| v.as_bool()).unwrap_or(true),
+        use_default_mute_stories: val
+            .get("use_default_mute_stories")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        mute_stories: val.get("mute_stories").and_then(|v| v.as_bool()).unwrap_or(false),
+        story_sound_id: val.get("story_sound_id").and_then(|v| v.as_i64()).unwrap_or(0),
+        show_story_poster: val
+            .get("show_story_poster")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        disable_pinned_message_notifications: val
+            .get("disable_pinned_message_notifications")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        disable_mention_notifications: val
+            .get("disable_mention_notifications")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    }
 }

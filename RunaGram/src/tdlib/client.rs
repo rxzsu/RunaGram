@@ -127,6 +127,14 @@ impl TdClient {
         }));
     }
 
+    pub fn set_birthdate_json(&self, birthdate: serde_json::Value) {
+        self.send_json(json!({
+            "@type": "setBirthdate",
+            "birthdate": birthdate,
+            "@extra": "setBirthdate"
+        }));
+    }
+
     pub fn get_proxies(&self) {
         self.send_json(json!({
             "@type": "getProxies",

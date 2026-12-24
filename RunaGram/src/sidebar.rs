@@ -101,7 +101,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                     .on_edit(|s: &mut State| &mut s.sidebar.search),
             ),
         );
-    if !s.sidebar.folders.is_empty() {
+    if s.prefs.show_folders && !s.sidebar.folders.is_empty() {
         let mut pills = row()
             .key("chat-filters")
             .w_full()
@@ -162,7 +162,7 @@ pub fn with_online_dot(avatar: El, size: f32, online: bool, ring_color: Color) -
 fn chat_row_view(s: &State, id: i64) -> El {
     let t = tok::theme(true);
     let Some(chat) = s.sidebar.chats.get(&id) else {
-        return el().h(58.0);
+        return el().h(if s.prefs.compact_chats { 46.0 } else { 58.0 });
     };
     let selected = s.chat.selected_chat == Some(id);
     let initial = chat
@@ -179,18 +179,21 @@ fn chat_row_view(s: &State, id: i64) -> El {
     let avatar_base = if let Some(path) = &chat.photo_path
         && let Some(decoded) = s.media.images.get(path, true)
     {
-        el().size(40.0, 40.0)
-            .radius(20.0)
-            .clip_rounded(20.0)
+        let s = if s.prefs.compact_chats { 32.0 } else { 40.0 };
+        el().size(s, s)
+            .radius(s / 2.0)
+            .clip_rounded(s / 2.0)
             .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
     } else {
-        el().size(40.0, 40.0)
-            .radius(20.0)
+        let s = if s.prefs.compact_chats { 32.0 } else { 40.0 };
+        el().size(s, s)
+            .radius(s / 2.0)
             .fill(if selected { tg_blue() } else { t.control_off })
             .center()
             .child(text(initial).font(type_::LABEL).color(Color::WHITE))
     };
-    let avatar = with_online_dot(avatar_base, 40.0, is_online, Color::srgb_u8(0x14, 0x15, 0x19));
+    let av_size = if s.prefs.compact_chats { 32.0 } else { 40.0 };
+    let avatar = with_online_dot(avatar_base, av_size, is_online && s.prefs.online_dot, Color::srgb_u8(0x14, 0x15, 0x19));
     let is_pinned = match s.sidebar.chat_filter {
         ChatFilter::All => chat.is_pinned,
         ChatFilter::Folder(fid) => chat
@@ -240,7 +243,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
     if is_pinned {
         preview_row = preview_row.child(pin_icon(t.text_secondary));
     }
-    if chat.unread_count > 0 {
+    if s.prefs.show_unread_badges && chat.unread_count > 0 {
         preview_row = preview_row.child(
             el().key(format!("unread-{id}"))
                 .px(7.0)
@@ -265,7 +268,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
         .child(preview_row);
     row()
         .w_full()
-        .h(58.0)
+        .h(if s.prefs.compact_chats { 46.0 } else { 58.0 })
         .px(10.0)
         .gap(10.0)
         .center_y()

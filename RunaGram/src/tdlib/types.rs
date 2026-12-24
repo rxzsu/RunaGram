@@ -319,6 +319,15 @@ impl NotifScope {
         }
     }
 
+    pub fn from_td_type(t: &str) -> Option<Self> {
+        match t {
+            "notificationSettingsScopePrivateChats" => Some(Self::Private),
+            "notificationSettingsScopeGroupChats" => Some(Self::Groups),
+            "notificationSettingsScopeChannelChats" => Some(Self::Channels),
+            _ => None,
+        }
+    }
+
     pub fn td_type(self) -> &'static str {
         match self {
             NotifScope::Private => "notificationSettingsScopePrivateChats",

@@ -40,7 +40,7 @@ fn press_bg() -> Color {
 }
 
 /// Settings view rendered in place of the left chat-list pane (Telegram-style),
-/// with a bottom "Чаты / Настройки" switcher.
+/// (root list + detail pages).
 pub fn settings_pane(s: &State, t: Theme) -> El {
     col()
         .key("settings-pane")
@@ -133,6 +133,12 @@ fn root_list(s: &State, t: Theme, show_close: bool) -> El {
             SettingsTab::Appearance,
             "Оформление",
             "оформление внешний вид тема цвет чаты время галочки подарки анимации",
+            0,
+        ),
+        (
+            SettingsTab::Chats,
+            "Чаты",
+            "чаты список папки непрочитанные значки компактный время галочки",
             0,
         ),
         (
@@ -230,6 +236,9 @@ fn row_hint(tab: SettingsTab, s: &State) -> String {
             (true, None) => "Выкл".into(),
             _ => String::new(),
         },
+        SettingsTab::Chats => {
+            if s.prefs.compact_chats { "Компактно".into() } else { String::new() }
+        }
         SettingsTab::About => "0.1.0".into(),
         _ => String::new(),
     }
@@ -369,6 +378,7 @@ fn detail_content(s: &State, tab: SettingsTab, t: Theme) -> El {
     match tab {
         SettingsTab::Account => account_detail(s, t),
         SettingsTab::Appearance => appearance_detail(s, t),
+        SettingsTab::Chats => chats_detail(s, t),
         SettingsTab::Notifications => notifications_detail(s, t),
         SettingsTab::Proxy => proxy_detail(s, t),
         SettingsTab::About | SettingsTab::Root => about_detail(t),
@@ -413,6 +423,14 @@ fn account_detail(s: &State, t: Theme) -> El {
         t,
         52.0,
         |s: &mut State| &mut s.settings.bio_input,
+    ));
+    fields.push(field(
+        "settings-birthdate",
+        "Дата рождения (пусто — убрать)",
+        "ДД.ММ.ГГГГ или ДД.ММ",
+        &s.settings.birth_input,
+        t,
+        |s: &mut State| &mut s.settings.birth_input,
     ));
 
     let mut out = col().w_full().gap(12.0);
@@ -473,19 +491,13 @@ fn appearance_detail(s: &State, t: Theme) -> El {
     col()
         .w_full()
         .gap(12.0)
+        .child(section_label("Статус и присутствие", t))
         .child(list_card(vec![
             switch_row(
-                "pref-chat-time",
-                "Время в списке чатов",
-                s.prefs.show_chat_time,
-                |s: &mut State| s.toggle_show_chat_time(),
-                t,
-            ),
-            switch_row(
-                "pref-read-ticks",
-                "Галочки прочтения",
-                s.prefs.show_read_ticks,
-                |s: &mut State| s.toggle_show_read_ticks(),
+                "pref-online-dot",
+                "Точка «в сети»",
+                s.prefs.online_dot,
+                |s: &mut State| s.toggle_online_dot(),
                 t,
             ),
         ]))
@@ -499,26 +511,94 @@ fn appearance_detail(s: &State, t: Theme) -> El {
         )]))
 }
 
+fn chats_detail(s: &State, t: Theme) -> El {
+    col()
+        .w_full()
+        .gap(12.0)
+        .child(section_label("Список чатов", t))
+        .child(list_card(vec![
+            switch_row(
+                "pref-compact-chats",
+                "Компактный список",
+                s.prefs.compact_chats,
+                |s: &mut State| s.toggle_compact_chats(),
+                t,
+            ),
+            switch_row(
+                "pref-show-folders",
+                "Папки чатов",
+                s.prefs.show_folders,
+                |s: &mut State| s.toggle_show_folders(),
+                t,
+            ),
+            switch_row(
+                "pref-unread-badges",
+                "Счётчик непрочитанных",
+                s.prefs.show_unread_badges,
+                |s: &mut State| s.toggle_show_unread_badges(),
+                t,
+            ),
+            switch_row(
+                "pref-chat-time",
+                "Время последнего сообщения",
+                s.prefs.show_chat_time,
+                |s: &mut State| s.toggle_show_chat_time(),
+                t,
+            ),
+            switch_row(
+                "pref-read-ticks",
+                "Галочки прочтения",
+                s.prefs.show_read_ticks,
+                |s: &mut State| s.toggle_show_read_ticks(),
+                t,
+            ),
+        ]))
+}
+
 fn notifications_detail(s: &State, t: Theme) -> El {
     let mut out = col().w_full().gap(12.0);
     for scope in NotifScope::ALL {
         let card = match s.settings.notifs.get(scope.key()) {
-            Some(n) => list_card(vec![
-                switch_row(
-                    "notif-mute",
-                    "Уведомления",
-                    !n.muted(),
-                    move |s: &mut State| s.toggle_notif_mute(scope),
-                    t,
-                ),
-                switch_row(
-                    "notif-preview",
-                    "Показывать текст",
-                    n.show_preview,
-                    move |s: &mut State| s.toggle_notif_preview(scope),
-                    t,
-                ),
-            ]),
+            Some(n) => {
+                let k = scope.key();
+                list_card(vec![
+                    switch_row(
+                        &format!("notif-mute-{k}"),
+                        "Уведомления",
+                        !n.muted(),
+                        move |s: &mut State| s.toggle_notif_mute(scope),
+                        t,
+                    ),
+                    switch_row(
+                        &format!("notif-preview-{k}"),
+                        "Показывать текст",
+                        n.show_preview,
+                        move |s: &mut State| s.toggle_notif_preview(scope),
+                        t,
+                    ),
+                    switch_row(
+                        &format!("notif-mentions-{k}"),
+                        "Упоминания",
+                        !n.disable_mention_notifications,
+                        move |s: &mut State| s.toggle_notif_mentions(scope),
+                        t,
+                    ),
+                    switch_row(
+                        &format!("notif-pinned-{k}"),
+                        "Уведомления о закрепах",
+                        !n.disable_pinned_message_notifications,
+                        move |s: &mut State| s.toggle_notif_pinned(scope),
+                        t,
+                    ),
+                    switch_row(
+                        &format!("notif-stories-{k}"),
+                        "Истории",
+                        !n.mute_stories,
+                        move |s: &mut State| s.toggle_notif_stories(scope),
+                        t,
+                    ),
+                ])
+            }
             None => list_card(vec![row()
                 .w_full()
                 .h(44.0)
@@ -720,14 +800,14 @@ fn section_label(text_val: &str, t: Theme) -> El {
 }
 
 fn switch_row<F: Fn(&mut State) + 'static>(
-    key: &'static str,
+    key: &str,
     label: &str,
     on: bool,
     flip: F,
     t: Theme,
 ) -> El {
     row()
-        .key(key)
+        .key(key.to_string())
         .role("switch")
         .label(label)
         .checked(on)
@@ -887,10 +967,21 @@ fn tab_icon(tab: SettingsTab, color: Color) -> El {
         SettingsTab::Root => info_icon(color),
         SettingsTab::Account => person_icon(color),
         SettingsTab::Appearance => sliders_icon(color),
+        SettingsTab::Chats => chat_icon(color),
         SettingsTab::Notifications => bell_icon(color),
         SettingsTab::Proxy => globe_icon(color),
         SettingsTab::About => info_icon(color),
     }
+}
+
+fn chat_icon(color: Color) -> El {
+    let s = Shape::new().stroke_svg(
+        "M3.5 4.5 L16.5 4.5 C17.1 4.5 17.5 4.9 17.5 5.5 L17.5 13.0 C17.5 13.6 17.1 14.0 16.5 14.0 L8.5 14.0 L4.5 16.8 L4.5 14.0 L3.5 14.0 C2.9 14.0 2.5 13.6 2.5 13.0 L2.5 5.5 C2.5 4.9 2.9 4.5 3.5 4.5 Z",
+        1.4,
+        LineCap::Round,
+        color,
+    );
+    el().size(20.0, 20.0).shape(s)
 }
 
 fn close_icon(color: Color) -> El {
