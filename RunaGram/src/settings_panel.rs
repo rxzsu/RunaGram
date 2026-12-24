@@ -214,6 +214,7 @@ fn root_list(s: &State, t: Theme, show_close: bool) -> El {
     if filtered.is_empty() {
         list = list.child(
             col()
+                .key("settings-empty")
                 .w_full()
                 .padding(24.0)
                 .center()
@@ -229,26 +230,39 @@ fn root_list(s: &State, t: Theme, show_close: bool) -> El {
     for (idx, (tab, title, _, group)) in filtered.iter().enumerate() {
         if let Some(pg) = prev_group {
             if pg != *group {
-                list = list.child(el().w_full().h(8.0).fill(input_bg()));
+                list = list.child(
+                    el().key(format!("settings-gap-{idx}"))
+                        .w_full()
+                        .h(8.0)
+                        .fill(input_bg()),
+                );
             } else {
-                list = list.child(el().w_full().h(1.0).ml(52.0).fill(hairline()));
+                list = list.child(
+                    el().key(format!("settings-sep-{idx}"))
+                        .w_full()
+                        .h(1.0)
+                        .ml(52.0)
+                        .mr(52.0)
+                        .fill(hairline()),
+                );
             }
         }
         prev_group = Some(*group);
-        let _ = idx;
         let hint = row_hint(*tab, s);
         list = list.child(setting_row(*tab, title, hint, t));
     }
 
     col()
+        .key("settings-root-list")
         .w_full()
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(header)
-        .child(search)
+        .child(header.key("settings-root-header"))
+        .child(search.key("settings-root-search"))
         .child(
-            el().w_full()
+            el().key("settings-root-scroll")
+                .w_full()
                 .grow(1.0)
                 .shrink()
                 .min_h(0.0)
@@ -257,6 +271,7 @@ fn root_list(s: &State, t: Theme, show_close: bool) -> El {
         )
         .child(
             row()
+                .key("settings-root-footer")
                 .w_full()
                 .h(30.0)
                 .px(16.0)
@@ -413,12 +428,14 @@ fn setting_row(tab: SettingsTab, title: &str, hint: String, t: Theme) -> El {
 fn detail(s: &State, t: Theme) -> El {
     let tab = s.settings.tab;
     col()
+        .key("settings-detail-view")
         .w_full()
         .grow(1.0)
         .shrink()
         .min_h(0.0)
         .child(
             row()
+                .key("settings-detail-header")
                 .w_full()
                 .h(56.0)
                 .px(12.0)
@@ -432,9 +449,15 @@ fn detail(s: &State, t: Theme) -> El {
                 )
                 .child(el().w(70.0)),
         )
-        .child(el().w_full().h(1.0).fill(hairline()))
         .child(
-            el().w_full()
+            el().key("settings-detail-divider")
+                .w_full()
+                .h(1.0)
+                .fill(hairline()),
+        )
+        .child(
+            el().key("settings-detail-scroll")
+                .w_full()
                 .grow(1.0)
                 .shrink()
                 .min_h(0.0)
@@ -535,7 +558,7 @@ fn account_detail(s: &State, t: Theme) -> El {
         );
     }
     out = out.child(photo_button(t));
-    out.child(card_box(fields))
+    out.child(card_box(fields).key("account-fields"))
         .child(status_line(s, t))
         .child(primary_wide("settings-account-save", "Сохранить", |s: &mut State| {
             s.save_account()
@@ -753,7 +776,9 @@ fn notifications_detail(s: &State, t: Theme) -> El {
                 .center_y()
                 .child(text("Загрузка…").font(BODY_13).color(t.text_secondary))]),
         };
-        out = out.child(section_label(scope.label(), t)).child(card);
+        out = out
+            .child(section_label(scope.label(), t))
+            .child(card.key(format!("notif-card-{}", scope.key())));
     }
     out = out
         .child(section_label("Служебные", t))
@@ -779,9 +804,10 @@ fn notifications_detail(s: &State, t: Theme) -> El {
 
 fn status_line(s: &State, _t: Theme) -> El {
     if s.settings.status.is_empty() {
-        el().size(0.0, 0.0)
+        el().key("settings-status").size(0.0, 0.0)
     } else {
         text(s.settings.status.clone())
+            .key("settings-status")
             .font(TextStyle::new(12.5, 500.0))
             .color(tg_blue())
             .ml(4.0)
@@ -846,6 +872,7 @@ fn cycle_row<F: Fn(&mut State) + 'static>(
 
 fn loading_row(t: Theme) -> El {
     row()
+        .key("loading-row")
         .w_full()
         .h(44.0)
         .px(14.0)
@@ -1045,7 +1072,7 @@ fn session_card(session: &SessionInfo, t: Theme) -> El {
             )),
         );
     }
-    card_box(lines)
+    card_box(lines).key(format!("session-card-{}", session.id))
 }
 
 fn devices_detail(s: &State, t: Theme) -> El {
@@ -1054,6 +1081,7 @@ fn devices_detail(s: &State, t: Theme) -> El {
     if s.settings.sessions.is_empty() {
         let row_el = if s.settings.sessions_loaded {
             row()
+                .key("sessions-empty-row")
                 .w_full()
                 .h(44.0)
                 .px(14.0)
@@ -1066,17 +1094,22 @@ fn devices_detail(s: &State, t: Theme) -> El {
         } else {
             loading_row(t)
         };
-        out = out.child(list_card(vec![row_el]));
+        out = out.child(list_card(vec![row_el]).key("sessions-empty-card"));
     } else {
         for session in &s.settings.sessions {
             out = out.child(session_card(session, t));
         }
         if s.settings.sessions.iter().any(|sess| !sess.is_current) {
-            out = out.child(row().w_full().child(secondary_btn(
-                "devices-terminate-others",
-                "Завершить все другие сеансы",
-                |s: &mut State| s.terminate_other_sessions(),
-            )));
+            out = out.child(
+                row()
+                    .key("devices-terminate-others-row")
+                    .w_full()
+                    .child(secondary_btn(
+                        "devices-terminate-others",
+                        "Завершить все другие сеансы",
+                        |s: &mut State| s.terminate_other_sessions(),
+                    )),
+            );
         }
     }
     out = out
@@ -1438,7 +1471,13 @@ fn danger_zone(s: &State, t: Theme) -> El {
                 ));
         }
     }
+    let key = match s.settings.confirm {
+        None => "danger-idle",
+        Some(SettingsConfirm::Logout) => "danger-logout",
+        Some(SettingsConfirm::DeleteAccount) => "danger-delete",
+    };
     col()
+        .key(format!("danger-zone-{key}"))
         .w_full()
         .gap(8.0)
         .child(section_label("Опасная зона", t))

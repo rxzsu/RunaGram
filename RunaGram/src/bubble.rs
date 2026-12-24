@@ -456,9 +456,16 @@ pub fn message_bubble_block(
     }
 
     if is_out {
-        row().w_full().justify_end().child(block)
+        row()
+            .key(format!("msg-row-{render_key}"))
+            .w_full()
+            .justify_end()
+            .child(block)
     } else {
-        row().w_full().child(block)
+        row()
+            .key(format!("msg-row-{render_key}"))
+            .w_full()
+            .child(block)
     }
 }
 

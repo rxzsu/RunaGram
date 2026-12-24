@@ -362,14 +362,23 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 last_day = Some(dkey);
                 let dlabel = format::format_date_label(msg.date);
                 msg_col = msg_col.child(
-                    row().w_full().center().py(4.0).child(
-                        el().px(12.0)
-                            .h(24.0)
-                            .radius(12.0)
-                            .fill(Color::srgba_u8(0x18, 0x1A, 0x20, 0xD8))
-                            .center()
-                            .child(text(dlabel).font(type_::LABEL).color(t.text_secondary)),
-                    ),
+                    row()
+                        .key(format!("date-sep-{dkey}"))
+                        .w_full()
+                        .center()
+                        .py(4.0)
+                        .child(
+                            el().px(12.0)
+                                .h(24.0)
+                                .radius(12.0)
+                                .fill(Color::srgba_u8(0x18, 0x1A, 0x20, 0xD8))
+                                .center()
+                                .child(
+                                    text(dlabel)
+                                        .font(type_::LABEL)
+                                        .color(t.text_secondary),
+                                ),
+                        ),
                 );
             }
             let is_match = active_match_id == Some(msg.id);

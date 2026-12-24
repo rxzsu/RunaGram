@@ -4,5 +4,7 @@
 !logo.png
 tdlib.config.json
 tdlib_data/
+tdlib_data_acc*/
 tdlib_files/
+tdlib_files_acc*/
 proxy.json
