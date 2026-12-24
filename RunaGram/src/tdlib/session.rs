@@ -4,17 +4,166 @@ use super::types::*;
 use crate::paths::user_data_root;
 use libloading::{Library, Symbol};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_double, c_int};
-use std::sync::{Arc, mpsc};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
 
 type TdCreateClientIdFn = unsafe extern "C" fn() -> c_int;
 type TdSendFn = unsafe extern "C" fn(c_int, *const c_char);
 type TdReceiveFn = unsafe extern "C" fn(c_double) -> *const c_char;
 
-impl TdClient {
-    pub fn start(tx: mpsc::Sender<TdEvent>, waker: Option<rune::Waker>) -> Result<Arc<Self>, String> {
-        let dll_path = Self::find_dll().ok_or_else(|| {
+struct Route {
+    client_id: c_int,
+    account_id: u64,
+    slot: u32,
+    tx: mpsc::Sender<(u64, TdEvent)>,
+    waker: Option<rune::Waker>,
+    cfg: Option<(TdConfig, PathBuf)>,
+}
+
+struct Runtime {
+    lib: Arc<Library>,
+    send_fn: TdSendFn,
+    create_fn: TdCreateClientIdFn,
+    routes: Arc<Mutex<HashMap<c_int, Arc<Route>>>>,
+}
+
+static RUNTIME: OnceLock<Result<Runtime, String>> = OnceLock::new();
+
+fn runtime() -> Result<&'static Runtime, String> {
+    RUNTIME
+        .get_or_init(Runtime::init)
+        .as_ref()
+        .map_err(|e| e.clone())
+}
+
+fn account_dirs(cfg: &TdConfig, cfg_path: &std::path::Path, slot: u32) -> (String, String) {
+    let base = cfg_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let (db_rel, files_rel) = if slot == 0 {
+        (
+            cfg.database_directory.clone(),
+            cfg.files_directory.clone(),
+        )
+    } else {
+        (
+            format!("{}_acc{}", cfg.database_directory, slot),
+            format!("{}_acc{}", cfg.files_directory, slot),
+        )
+    };
+    (
+        base.join(db_rel).to_string_lossy().replace('/', "\\"),
+        base.join(files_rel).to_string_lossy().replace('/', "\\"),
+    )
+}
+
+fn emit(route: &Route, ev: TdEvent) {
+    let _ = route.tx.send((route.account_id, ev));
+    if let Some(w) = &route.waker {
+        w();
+    }
+}
+
+fn handle_message(
+    route: &Route,
+    val: &Value,
+    send_fn: TdSendFn,
+    routes: &Arc<Mutex<HashMap<c_int, Arc<Route>>>>,
+) {
+    match val.get("@type").and_then(|v| v.as_str()) {
+        Some("updateAuthorizationState") => {
+            if let Some(state) = val.get("authorization_state") {
+                let state_type = state.get("@type").and_then(|v| v.as_str()).unwrap_or("");
+                eprintln!("[TDLib] auth state: {state_type}");
+                match state_type {
+                    "authorizationStateWaitTdlibParameters" => {
+                        if let Some((cfg, cfg_path)) = &route.cfg {
+                            let (db_dir, files_dir) = account_dirs(cfg, cfg_path, route.slot);
+                            let params = json!({
+                                "@type": "setTdlibParameters",
+                                "use_test_dc": cfg.use_test_dc,
+                                "database_directory": db_dir,
+                                "files_directory": files_dir,
+                                "use_file_database": true,
+                                "use_chat_info_database": true,
+                                "use_message_database": true,
+                                "use_secret_chats": false,
+                                "api_id": cfg.api_id,
+                                "api_hash": cfg.api_hash,
+                                "system_language_code": "ru",
+                                "device_model": "RunaGram",
+                                "system_version": "Windows",
+                                "application_version": "0.1.0"
+                            });
+                            if let Ok(s) = CString::new(params.to_string()) {
+                                unsafe { send_fn(route.client_id, s.as_ptr()) };
+                            }
+                        } else {
+                            emit(
+                                route,
+                                TdEvent::Error("Не найден tdlib.config.json".to_string()),
+                            );
+                        }
+                    }
+                    "authorizationStateWaitPhoneNumber" => {
+                        emit(route, TdEvent::AuthState(AuthStateEvent::WaitPhoneNumber));
+                    }
+                    "authorizationStateWaitCode" => {
+                        emit(route, TdEvent::AuthState(AuthStateEvent::WaitCode));
+                    }
+                    "authorizationStateWaitPassword" => {
+                        emit(route, TdEvent::AuthState(AuthStateEvent::WaitPassword));
+                    }
+                    "authorizationStateWaitOtherDeviceConfirmation" => {
+                        let link = state
+                            .get("link")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        emit(
+                            route,
+                            TdEvent::AuthState(AuthStateEvent::WaitOtherDeviceConfirmation(link)),
+                        );
+                    }
+                    "authorizationStateReady" => {
+                        emit(route, TdEvent::AuthState(AuthStateEvent::Ready));
+                    }
+                    "authorizationStateClosed" => {
+                        emit(route, TdEvent::AuthState(AuthStateEvent::Closed));
+                        routes
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .remove(&route.client_id);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Some("ok") if val.get("@extra").and_then(|v| v.as_str()) == Some("loadChats") => {
+            let req = json!({
+                "@type": "loadChats",
+                "@extra": "loadChats",
+                "chat_list": { "@type": "chatListMain" },
+                "limit": 100
+            });
+            if let Ok(c_req) = CString::new(req.to_string()) {
+                unsafe { send_fn(route.client_id, c_req.as_ptr()) };
+            }
+        }
+        _ => {
+            for ev in parse_update(val) {
+                emit(route, ev);
+            }
+        }
+    }
+}
+
+impl Runtime {
+    fn init() -> Result<Self, String> {
+        let dll_path = TdClient::find_dll().ok_or_else(|| {
             format!(
                 "Не найден libtdjson.dll (положи рядом с exe, в {} или задай TELEGGO_RESOURCE_DIR)",
                 user_data_root().display()
@@ -25,7 +174,7 @@ impl TdClient {
             .map_err(|e| format!("Ошибка загрузки {}: {e}", dll_path.display()))?;
         let lib = Arc::new(lib);
 
-        let create_client_id: TdCreateClientIdFn = unsafe {
+        let create_fn: TdCreateClientIdFn = unsafe {
             let sym: Symbol<TdCreateClientIdFn> = lib
                 .get(b"td_create_client_id\0")
                 .map_err(|e| format!("Нет td_create_client_id: {e}"))?;
@@ -44,25 +193,12 @@ impl TdClient {
             *sym
         };
 
-        let client_id = unsafe { create_client_id() };
-        let client = Arc::new(Self {
-            _lib: lib.clone(),
-            client_id,
-            send_fn,
-        });
-
-        client.send_json(json!({
-            "@type": "setLogVerbosityLevel",
-            "new_verbosity_level": 1
-        }));
-
-        let rx_lib = lib;
-        let rx_send = send_fn;
-        let rx_client_id = client_id;
-        let cfg_for_loop = Self::load_config();
+        let routes: Arc<Mutex<HashMap<c_int, Arc<Route>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let routes_thread = routes.clone();
+        let lib_thread = lib.clone();
         thread::spawn(move || {
-            let _keep_lib = rx_lib;
-            let emit = |ev: TdEvent| { let _ = tx.send(ev); if let Some(w) = &waker { w(); } };
+            let _keep_lib = lib_thread;
             loop {
                 let raw = unsafe { receive_fn(0.5) };
                 if raw.is_null() {
@@ -72,112 +208,152 @@ impl TdClient {
                 let Ok(val) = serde_json::from_str::<Value>(&text) else {
                     continue;
                 };
-                match val.get("@type").and_then(|v| v.as_str()) {
-                    Some("updateAuthorizationState") => {
-                        if let Some(state) = val.get("authorization_state") {
-                            let state_type =
-                                state.get("@type").and_then(|v| v.as_str()).unwrap_or("");
-                            eprintln!("[TDLib] auth state: {state_type}");
-                            match state_type {
-                                "authorizationStateWaitTdlibParameters" => {
-                                    if let Some((cfg, cfg_path)) = &cfg_for_loop {
-                                        let base = cfg_path
-                                            .parent()
-                                            .unwrap_or_else(|| std::path::Path::new("."));
-                                        let db_dir = base
-                                            .join(&cfg.database_directory)
-                                            .to_string_lossy()
-                                            .replace('/', "\\");
-                                        let files_dir = base
-                                            .join(&cfg.files_directory)
-                                            .to_string_lossy()
-                                            .replace('/', "\\");
-                                        let params = json!({
-                                            "@type": "setTdlibParameters",
-                                            "use_test_dc": cfg.use_test_dc,
-                                            "database_directory": db_dir,
-                                            "files_directory": files_dir,
-                                            "use_file_database": true,
-                                            "use_chat_info_database": true,
-                                            "use_message_database": true,
-                                            "use_secret_chats": false,
-                                            "api_id": cfg.api_id,
-                                            "api_hash": cfg.api_hash,
-                                            "system_language_code": "ru",
-                                            "device_model": "RunaGram",
-                                            "system_version": "Windows",
-                                            "application_version": "0.1.0"
-                                        });
-                                        if let Ok(s) = CString::new(params.to_string()) {
-                                            unsafe { rx_send(rx_client_id, s.as_ptr()) };
-                                        }
-                                    } else {
-                                        let _ = emit(TdEvent::Error(
-                                            "Не найден tdlib.config.json".to_string(),
-                                        ));
-                                    }
-                                }
-                                "authorizationStateWaitPhoneNumber" => {
-                                    let _ = emit(TdEvent::AuthState(AuthStateEvent::WaitPhoneNumber));
-                                }
-                                "authorizationStateWaitCode" => {
-                                    let _ = emit(TdEvent::AuthState(AuthStateEvent::WaitCode));
-                                }
-                                "authorizationStateWaitPassword" => {
-                                    let _ =
-                                        emit(TdEvent::AuthState(AuthStateEvent::WaitPassword));
-                                }
-                                "authorizationStateWaitOtherDeviceConfirmation" => {
-                                    let link = state
-                                        .get("link")
-                                        .and_then(|v| v.as_str())
-                                        .unwrap_or("")
-                                        .to_string();
-                                    let _ = emit(TdEvent::AuthState(
-                                        AuthStateEvent::WaitOtherDeviceConfirmation(link),
-                                    ));
-                                }
-                                "authorizationStateReady" => {
-                                    let _ = emit(TdEvent::AuthState(AuthStateEvent::Ready));
-                                }
-                                "authorizationStateClosed" => {
-                                    let _ = emit(TdEvent::AuthState(AuthStateEvent::Closed));
-                                    break;
-                                }
-                                _ => {}
+                let client_id = val
+                    .get("@client_id")
+                    .and_then(|v| v.as_i64())
+                    .map(|v| v as c_int);
+                let route = {
+                    let map = routes_thread.lock().unwrap_or_else(|e| e.into_inner());
+                    client_id
+                        .and_then(|cid| map.get(&cid).cloned())
+                        .or_else(|| {
+                            if map.len() == 1 {
+                                map.values().next().cloned()
+                            } else {
+                                None
                             }
-                        }
-                    }
-                    Some("ok") => {
-                        if val.get("@extra").and_then(|v| v.as_str()) == Some("loadChats") {
-                            let req = json!({
-                                "@type": "loadChats",
-                                "@extra": "loadChats",
-                                "chat_list": { "@type": "chatListMain" },
-                                "limit": 100
-                            });
-                            if let Ok(c_req) = CString::new(req.to_string()) {
-                                unsafe { rx_send(rx_client_id, c_req.as_ptr()) };
-                            }
-                        } else {
-                            for ev in parse_update(&val) {
-                                emit(ev);
-                            }
-                        }
-                    }
-                    _ => {
-                        for ev in parse_update(&val) {
-                            emit(ev);
-                        }
-                    }
-                }
+                        })
+                };
+                let Some(route) = route else {
+                    continue;
+                };
+                handle_message(&route, &val, send_fn, &routes_thread);
             }
         });
 
+        Ok(Self {
+            lib,
+            send_fn,
+            create_fn,
+            routes,
+        })
+    }
+}
+
+impl TdClient {
+    pub fn start_account(
+        account_id: u64,
+        slot: u32,
+        tx: mpsc::Sender<(u64, TdEvent)>,
+        waker: Option<rune::Waker>,
+    ) -> Result<Arc<Self>, String> {
+        let rt = runtime()?;
+        let client_id = unsafe { (rt.create_fn)() };
+        let route = Arc::new(Route {
+            client_id,
+            account_id,
+            slot,
+            tx,
+            waker,
+            cfg: Self::load_config(),
+        });
+        rt.routes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(client_id, route);
+
+        let client = Arc::new(Self {
+            _lib: rt.lib.clone(),
+            client_id,
+            send_fn: rt.send_fn,
+        });
+
+        client.send_json(json!({
+            "@type": "setLogVerbosityLevel",
+            "new_verbosity_level": 1
+        }));
         client.send_json(json!({
             "@type": "getAuthorizationState"
         }));
 
         Ok(client)
+    }
+
+    /// Removes the client route from the shared receiver without sending anything.
+    pub fn detach_client(&self) {
+        if let Ok(rt) = runtime() {
+            rt.routes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&self.client_id);
+        }
+    }
+
+    /// Asks TDLib to flush and close this client (used when cancelling a new login).
+    pub fn close_client(&self) {
+        self.send_json(json!({
+            "@type": "close"
+        }));
+        self.detach_client();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multi_client_routes_events_by_account() {
+        let Some((cfg, _)) = TdClient::load_config() else {
+            return;
+        };
+        if TdClient::find_dll().is_none() {
+            return;
+        }
+        let tmp = std::env::temp_dir().join(format!("runagram_multi_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let Ok(()) = std::fs::create_dir_all(&tmp) else {
+            return;
+        };
+        let raw = json!({
+            "api_id": cfg.api_id,
+            "api_hash": cfg.api_hash,
+            "use_test_dc": cfg.use_test_dc,
+            "database_directory": "db",
+            "files_directory": "files"
+        });
+        let cfg_path = tmp.join("tdlib.config.json");
+        if std::fs::write(&cfg_path, raw.to_string()).is_err() {
+            return;
+        }
+        // SAFETY: only this test reads TELEGGO_CONFIG.
+        unsafe { std::env::set_var("TELEGGO_CONFIG", &cfg_path) };
+
+        let (tx, rx) = mpsc::channel();
+        let c1 = TdClient::start_account(101, 0, tx.clone(), None).expect("client 1");
+        let c2 = TdClient::start_account(102, 1, tx, None).expect("client 2");
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        let mut got1 = false;
+        let mut got2 = false;
+        while std::time::Instant::now() < deadline && !(got1 && got2) {
+            if let Ok((account_id, ev)) = rx.recv_timeout(std::time::Duration::from_millis(200))
+                && matches!(ev, TdEvent::AuthState(_))
+            {
+                if account_id == 101 {
+                    got1 = true;
+                }
+                if account_id == 102 {
+                    got2 = true;
+                }
+            }
+        }
+        c1.detach_client();
+        c2.detach_client();
+        // SAFETY: only this test reads TELEGGO_CONFIG.
+        unsafe { std::env::remove_var("TELEGGO_CONFIG") };
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(got1, "account 101 got no auth event");
+        assert!(got2, "account 102 got no auth event");
     }
 }

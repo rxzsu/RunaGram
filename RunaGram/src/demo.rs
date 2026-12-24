@@ -19,12 +19,50 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("privacy", privacy_scene),
     ("devices", devices_scene),
     ("data", data_scene),
+    ("accounts", accounts_scene),
     ("about", about_scene),
 ];
+
+fn accounts_scene(s: &mut State) {
+    demo_chats(s);
+    s.accounts_open = true;
+}
 
 fn auth_scene(s: &mut State) {
     s.screen = Screen::AuthPhone;
     s.status_hint.clear();
+    s.accounts = vec![
+        crate::state::AccountSlot {
+            id: 9101,
+            slot: 2,
+            td: None,
+            ui: crate::state::AccountUi::default(),
+            pending: std::collections::VecDeque::new(),
+            meta: crate::state::AccountMeta::default(),
+            connection: crate::tdlib::ConnectionStatus::Connecting,
+            ready: false,
+            pending_remove: false,
+        },
+        crate::state::AccountSlot {
+            id: 9102,
+            slot: 0,
+            td: None,
+            ui: crate::state::AccountUi::default(),
+            pending: std::collections::VecDeque::new(),
+            meta: crate::state::AccountMeta {
+                first_name: "Pavel".into(),
+                last_name: "Durov".into(),
+                username: "durov".into(),
+                phone: "+7 999 000-00-00".into(),
+                photo_file_id: None,
+                photo_path: None,
+            },
+            connection: crate::tdlib::ConnectionStatus::Ready,
+            ready: true,
+            pending_remove: false,
+        },
+    ];
+    s.active = 0;
 }
 
 fn search_scene(s: &mut State) {
@@ -279,6 +317,57 @@ fn appearance_scene(s: &mut State) {
 
 fn demo_chats(s: &mut State) {
     s.screen = Screen::Ready;
+    s.accounts = vec![
+        crate::state::AccountSlot {
+            id: 9001,
+            slot: 0,
+            td: None,
+            ui: crate::state::AccountUi::default(),
+            pending: std::collections::VecDeque::new(),
+            meta: crate::state::AccountMeta {
+                first_name: "Pavel".into(),
+                last_name: "Durov".into(),
+                username: "durov".into(),
+                phone: "+7 999 000-00-00".into(),
+                photo_file_id: None,
+                photo_path: None,
+            },
+            connection: crate::tdlib::ConnectionStatus::Ready,
+            ready: true,
+            pending_remove: false,
+        },
+        crate::state::AccountSlot {
+            id: 9002,
+            slot: 1,
+            td: None,
+            ui: crate::state::AccountUi::default(),
+            pending: std::collections::VecDeque::new(),
+            meta: crate::state::AccountMeta {
+                first_name: "Мария".into(),
+                last_name: "Иванова".into(),
+                username: "maria".into(),
+                phone: "+7 999 111-22-33".into(),
+                photo_file_id: None,
+                photo_path: None,
+            },
+            connection: crate::tdlib::ConnectionStatus::Ready,
+            ready: true,
+            pending_remove: false,
+        },
+        crate::state::AccountSlot {
+            id: 9003,
+            slot: 2,
+            td: None,
+            ui: crate::state::AccountUi::default(),
+            pending: std::collections::VecDeque::new(),
+            meta: crate::state::AccountMeta::default(),
+            connection: crate::tdlib::ConnectionStatus::Connecting,
+            ready: false,
+            pending_remove: false,
+        },
+    ];
+    s.active = 0;
+    s.accounts_open = false;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)

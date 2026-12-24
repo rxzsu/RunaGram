@@ -1,3 +1,4 @@
+mod accounts;
 mod auth_view;
 mod bubble;
 mod chat_pane;
@@ -23,16 +24,16 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let content = match &s.screen {
         Screen::Connecting => {
-            auth_view::auth_card(t, "RunaGram", &s.status_hint, el().size(0.0, 0.0))
+            auth_view::auth_card(s, t, "RunaGram", &s.status_hint, el().size(0.0, 0.0))
         }
         Screen::Error(err) => {
-            auth_view::auth_card(t, "RunaGram — ошибка", err, el().size(0.0, 0.0))
+            auth_view::auth_card(s, t, "RunaGram — ошибка", err, el().size(0.0, 0.0))
         }
         Screen::AuthPhone => auth_view::auth_phone(s, t),
         Screen::AuthCode => auth_view::auth_code(s, t),
         Screen::AuthPassword => auth_view::auth_password(s, t),
         Screen::AuthQr(link) => {
-            auth_view::auth_card(t, "Вход по QR-коду", link, el().size(0.0, 0.0))
+            auth_view::auth_card(s, t, "Вход по QR-коду", link, el().size(0.0, 0.0))
         }
         Screen::Ready => {
             let side = if s.settings.open {
@@ -82,6 +83,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.settings.open && !matches!(s.screen, Screen::Ready) {
         body_stack = body_stack.child(settings_panel::settings_modal(s));
     }
+    if s.accounts_open {
+        body_stack = body_stack.child(overlays::account_switcher(s, t));
+    }
     let active_title = s
         .chat
         .selected_chat
@@ -95,6 +99,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.key == Key::Escape && !tx.key_repeat() {
                 if s.media.lightbox_path.take().is_some() {
+                    return true;
+                }
+                if s.accounts_open {
+                    s.accounts_open = false;
                     return true;
                 }
                 if s.settings.open {

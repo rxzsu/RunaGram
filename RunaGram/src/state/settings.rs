@@ -125,6 +125,9 @@ impl State {
     }
 
     pub fn logout(&mut self) {
+        if let Some(a) = self.accounts.get_mut(self.active) {
+            a.pending_remove = true;
+        }
         if let Some(td) = &self.td {
             td.log_out();
         }
@@ -134,6 +137,9 @@ impl State {
 
     pub fn delete_account(&mut self) {
         let password = self.settings.delete_password.text.clone();
+        if let Some(a) = self.accounts.get_mut(self.active) {
+            a.pending_remove = true;
+        }
         if let Some(td) = &self.td {
             td.delete_account(&password);
         }

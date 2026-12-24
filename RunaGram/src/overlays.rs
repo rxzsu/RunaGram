@@ -1,7 +1,10 @@
 use crate::format;
 use crate::state::{State, tg_blue};
 use rune::tok::{self, Theme, motion, type_};
-use rune::{Color, El, SurfaceFit, Transition, VectorFit, col, el, lottie_fit, row, text};
+use rune::{
+    Color, El, LineCap, Shape, SurfaceFit, TextStyle, Transition, VectorFit, col, el, lottie_fit,
+    row, text,
+};
 use std::path::PathBuf;
 
 pub fn photo_lightbox(s: &State, path: &PathBuf) -> El {
@@ -343,4 +346,213 @@ fn gift_info_row(label: &str, value: El, t: Theme, top_border: bool) -> El {
     } else {
         r
     }
+}
+
+pub fn account_switcher(s: &State, t: Theme) -> El {
+    let mut list = col().w_full().gap(4.0);
+    for (idx, slot) in s.accounts.iter().enumerate() {
+        let active = idx == s.active;
+        let raw_name = slot.meta.display_name();
+        let name = if raw_name == "Аккаунт" {
+            "Новый аккаунт".to_string()
+        } else {
+            raw_name
+        };
+        let sub = if !slot.ready {
+            "Вход не выполнен".to_string()
+        } else if !slot.meta.username.is_empty() {
+            format!("@{}", slot.meta.username)
+        } else if !slot.meta.phone.is_empty() {
+            slot.meta.phone.clone()
+        } else {
+            "Аккаунт".to_string()
+        };
+        let avatar = if let Some(p) = &slot.meta.photo_path
+            && let Some(decoded) = s.media.images.get(p, true)
+        {
+            el().size(42.0, 42.0)
+                .radius(21.0)
+                .clip_rounded(21.0)
+                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+        } else {
+            el().size(42.0, 42.0)
+                .radius(21.0)
+                .fill(if active {
+                    tg_blue()
+                } else {
+                    Color::srgb_u8(0x2A, 0x2F, 0x3A)
+                })
+                .center()
+                .child(
+                    text(slot.meta.initial())
+                        .font(TextStyle::new(16.0, 600.0))
+                        .color(if active {
+                            Color::WHITE
+                        } else {
+                            Color::srgb_u8(0xC8, 0xD0, 0xDC)
+                        }),
+                )
+        };
+        let slot_id = slot.id;
+        let mut row_el = row()
+            .key(format!("account-row-{slot_id}"))
+            .role("button")
+            .label(format!("Переключиться на {name}"))
+            .w_full()
+            .h(62.0)
+            .px(10.0)
+            .gap(11.0)
+            .radius(14.0)
+            .continuous_corners()
+            .fill(if active {
+                tg_blue().alpha(0.14)
+            } else {
+                Color::TRANSPARENT
+            })
+            .border(
+                1.0,
+                if active {
+                    tg_blue().alpha(0.35)
+                } else {
+                    Color::TRANSPARENT
+                },
+            )
+            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+            .press_scale(0.985)
+            .motion(motion::SNAPPY)
+            .center_y()
+            .on_press(move |s: &mut State| s.switch_account(slot_id))
+            .child(avatar)
+            .child(
+                col()
+                    .grow(1.0)
+                    .gap(2.0)
+                    .child(
+                        text(name)
+                            .font(TextStyle::new(14.0, 600.0))
+                            .color(t.text),
+                    )
+                    .child(
+                        text(sub)
+                            .font(TextStyle::new(12.0, 400.0))
+                            .color(t.text_secondary),
+                    ),
+            );
+        if active {
+            row_el = row_el.child(check_icon(tg_blue()));
+        } else if slot.ready {
+            let dot = match slot.connection {
+                crate::tdlib::ConnectionStatus::Ready => Color::srgb_u8(0x34, 0xC7, 0x59),
+                crate::tdlib::ConnectionStatus::Updating => tg_blue(),
+                crate::tdlib::ConnectionStatus::Connecting
+                | crate::tdlib::ConnectionStatus::WaitingForNetwork => {
+                    Color::srgb_u8(0xFF, 0x9F, 0x0A)
+                }
+                crate::tdlib::ConnectionStatus::ConnectingToProxy => {
+                    Color::srgb_u8(0xFF, 0x45, 0x3A)
+                }
+            };
+            row_el = row_el.child(el().size(8.0, 8.0).radius(4.0).fill(dot));
+        }
+        list = list.child(row_el);
+    }
+
+    let add = row()
+        .key("account-add")
+        .role("button")
+        .label("Добавить аккаунт")
+        .w_full()
+        .h(50.0)
+        .px(10.0)
+        .gap(11.0)
+        .radius(14.0)
+        .continuous_corners()
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x04))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+        .press_scale(0.985)
+        .motion(motion::SNAPPY)
+        .center_y()
+        .on_press(|s: &mut State| s.add_account())
+        .child(
+            el().size(42.0, 42.0)
+                .radius(21.0)
+                .border(1.0, tg_blue().alpha(0.4))
+                .center()
+                .child(plus_icon(tg_blue())),
+        )
+        .child(
+            text("Добавить аккаунт")
+                .font(TextStyle::new(14.0, 600.0))
+                .color(tg_blue()),
+        );
+
+    let close_btn = el()
+        .key("accounts-close")
+        .role("button")
+        .label("Закрыть список аккаунтов")
+        .size(30.0, 30.0)
+        .radius(15.0)
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+        .motion(motion::SNAPPY)
+        .center()
+        .child(
+            text("✕")
+                .font(TextStyle::new(13.0, 600.0))
+                .color(t.text_secondary),
+        )
+        .on_press(|s: &mut State| s.accounts_open = false);
+
+    let card = col()
+        .w(360.0)
+        .padding(16.0)
+        .gap(10.0)
+        .radius(20.0)
+        .continuous_corners()
+        .fill(Color::srgb_u8(0x18, 0x1A, 0x22))
+        .border_gradient(
+            1.0,
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16),
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05),
+        )
+        .shadow(18.0, 44.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x66))
+        .on_press(|_: &mut State| {})
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .justify_between()
+                .child(
+                    text("Аккаунты")
+                        .font(TextStyle::new(17.0, 700.0))
+                        .color(t.text),
+                )
+                .child(close_btn),
+        )
+        .child(list)
+        .child(add);
+
+    col()
+        .key("accounts-overlay")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x88))
+        .transition(Transition::opacity())
+        .motion(motion::SNAPPY)
+        .on_press(|s: &mut State| s.accounts_open = false)
+        .center()
+        .child(card)
+}
+
+fn plus_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg("M10.0 5.0 L10.0 15.0", 1.8, LineCap::Round, color)
+        .stroke_svg("M5.0 10.0 L15.0 10.0", 1.8, LineCap::Round, color);
+    el().size(16.0, 16.0).shape(s)
+}
+
+fn check_icon(color: Color) -> El {
+    let s = Shape::new().stroke_svg("M5.5 10.5 L8.8 13.6 L14.5 7.2", 1.9, LineCap::Round, color);
+    el().size(18.0, 18.0).shape(s)
 }

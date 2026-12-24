@@ -1,3 +1,4 @@
+mod accounts;
 mod chat;
 mod events;
 mod media;
@@ -6,17 +7,19 @@ mod proxy;
 mod settings;
 mod sidebar;
 
+use crate::accounts::{AccountRecord, AccountsFile, load_accounts, save_accounts};
 use crate::media::{ImageCache, LottieStore};
 use crate::proxy::{self as proxy_settings, ProxyType};
 use crate::prefs::AppPrefs;
 use crate::tdlib::{
-    AccentSwatch, ArchiveSettings, AutoDownloadPresets, AutoDlField, AutoDlSize, ChatFolderInfo,
+    AccentSwatch, ArchiveSettings, AuthStateEvent, AutoDownloadPresets, AutoDlField, AutoDlSize,
+    ChatFolderInfo,
     ChatMessage, ChatSummary, ConnectionStatus, GiftItem, GroupFullProfile, MeProfile, NetPreset,
     NotifScope, PrivacyKind, PrivacyMode, ProfileTab, SavedSound, ScopeNotif, SessionInfo,
     TdClient, TdEvent, UserFullProfile,
 };
 use rune::{Color, Live, TextEdit, Waker};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
@@ -354,11 +357,96 @@ impl Default for ProxyState {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct AccountMeta {
+    pub first_name: String,
+    pub last_name: String,
+    pub username: String,
+    pub phone: String,
+    pub photo_file_id: Option<i32>,
+    pub photo_path: Option<PathBuf>,
+}
+
+impl AccountMeta {
+    pub fn from_record(r: &AccountRecord) -> Self {
+        Self {
+            first_name: r.first_name.clone(),
+            last_name: r.last_name.clone(),
+            username: r.username.clone(),
+            phone: r.phone.clone(),
+            photo_file_id: None,
+            photo_path: None,
+        }
+    }
+
+    pub fn display_name(&self) -> String {
+        let n = format!("{} {}", self.first_name, self.last_name)
+            .trim()
+            .to_string();
+        if n.is_empty() {
+            "Аккаунт".into()
+        } else {
+            n
+        }
+    }
+
+    pub fn initial(&self) -> String {
+        self.first_name
+            .chars()
+            .next()
+            .or_else(|| self.username.chars().next())
+            .or_else(|| self.phone.chars().next())
+            .unwrap_or('R')
+            .to_uppercase()
+            .to_string()
+    }
+}
+
+/// Per-account UI state. Only the active account lives in `State` fields;
+/// inactive accounts keep their snapshot here.
+pub struct AccountUi {
+    pub screen: Screen,
+    pub status_hint: String,
+    pub auth: AuthState,
+    pub sidebar: SidebarState,
+    pub chat: ChatState,
+    pub profile: ProfileState,
+    pub settings: SettingsState,
+}
+
+impl Default for AccountUi {
+    fn default() -> Self {
+        Self {
+            screen: Screen::Connecting,
+            status_hint: "Подключение к TDLib…".into(),
+            auth: AuthState::default(),
+            sidebar: SidebarState::default(),
+            chat: ChatState::default(),
+            profile: ProfileState::default(),
+            settings: SettingsState::default(),
+        }
+    }
+}
+
+pub struct AccountSlot {
+    pub id: u64,
+    pub slot: u32,
+    pub td: Option<Arc<TdClient>>,
+    pub ui: AccountUi,
+    pub pending: VecDeque<TdEvent>,
+    pub meta: AccountMeta,
+    pub connection: ConnectionStatus,
+    pub ready: bool,
+    pub pending_remove: bool,
+}
+
 pub struct State {
     pub screen: Screen,
     pub status_hint: String,
     pub td: Option<Arc<TdClient>>,
-    pub rx: Option<mpsc::Receiver<TdEvent>>,
+    pub rx: Option<mpsc::Receiver<(u64, TdEvent)>>,
+    pub td_tx: Option<mpsc::Sender<(u64, TdEvent)>>,
+    pub td_waker: Option<Waker>,
     pub font_applied: bool,
     pub auth: AuthState,
     pub sidebar: SidebarState,
@@ -368,6 +456,10 @@ pub struct State {
     pub settings: SettingsState,
     pub proxy: ProxyState,
     pub prefs: AppPrefs,
+    pub accounts: Vec<AccountSlot>,
+    pub active: usize,
+    pub accounts_file: AccountsFile,
+    pub accounts_open: bool,
 }
 
 impl Default for State {
@@ -379,6 +471,8 @@ impl Default for State {
             status_hint: "Подключение к TDLib…".into(),
             td: None,
             rx: None,
+            td_tx: None,
+            td_waker: None,
             font_applied: false,
             auth: AuthState::default(),
             sidebar: SidebarState::default(),
@@ -388,6 +482,10 @@ impl Default for State {
             settings: SettingsState::default(),
             proxy: ProxyState::default(),
             prefs,
+            accounts: Vec::new(),
+            active: 0,
+            accounts_file: load_accounts(),
+            accounts_open: false,
         }
     }
 }
@@ -396,23 +494,52 @@ impl State {
     pub fn start_tdlib(&mut self, waker: Waker) {
         self.media.images.set_waker(waker.clone());
         self.media.lottie.set_waker(waker.clone());
-        if self.td.is_some() || self.rx.is_some() {
+        if self.rx.is_some() || !self.accounts.is_empty() {
             return;
         }
         let (tx, rx) = mpsc::channel();
+        self.td_tx = Some(tx.clone());
+        self.td_waker = Some(waker.clone());
         self.rx = Some(rx);
-        match TdClient::start(tx, Some(waker)) {
-            Ok(client) => {
-                let p = proxy_settings::load_proxy_settings();
-                if !p.server.trim().is_empty() && p.port > 0 {
-                    client.add_proxy(&p);
-                }
-                self.td = Some(client);
+
+        if self.accounts_file.accounts.is_empty() {
+            if self.accounts_file.next_slot == 0 {
+                self.accounts_file.next_slot = 1;
             }
-            Err(err) => {
-                self.screen = Screen::Error(err.clone());
-                self.status_hint = err;
-            }
+            let rec = AccountRecord {
+                id: 1,
+                slot: 0,
+                ..Default::default()
+            };
+            self.accounts_file.active_id = rec.id;
+            self.accounts_file.accounts.push(rec);
+            let _ = save_accounts(&self.accounts_file);
+        }
+
+        let records = self.accounts_file.accounts.clone();
+        let active_id = self.accounts_file.active_id;
+        self.accounts = records
+            .iter()
+            .map(|r| AccountSlot {
+                id: r.id,
+                slot: r.slot,
+                td: None,
+                ui: AccountUi::default(),
+                pending: VecDeque::new(),
+                meta: AccountMeta::from_record(r),
+                connection: ConnectionStatus::Connecting,
+                ready: false,
+                pending_remove: false,
+            })
+            .collect();
+        self.active = self
+            .accounts
+            .iter()
+            .position(|a| a.id == active_id)
+            .unwrap_or(0);
+
+        for idx in 0..self.accounts.len() {
+            self.start_client_for_slot(idx);
         }
     }
 
@@ -442,8 +569,8 @@ impl State {
         }
         if !drained.is_empty() {
             changed = true;
-            for ev in drained {
-                self.apply_event(ev);
+            for (account_id, ev) in drained {
+                self.route_event(account_id, ev);
             }
             self.rebuild_chat_order();
         }

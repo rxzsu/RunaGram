@@ -277,6 +277,7 @@ pub enum TdEvent {
     SavedSounds(Vec<SavedSound>),
     AccentColors(Vec<AccentSwatch>),
     MeRefresh,
+    AuthActionFailed,
     BoolOption {
         name: String,
         value: bool,

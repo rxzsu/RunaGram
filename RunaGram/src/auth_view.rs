@@ -2,14 +2,14 @@ use crate::state::{SettingsTab, State, tg_blue};
 use rune::tok::{Theme, motion, radius, type_};
 use rune::{Color, El, col, el, row, text, text_input};
 
-pub fn auth_card(t: Theme, title: &str, subtitle: &str, body: El) -> El {
+pub fn auth_card(s: &State, t: Theme, title: &str, subtitle: &str, body: El) -> El {
     let badge = el()
         .size(56.0, 56.0)
         .radius(28.0)
         .fill(tg_blue())
         .center()
         .child(text("R").font(type_::TITLE).color(Color::WHITE));
-    let card = col()
+    let mut card = col()
         .w(400.0)
         .padding(28.0)
         .gap(14.0)
@@ -51,6 +51,26 @@ pub fn auth_card(t: Theme, title: &str, subtitle: &str, body: El) -> El {
                     }),
             ),
         );
+    if s.can_cancel_auth() {
+        card = card.child(
+            row().w_full().center().child(
+                el().key("auth-cancel-add")
+                    .role("button")
+                    .label("Вернуться к аккаунту")
+                    .px(12.0)
+                    .h(28.0)
+                    .radius(14.0)
+                    .hover(t.card)
+                    .center()
+                    .child(
+                        text("← Вернуться к аккаунту")
+                            .font(type_::LABEL)
+                            .color(tg_blue()),
+                    )
+                    .on_press(|s: &mut State| s.cancel_add_account()),
+            ),
+        );
+    }
     col()
         .w_full()
         .h_full()
@@ -76,6 +96,7 @@ pub fn primary_button(key: &'static str, label: &'static str, on_press: fn(&mut 
 
 pub fn auth_phone(s: &State, t: Theme) -> El {
     auth_card(
+        s,
         t,
         "Вход в Telegram",
         if s.status_hint.is_empty() {
@@ -115,6 +136,7 @@ pub fn auth_phone(s: &State, t: Theme) -> El {
 
 pub fn auth_code(s: &State, t: Theme) -> El {
     auth_card(
+        s,
         t,
         "Код подтверждения",
         if s.status_hint.is_empty() {
@@ -154,6 +176,7 @@ pub fn auth_code(s: &State, t: Theme) -> El {
 
 pub fn auth_password(s: &State, t: Theme) -> El {
     auth_card(
+        s,
         t,
         "Облачный пароль",
         if s.status_hint.is_empty() {

@@ -1073,6 +1073,9 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                 .unwrap_or("TDLib error")
                                 .to_string();
                             eprintln!("[TDLib] error: {msg}");
+                            if matches!(extra, Some("logout" | "delete_account")) {
+                                events.push(TdEvent::AuthActionFailed);
+                            }
                             if is_account_save {
                                 events.push(TdEvent::AccountStatus(format!("Ошибка: {msg}")));
                             } else {

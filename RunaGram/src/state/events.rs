@@ -72,6 +72,13 @@ impl State {
         match ev {
             TdEvent::AuthState(auth) => match auth {
                 AuthStateEvent::WaitPhoneNumber => {
+                    if self.accounts.get(self.active).is_some_and(|a| a.pending_remove) {
+                        self.remove_active_account();
+                        return;
+                    }
+                    if let Some(a) = self.accounts.get_mut(self.active) {
+                        a.ready = false;
+                    }
                     self.screen = Screen::AuthPhone;
                     self.status_hint.clear();
                     self.settings.open = false;
@@ -88,29 +95,49 @@ impl State {
                     self.auth.password = TextEdit::new("");
                 }
                 AuthStateEvent::WaitCode => {
+                    if let Some(a) = self.accounts.get_mut(self.active) {
+                        a.ready = false;
+                    }
                     self.screen = Screen::AuthCode;
                     self.status_hint.clear();
                 }
                 AuthStateEvent::WaitPassword => {
+                    if let Some(a) = self.accounts.get_mut(self.active) {
+                        a.ready = false;
+                    }
                     self.screen = Screen::AuthPassword;
                     self.status_hint.clear();
                 }
                 AuthStateEvent::WaitOtherDeviceConfirmation(link) => {
+                    if let Some(a) = self.accounts.get_mut(self.active) {
+                        a.ready = false;
+                    }
                     self.screen = Screen::AuthQr(link);
                 }
                 AuthStateEvent::Ready => {
+                    if let Some(a) = self.accounts.get_mut(self.active) {
+                        a.ready = true;
+                    }
                     self.screen = Screen::Ready;
                     self.status_hint.clear();
                     if let Some(td) = &self.td {
                         td.load_chats(50);
+                        td.get_me();
                     }
                 }
                 AuthStateEvent::Closed => {
-                    self.screen = Screen::Error("Сессия TDLib закрыта".into());
+                    if self.accounts.get(self.active).is_some_and(|a| a.pending_remove) {
+                        self.remove_active_account();
+                    } else {
+                        self.screen = Screen::Error("Сессия TDLib закрыта".into());
+                    }
                 }
             },
             TdEvent::ConnectionState(st) => {
                 self.sidebar.connection = st;
+                if let Some(a) = self.accounts.get_mut(self.active) {
+                    a.connection = st;
+                }
             }
             TdEvent::ChatUpdate(chat) => {
                 if let Some(p) = &chat.photo_path {
@@ -294,6 +321,16 @@ impl State {
             }
             TdEvent::FileDownloaded { file_id, path } => {
                 self.attach_file_path(file_id, &path);
+                let matched = self
+                    .accounts
+                    .get(self.active)
+                    .is_some_and(|a| a.meta.photo_file_id == Some(file_id));
+                if matched {
+                    if let Some(a) = self.accounts.get_mut(self.active) {
+                        a.meta.photo_path = Some(path.clone());
+                    }
+                    self.sync_meta_to_file(self.active);
+                }
             }
             TdEvent::UserStatus { user_id, status } => {
                 self.profile.user_statuses.insert(user_id, status);
@@ -423,6 +460,7 @@ impl State {
                 }
                 let me_id = me.id;
                 self.settings.me = Some(me);
+                self.sync_active_meta_from_me();
                 if let Some(td) = &self.td {
                     td.get_user_full_info(me_id);
                 }
@@ -488,6 +526,11 @@ impl State {
             TdEvent::SavedSounds(sounds) => {
                 self.settings.sounds = sounds;
                 self.settings.sounds_loaded = true;
+            }
+            TdEvent::AuthActionFailed => {
+                if let Some(a) = self.accounts.get_mut(self.active) {
+                    a.pending_remove = false;
+                }
             }
             TdEvent::AccentColors(colors) => {
                 self.settings.custom_accents = colors;

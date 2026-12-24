@@ -4,8 +4,8 @@ use crate::state::{ChatFilter, SettingsTab, State, tg_blue};
 use crate::tdlib::ConnectionStatus;
 use rune::tok::{self, Theme, motion, radius, type_};
 use rune::{
-    Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, Transition, col, el, row, text,
-    text_input,
+    Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, TextStyle, Transition, col, el,
+    row, text, text_input,
 };
 
 pub fn sidebar(s: &State, t: Theme) -> El {
@@ -68,7 +68,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                 .px(14.0)
                 .center_y()
                 .justify_between()
-                .child(connection_header(s, t))
+                .child(account_header_btn(s, t))
                 .child(
                     el().key("settings-open-btn")
                         .role("button")
@@ -290,10 +290,27 @@ fn chat_row_view(s: &State, id: i64) -> El {
         .child(meta)
 }
 
-fn connection_header(s: &State, t: Theme) -> El {
+fn account_header_btn(s: &State, t: Theme) -> El {
+    let slot = s.accounts.get(s.active);
+    let raw_name = slot
+        .map(|a| a.meta.display_name())
+        .filter(|n| n != "Аккаунт")
+        .or_else(|| {
+            s.settings
+                .me
+                .as_ref()
+                .map(|m| format!("{} {}", m.first_name, m.last_name).trim().to_string())
+                .filter(|n| !n.is_empty())
+        })
+        .unwrap_or_else(|| "RunaGram".into());
+    let name = if raw_name.chars().count() > 16 {
+        format!("{}…", raw_name.chars().take(15).collect::<String>())
+    } else {
+        raw_name
+    };
     let st = s.sidebar.connection;
     let (dot, color) = match st {
-        ConnectionStatus::Ready => (Color::srgb_u8(0x34, 0xC7, 0x59), t.text),
+        ConnectionStatus::Ready => (Color::srgb_u8(0x34, 0xC7, 0x59), t.text_secondary),
         ConnectionStatus::Updating => (tg_blue(), tg_blue()),
         ConnectionStatus::Connecting | ConnectionStatus::WaitingForNetwork => {
             (Color::srgb_u8(0xFF, 0x9F, 0x0A), Color::srgb_u8(0xFF, 0xB4, 0x40))
@@ -302,13 +319,82 @@ fn connection_header(s: &State, t: Theme) -> El {
             (Color::srgb_u8(0xFF, 0x45, 0x3A), Color::srgb_u8(0xFF, 0x69, 0x60))
         }
     };
+    let path = slot
+        .and_then(|a| a.meta.photo_path.clone())
+        .or_else(|| s.settings.me.as_ref().and_then(|m| m.photo_path.clone()));
+    let avatar = if let Some(p) = path
+        && let Some(decoded) = s.media.images.get(&p, true)
+    {
+        el().size(30.0, 30.0)
+            .radius(15.0)
+            .clip_rounded(15.0)
+            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+    } else {
+        let initial = slot
+            .filter(|a| {
+                !(a.meta.first_name.is_empty()
+                    && a.meta.username.is_empty()
+                    && a.meta.phone.is_empty())
+            })
+            .map(|a| a.meta.initial())
+            .or_else(|| {
+                s.settings
+                    .me
+                    .as_ref()
+                    .and_then(|m| m.first_name.chars().next())
+                    .map(|c| c.to_uppercase().to_string())
+            })
+            .unwrap_or_else(|| "R".into());
+        el().size(30.0, 30.0)
+            .radius(15.0)
+            .fill(tg_blue())
+            .center()
+            .child(
+                text(initial)
+                    .font(TextStyle::new(13.0, 600.0))
+                    .color(Color::WHITE),
+            )
+    };
     row()
+        .key("accounts-open-btn")
+        .role("button")
+        .label("Аккаунты")
+        .h(42.0)
+        .px(6.0)
         .gap(8.0)
+        .radius(12.0)
+        .continuous_corners()
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+        .press_scale(0.97)
+        .motion(motion::SNAPPY)
         .center_y()
-        .child(el().size(8.0, 8.0).radius(4.0).fill(dot))
-        .child(text(st.label()).font(type_::TITLE).color(color))
+        .on_press(|s: &mut State| s.accounts_open = true)
+        .child(avatar)
+        .child(
+            col()
+                .gap(1.0)
+                .min_w(0.0)
+                .shrink()
+                .child(text(name).font(TextStyle::new(13.5, 600.0)).color(t.text))
+                .child(
+                    row()
+                        .gap(5.0)
+                        .center_y()
+                        .child(el().size(6.0, 6.0).radius(3.0).fill(dot))
+                        .child(
+                            text(st.label())
+                                .font(TextStyle::new(10.5, 500.0))
+                                .color(color),
+                        ),
+                ),
+        )
+        .child(chevron_down(Color::srgb_u8(0x7C, 0x86, 0x96)))
 }
 
+fn chevron_down(color: Color) -> El {
+    let s = Shape::new().stroke_svg("M4.0 6.5 L8.0 10.5 L12.0 6.5", 1.6, LineCap::Round, color);
+    el().size(14.0, 12.0).shape(s)
+}
 fn pin_icon(color: Color) -> El {
     let s = Shape::new()
         .stroke_svg(
