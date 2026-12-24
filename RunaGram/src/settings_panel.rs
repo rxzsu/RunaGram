@@ -51,7 +51,6 @@ pub fn settings_pane(s: &State, t: Theme) -> El {
         .transition(Transition::opacity())
         .motion(motion::SNAPPY)
         .child(settings_body(s, t, false))
-        .child(bottom_switcher(true, t))
 }
 
 /// Fallback modal wrapper for screens without the chat sidebar (auth).
@@ -80,77 +79,6 @@ pub fn settings_modal(s: &State) -> El {
         )
 }
 
-pub fn bottom_switcher(active_settings: bool, t: Theme) -> El {
-    let seg = |key: &'static str, label: &str, active: bool, on_press: fn(&mut State)| {
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .grow(1.0)
-            .h(34.0)
-            .gap(6.0)
-            .radius(17.0)
-            .fill(if active {
-                tg_blue().alpha(0.2)
-            } else {
-                Color::TRANSPARENT
-            })
-            .hover(if active {
-                tg_blue().alpha(0.26)
-            } else {
-                hover_bg()
-            })
-            .press_scale(0.98)
-            .motion(motion::SNAPPY)
-            .center()
-            .on_press(on_press)
-            .child(if key == "switch-chats" {
-                chat_pill_icon(if active { tg_blue() } else { t.text_secondary })
-            } else {
-                sliders_icon(if active { tg_blue() } else { t.text_secondary })
-            })
-            .child(
-                text(label.to_string())
-                    .font(TextStyle::new(12.5, 600.0))
-                    .color(if active { tg_blue() } else { t.text_secondary }),
-            )
-    };
-    col()
-        .w_full()
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(
-            row()
-                .w_full()
-                .h(62.0)
-                .center()
-                .child(
-                    row()
-                        .w(232.0)
-                        .h(42.0)
-                        .padding(4.0)
-                        .gap(2.0)
-                        .radius(21.0)
-                        .fill(input_bg())
-                        .border(1.0, hairline())
-                        .child(seg("switch-chats", "Чаты", !active_settings, |s: &mut State| {
-                            s.close_settings()
-                        }))
-                        .child(seg(
-                            "switch-settings",
-                            "Настройки",
-                            active_settings,
-                            |s: &mut State| {
-                                if !s.settings.open {
-                                    s.open_settings(SettingsTab::Root);
-                                } else if s.settings.tab != SettingsTab::Root {
-                                    s.select_settings_tab(SettingsTab::Root);
-                                }
-                            },
-                        )),
-                ),
-        )
-}
-
 fn settings_body(s: &State, t: Theme, show_close: bool) -> El {
     if s.settings.tab == SettingsTab::Root {
         root_list(s, t, show_close)
@@ -168,9 +96,8 @@ fn root_list(s: &State, t: Theme, show_close: bool) -> El {
         .px(16.0)
         .center_y()
         .child(text("Настройки").font(TITLE_17).color(t.text));
-    if show_close {
-        header = header.justify_between().child(close_small(t));
-    }
+    header = header.justify_between().child(close_small(t));
+    let _ = show_close;
 
     let search = row().w_full().px(12.0).pb(10.0).child(
         text_input(&s.settings.query, TextStyle::new(13.5, 400.0))
@@ -285,7 +212,7 @@ fn root_list(s: &State, t: Theme, show_close: bool) -> El {
                 .font(TextStyle::new(11.0, 400.0))
                 .color(t.text_secondary)
                 .px(16.0)
-                .pb(4.0),
+                .pb(10.0),
         )
 }
 
@@ -981,16 +908,6 @@ fn chevron_left(color: Color) -> El {
 fn chevron_right(color: Color) -> El {
     let s = Shape::new().stroke_svg("M8.0 4.0 L14.0 10.0 L8.0 16.0", 1.6, LineCap::Round, color);
     el().size(12.0, 14.0).shape(s)
-}
-
-fn chat_pill_icon(color: Color) -> El {
-    let s = Shape::new().stroke_svg(
-        "M4.0 5.0 C4.0 4.2 4.7 3.5 5.5 3.5 L14.5 3.5 C15.3 3.5 16.0 4.2 16.0 5.0 L16.0 12.0 C16.0 12.8 15.3 13.5 14.5 13.5 L8.0 13.5 L4.5 16.0 L4.5 5.0 Z",
-        1.4,
-        LineCap::Round,
-        color,
-    );
-    el().size(15.0, 15.0).shape(s)
 }
 
 fn sliders_icon(color: Color) -> El {
