@@ -428,6 +428,54 @@ impl State {
                     td.get_scope_notification_settings(sc);
                 }
             }
+            TdEvent::Privacy { setting, mode } => {
+                self.settings.privacy.insert(setting, mode);
+            }
+            TdEvent::ReadDatePrivacy(v) => {
+                self.settings.read_date = v;
+                self.settings.read_date_loaded = true;
+            }
+            TdEvent::NewChatPrivacy {
+                allow_new_chats,
+                paid_stars,
+            } => {
+                self.settings.allow_new_chats = allow_new_chats;
+                self.settings.paid_stars = paid_stars;
+                self.settings.new_chats_loaded = true;
+            }
+            TdEvent::AccountTtl(days) => {
+                self.settings.account_ttl_days = days;
+                self.settings.account_ttl_loaded = true;
+            }
+            TdEvent::Sessions {
+                sessions,
+                inactive_ttl_days,
+            } => {
+                self.settings.sessions = sessions;
+                self.settings.inactive_ttl_days = inactive_ttl_days;
+                self.settings.sessions_loaded = true;
+            }
+            TdEvent::SessionsRefresh => {
+                self.load_devices();
+            }
+            TdEvent::ArchiveSettings(a) => {
+                self.settings.archive = a;
+                self.settings.archive_loaded = true;
+            }
+            TdEvent::DefaultAutoDelete(t) => {
+                self.settings.default_auto_delete = t;
+                self.settings.auto_delete_loaded = true;
+            }
+            TdEvent::DefaultReaction(emoji) => {
+                self.settings.default_reaction = emoji;
+            }
+            TdEvent::AutoDownloadPresets(p) => {
+                self.settings.auto_download = p;
+                self.settings.auto_download_loaded = true;
+            }
+            TdEvent::BoolOption { name, value } => {
+                self.settings.bool_options.insert(name, value);
+            }
             TdEvent::ProxyActive(active) => {
                 self.proxy.active = active;
                 self.proxy.loaded = true;

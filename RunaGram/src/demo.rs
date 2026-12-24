@@ -16,6 +16,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("notifications", notifications_scene),
     ("appearance", appearance_scene),
     ("chats-settings", chats_settings_scene),
+    ("privacy", privacy_scene),
+    ("devices", devices_scene),
+    ("data", data_scene),
     ("about", about_scene),
 ];
 
@@ -48,6 +51,9 @@ fn proxy_scene(s: &mut State) {
     s.open_settings(SettingsTab::Proxy);
     s.proxy.active = Some("MTProto 127.0.0.1:1080".into());
     s.proxy.loaded = true;
+    s.settings.bool_options.insert("prefer_ipv6".into(), true);
+    s.settings.bool_options.insert("use_pfs".into(), false);
+    s.settings.bool_options.insert("use_quick_ack".into(), true);
 }
 
 fn settings_list_scene(s: &mut State) {
@@ -105,6 +111,12 @@ fn about_scene(s: &mut State) {
 fn notifications_scene(s: &mut State) {
     demo_chats(s);
     s.open_settings(SettingsTab::Notifications);
+    s.settings
+        .bool_options
+        .insert("disable_contact_registered_notifications".into(), false);
+    s.settings
+        .bool_options
+        .insert("disable_sent_scheduled_message_notifications".into(), true);
     for scope in crate::tdlib::NotifScope::ALL {
         s.settings.notifs.insert(
             scope.key().into(),
@@ -130,11 +142,106 @@ fn notifications_scene(s: &mut State) {
 fn chats_settings_scene(s: &mut State) {
     demo_chats(s);
     s.open_settings(SettingsTab::Chats);
+    s.settings.archive.archive_and_mute_new_chats_from_unknown_users = true;
+    s.settings.archive.keep_unmuted_chats_archived = false;
+    s.settings.archive.keep_chats_from_folders_archived = true;
+    s.settings.archive_loaded = true;
+    s.settings.default_auto_delete = 7 * 86_400;
+    s.settings.auto_delete_loaded = true;
+    s.settings.default_reaction = "🔥".into();
+}
+
+fn privacy_scene(s: &mut State) {
+    demo_chats(s);
+    s.open_settings(SettingsTab::Privacy);
+    use crate::tdlib::{PrivacyKind, PrivacyMode};
+    for kind in PrivacyKind::ALL {
+        let mode = match kind {
+            PrivacyKind::ShowPhoneNumber | PrivacyKind::ShowBirthdate => PrivacyMode::Nobody,
+            PrivacyKind::ShowStatus
+            | PrivacyKind::ShowProfilePhoto
+            | PrivacyKind::AllowCalls
+            | PrivacyKind::AllowPeerToPeerCalls => PrivacyMode::Contacts,
+            _ => PrivacyMode::Everyone,
+        };
+        s.settings
+            .privacy
+            .insert(kind.key().to_string(), mode);
+    }
+    s.settings.read_date = true;
+    s.settings.read_date_loaded = true;
+    s.settings.allow_new_chats = false;
+    s.settings.new_chats_loaded = true;
+    s.settings.account_ttl_days = 180;
+    s.settings.account_ttl_loaded = true;
+}
+
+fn devices_scene(s: &mut State) {
+    demo_chats(s);
+    s.open_settings(SettingsTab::Devices);
+    s.settings.sessions = vec![
+        crate::tdlib::SessionInfo {
+            id: 1,
+            is_current: true,
+            app_name: "RunaGram".into(),
+            device_model: "Desktop".into(),
+            platform: "Windows".into(),
+            system_version: "11".into(),
+            ip_address: "127.0.0.1".into(),
+            location: "Москва, Россия".into(),
+            last_active_date: 1_797_970_000,
+        },
+        crate::tdlib::SessionInfo {
+            id: 2,
+            is_current: false,
+            app_name: "Telegram".into(),
+            device_model: "iPhone 15 Pro".into(),
+            platform: "iOS".into(),
+            system_version: "18.1".into(),
+            ip_address: "95.165.0.1".into(),
+            location: "Москва, Россия".into(),
+            last_active_date: 1_797_950_000,
+        },
+    ];
+    s.settings.sessions_loaded = true;
+    s.settings.inactive_ttl_days = 180;
+}
+
+fn data_scene(s: &mut State) {
+    demo_chats(s);
+    s.open_settings(SettingsTab::Data);
+    use crate::tdlib::{AutoDownload, AutoDownloadPresets};
+    let preset = |enabled: bool, videos: bool, audio: bool, stories: bool, less: bool| AutoDownload {
+        is_auto_download_enabled: enabled,
+        max_photo_file_size: 10 * 1024 * 1024,
+        max_video_file_size: 100 * 1024 * 1024,
+        max_other_file_size: 50 * 1024 * 1024,
+        video_upload_bitrate: 2000,
+        preload_large_videos: videos,
+        preload_next_audio: audio,
+        preload_stories: stories,
+        use_less_data_for_calls: less,
+    };
+    s.settings.auto_download = AutoDownloadPresets {
+        low: preset(true, false, false, false, true),
+        medium: preset(true, true, true, false, false),
+        high: preset(true, true, true, true, false),
+    };
+    s.settings.auto_download_loaded = true;
+    s.settings
+        .bool_options
+        .insert("use_storage_optimizer".into(), true);
+    s.settings
+        .bool_options
+        .insert("disable_persistent_network_statistics".into(), false);
 }
 
 fn appearance_scene(s: &mut State) {
     demo_chats(s);
     s.open_settings(SettingsTab::Appearance);
+    s.settings
+        .bool_options
+        .insert("disable_animated_emoji".into(), false);
 }
 
 fn demo_chats(s: &mut State) {

@@ -17,6 +17,48 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             });
                         }
                     }
+                    Some("updateUserPrivacySettingRules") => {
+                        if let Some(kind) = val
+                            .get("setting")
+                            .and_then(|x| x.get("@type"))
+                            .and_then(|v| v.as_str())
+                            .and_then(PrivacyKind::from_td_type)
+                            && let Some(rules) = val.get("rules")
+                        {
+                            events.push(TdEvent::Privacy {
+                                setting: kind.key().to_string(),
+                                mode: PrivacyMode::from_rules(rules),
+                            });
+                        }
+                    }
+                    Some("updateDefaultReactionType") => {
+                        if let Some(rt) = val.get("reaction_type") {
+                            let emoji = if rt.get("@type").and_then(|v| v.as_str())
+                                == Some("reactionTypeEmoji")
+                            {
+                                rt.get("emoji")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string()
+                            } else {
+                                String::new()
+                            };
+                            if !emoji.is_empty() {
+                                events.push(TdEvent::DefaultReaction(emoji));
+                            }
+                        }
+                    }
+                    Some("updateOption") => {
+                        if let Some(name) = val.get("name").and_then(|v| v.as_str())
+                            && let Some(v) = val.get("value")
+                            && v.get("@type").and_then(|t| t.as_str()) == Some("optionValueBoolean")
+                        {
+                            events.push(TdEvent::BoolOption {
+                                name: name.to_string(),
+                                value: v.get("value").and_then(|x| x.as_bool()).unwrap_or(false),
+                            });
+                        }
+                    }
                     Some("updateConnectionState") => {
                         if let Some(st) = val
                             .get("state")
@@ -791,6 +833,104 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             events.push(TdEvent::PublicChatsFound { chat_ids });
                         }
                     }
+                    Some("userPrivacySettingRules") => {
+                        if let Some(kind) = val
+                            .get("@extra")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.strip_prefix("privacy:"))
+                            .and_then(PrivacyKind::from_key)
+                        {
+                            events.push(TdEvent::Privacy {
+                                setting: kind.key().to_string(),
+                                mode: PrivacyMode::from_rules(val),
+                            });
+                        }
+                    }
+                    Some("readDatePrivacySettings") => {
+                        if val.get("@extra").and_then(|v| v.as_str()) == Some("read_date") {
+                            let show = val
+                                .get("show_read_date")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(true);
+                            events.push(TdEvent::ReadDatePrivacy(show));
+                        }
+                    }
+                    Some("newChatPrivacySettings") => {
+                        if val.get("@extra").and_then(|v| v.as_str()) == Some("new_chat") {
+                            let allow = val
+                                .get("allow_new_chats_from_unknown_users")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(true);
+                            let paid = val
+                                .get("incoming_paid_message_star_count")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0);
+                            events.push(TdEvent::NewChatPrivacy {
+                                allow_new_chats: allow,
+                                paid_stars: paid,
+                            });
+                        }
+                    }
+                    Some("accountTtl") => {
+                        if val.get("@extra").and_then(|v| v.as_str()) == Some("account_ttl") {
+                            let days = val.get("days").and_then(|v| v.as_i64()).unwrap_or(0);
+                            events.push(TdEvent::AccountTtl(days));
+                        }
+                    }
+                    Some("sessions") => {
+                        if val.get("@extra").and_then(|v| v.as_str()) == Some("sessions") {
+                            let sessions = val
+                                .get("sessions")
+                                .and_then(|v| v.as_array())
+                                .map(|arr| arr.iter().map(parse_session).collect())
+                                .unwrap_or_default();
+                            let ttl = val
+                                .get("inactive_session_ttl_days")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(180) as i32;
+                            events.push(TdEvent::Sessions {
+                                sessions,
+                                inactive_ttl_days: ttl,
+                            });
+                        }
+                    }
+                    Some("archiveChatListSettings") => {
+                        if val.get("@extra").and_then(|v| v.as_str()) == Some("archive") {
+                            events.push(TdEvent::ArchiveSettings(parse_archive_settings(val)));
+                        }
+                    }
+                    Some("messageAutoDeleteTime") => {
+                        if val.get("@extra").and_then(|v| v.as_str()) == Some("auto_delete") {
+                            let time = val.get("time").and_then(|v| v.as_i64()).unwrap_or(0);
+                            events.push(TdEvent::DefaultAutoDelete(time));
+                        }
+                    }
+                    Some("autoDownloadSettingsPresets") => {
+                        if val.get("@extra").and_then(|v| v.as_str()) == Some("autodl") {
+                            let presets = AutoDownloadPresets {
+                                low: val.get("low").map(parse_auto_download).unwrap_or_default(),
+                                medium: val
+                                    .get("medium")
+                                    .map(parse_auto_download)
+                                    .unwrap_or_default(),
+                                high: val.get("high").map(parse_auto_download).unwrap_or_default(),
+                            };
+                            events.push(TdEvent::AutoDownloadPresets(presets));
+                        }
+                    }
+                    Some("optionValueBoolean") => {
+                        if let Some(name) = val
+                            .get("@extra")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.strip_prefix("opt:"))
+                        {
+                            let value = val.get("value").and_then(|v| v.as_bool()).unwrap_or(false);
+                            events.push(TdEvent::BoolOption {
+                                name: name.to_string(),
+                                value,
+                            });
+                        }
+                    }
                     Some("scopeNotificationSettings") => {
                         if let Some(scope) = val
                             .get("@extra")
@@ -843,8 +983,11 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                     }
                     Some("ok") => {
                         let extra = val.get("@extra").and_then(|v| v.as_str());
-                        if matches!(extra, Some("setName" | "setBio" | "setUsername" | "setBirthdate")) {
+                        if extra.is_some_and(is_settings_save_extra) {
                             events.push(TdEvent::AccountStatus("Сохранено".into()));
+                        }
+                        if matches!(extra, Some("term_session" | "term_others")) {
+                            events.push(TdEvent::SessionsRefresh);
                         }
                         if let Some(scope) = extra.and_then(|s| s.strip_prefix("notif_set:")) {
                             events.push(TdEvent::ScopeNotifSaved(scope.to_string()));
@@ -854,8 +997,7 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                         let code = val.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
                         let extra = val.get("@extra").and_then(|v| v.as_str());
                         let is_load_chats_end = code == 404 && extra == Some("loadChats");
-                        let is_account_save =
-                            matches!(extra, Some("setName" | "setBio" | "setUsername" | "setBirthdate"));
+                        let is_account_save = extra.is_some_and(is_settings_save_extra);
                         if !is_load_chats_end {
                             let msg = val
                                 .get("message")
@@ -896,6 +1038,128 @@ fn parse_scope_notif(val: &Value) -> ScopeNotif {
             .unwrap_or(false),
         disable_mention_notifications: val
             .get("disable_mention_notifications")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    }
+}
+
+fn is_settings_save_extra(extra: &str) -> bool {
+    matches!(
+        extra,
+        "setName"
+            | "setBio"
+            | "setUsername"
+            | "setBirthdate"
+            | "read_date_set"
+            | "new_chat_set"
+            | "account_ttl_set"
+            | "term_session"
+            | "term_others"
+            | "session_ttl_set"
+            | "archive_set"
+            | "auto_delete_set"
+            | "default_reaction_set"
+    ) || extra.starts_with("privacy_set:")
+        || extra.starts_with("autodl_set:")
+        || extra.starts_with("opt_set:")
+}
+
+fn parse_session(val: &Value) -> SessionInfo {
+    let app_name = val
+        .get("application_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let device_model = val
+        .get("device_model")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    SessionInfo {
+        id: val.get("id").and_then(|v| v.as_i64()).unwrap_or(0),
+        is_current: val.get("is_current").and_then(|v| v.as_bool()).unwrap_or(false),
+        app_name,
+        device_model,
+        platform: val
+            .get("platform")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        system_version: val
+            .get("system_version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        ip_address: val
+            .get("ip_address")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        location: val
+            .get("location")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        last_active_date: val
+            .get("last_active_date")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0),
+    }
+}
+
+fn parse_archive_settings(val: &Value) -> ArchiveSettings {
+    ArchiveSettings {
+        archive_and_mute_new_chats_from_unknown_users: val
+            .get("archive_and_mute_new_chats_from_unknown_users")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        keep_unmuted_chats_archived: val
+            .get("keep_unmuted_chats_archived")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        keep_chats_from_folders_archived: val
+            .get("keep_chats_from_folders_archived")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    }
+}
+
+fn parse_auto_download(val: &Value) -> AutoDownload {
+    AutoDownload {
+        is_auto_download_enabled: val
+            .get("is_auto_download_enabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        max_photo_file_size: val
+            .get("max_photo_file_size")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32,
+        max_video_file_size: val
+            .get("max_video_file_size")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0),
+        max_other_file_size: val
+            .get("max_other_file_size")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0),
+        video_upload_bitrate: val
+            .get("video_upload_bitrate")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32,
+        preload_large_videos: val
+            .get("preload_large_videos")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        preload_next_audio: val
+            .get("preload_next_audio")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        preload_stories: val
+            .get("preload_stories")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        use_less_data_for_calls: val
+            .get("use_less_data_for_calls")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
     }

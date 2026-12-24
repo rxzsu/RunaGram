@@ -1,6 +1,8 @@
 use crate::proxy::ProxyType;
 use crate::state::{SettingsTab, State, tg_blue};
-use crate::tdlib::NotifScope;
+use crate::tdlib::{
+    AutoDlField, NetPreset, NotifScope, PrivacyKind, PrivacyMode, SessionInfo,
+};
 use rune::tok::{self, Theme, motion};
 use rune::{
     Color, El, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit, TextStyle, Transition, col, el,
@@ -130,6 +132,18 @@ fn root_list(s: &State, t: Theme, show_close: bool) -> El {
             0usize,
         ),
         (
+            SettingsTab::Privacy,
+            "Приватность",
+            "приватность видимость статус фото номер био дата рождения звонки приглашения прочтение новые чаты ttl удаление аккаунта",
+            0,
+        ),
+        (
+            SettingsTab::Devices,
+            "Устройства",
+            "устройства сеансы сессии завершить активные сеансы безопасность",
+            0,
+        ),
+        (
             SettingsTab::Appearance,
             "Оформление",
             "оформление внешний вид тема цвет чаты время галочки подарки анимации",
@@ -145,6 +159,12 @@ fn root_list(s: &State, t: Theme, show_close: bool) -> El {
             SettingsTab::Notifications,
             "Уведомления и звуки",
             "уведомления звук звуки баннеры превью текст",
+            0,
+        ),
+        (
+            SettingsTab::Data,
+            "Данные и память",
+            "данные память автозагрузка медиа видео аудио истории звонки хранилище статистика",
             0,
         ),
         (
@@ -238,6 +258,13 @@ fn row_hint(tab: SettingsTab, s: &State) -> String {
         },
         SettingsTab::Chats => {
             if s.prefs.compact_chats { "Компактно".into() } else { String::new() }
+        }
+        SettingsTab::Devices => {
+            if s.settings.sessions_loaded {
+                format!("{}", s.settings.sessions.len())
+            } else {
+                String::new()
+            }
         }
         SettingsTab::About => "0.1.0".into(),
         _ => String::new(),
@@ -377,9 +404,12 @@ fn detail(s: &State, t: Theme) -> El {
 fn detail_content(s: &State, tab: SettingsTab, t: Theme) -> El {
     match tab {
         SettingsTab::Account => account_detail(s, t),
+        SettingsTab::Privacy => privacy_detail(s, t),
+        SettingsTab::Devices => devices_detail(s, t),
         SettingsTab::Appearance => appearance_detail(s, t),
         SettingsTab::Chats => chats_detail(s, t),
         SettingsTab::Notifications => notifications_detail(s, t),
+        SettingsTab::Data => data_detail(s, t),
         SettingsTab::Proxy => proxy_detail(s, t),
         SettingsTab::About | SettingsTab::Root => about_detail(t),
     }
@@ -509,6 +539,15 @@ fn appearance_detail(s: &State, t: Theme) -> El {
             |s: &mut State| s.toggle_gift_animations(),
             t,
         )]))
+        .child(section_label("Эмодзи и эффекты", t))
+        .child(list_card(vec![switch_row(
+            "opt-animated-emoji",
+            "Анимированные эмодзи",
+            !option_on(s, "disable_animated_emoji"),
+            |s: &mut State| s.toggle_option("disable_animated_emoji"),
+            t,
+        )]))
+        .child(status_line(s, t))
 }
 
 fn chats_detail(s: &State, t: Theme) -> El {
@@ -553,6 +592,48 @@ fn chats_detail(s: &State, t: Theme) -> El {
                 t,
             ),
         ]))
+        .child(section_label("Архив", t))
+        .child(list_card(vec![
+            switch_row(
+                "archive-unknown",
+                "Архивировать неизвестных",
+                s.settings.archive.archive_and_mute_new_chats_from_unknown_users,
+                |s: &mut State| s.toggle_archive_unknown(),
+                t,
+            ),
+            switch_row(
+                "archive-unmuted",
+                "Не возвращать из архива",
+                s.settings.archive.keep_unmuted_chats_archived,
+                |s: &mut State| s.toggle_archive_unmuted(),
+                t,
+            ),
+            switch_row(
+                "archive-folders",
+                "Чаты из папок в архиве",
+                s.settings.archive.keep_chats_from_folders_archived,
+                |s: &mut State| s.toggle_archive_folders(),
+                t,
+            ),
+        ]))
+        .child(section_label("Новые чаты", t))
+        .child(list_card(vec![
+            cycle_row(
+                "chats-auto-delete",
+                "Автоудаление сообщений",
+                &auto_delete_label(s.settings.default_auto_delete),
+                |s: &mut State| s.cycle_default_auto_delete(),
+                t,
+            ),
+            cycle_row(
+                "chats-default-reaction",
+                "Реакция по умолчанию",
+                &s.settings.default_reaction,
+                |s: &mut State| s.cycle_default_reaction(),
+                t,
+            ),
+        ]))
+        .child(status_line(s, t))
 }
 
 fn notifications_detail(s: &State, t: Theme) -> El {
@@ -608,6 +689,392 @@ fn notifications_detail(s: &State, t: Theme) -> El {
         };
         out = out.child(section_label(scope.label(), t)).child(card);
     }
+    out = out
+        .child(section_label("Служебные", t))
+        .child(list_card(vec![
+            switch_row(
+                "opt-contact-registered",
+                "Контакт зарегистрировался",
+                !option_on(s, "disable_contact_registered_notifications"),
+                |s: &mut State| s.toggle_option("disable_contact_registered_notifications"),
+                t,
+            ),
+            switch_row(
+                "opt-scheduled-sent",
+                "Отложенные сообщения",
+                !option_on(s, "disable_sent_scheduled_message_notifications"),
+                |s: &mut State| s.toggle_option("disable_sent_scheduled_message_notifications"),
+                t,
+            ),
+        ]))
+        .child(status_line(s, t));
+    out
+}
+
+fn status_line(s: &State, _t: Theme) -> El {
+    if s.settings.status.is_empty() {
+        el().size(0.0, 0.0)
+    } else {
+        text(s.settings.status.clone()).font(SMALL_12).color(tg_blue())
+    }
+}
+
+fn option_on(s: &State, name: &str) -> bool {
+    s.settings.bool_options.get(name).copied().unwrap_or(false)
+}
+
+fn days_label(days: i64) -> String {
+    match days {
+        30 => "1 месяц".into(),
+        90 => "3 месяца".into(),
+        180 => "6 месяцев".into(),
+        365 => "12 месяцев".into(),
+        730 => "24 месяца".into(),
+        d => format!("{d} дн."),
+    }
+}
+
+fn auto_delete_label(secs: i64) -> String {
+    match secs {
+        0 => "Выкл".into(),
+        86_400 => "1 день".into(),
+        604_800 => "7 дней".into(),
+        2_592_000 => "30 дней".into(),
+        7_776_000 => "90 дней".into(),
+        31_536_000 => "365 дней".into(),
+        s => format!("{} дн.", s / 86_400),
+    }
+}
+
+fn cycle_row(key: &str, label: &str, value: &str, action: fn(&mut State), t: Theme) -> El {
+    row()
+        .key(key.to_string())
+        .role("button")
+        .label(format!("{label}: {value}"))
+        .w_full()
+        .h(48.0)
+        .px(14.0)
+        .center_y()
+        .hover(hover_bg())
+        .press(press_bg())
+        .motion(motion::SNAPPY)
+        .on_press(action)
+        .child(text(label.to_string()).font(BODY_13).color(t.text))
+        .child(el().grow(1.0))
+        .child(
+            text(value.to_string())
+                .font(TextStyle::new(12.5, 600.0))
+                .color(tg_blue()),
+        )
+}
+
+fn loading_row(t: Theme) -> El {
+    row()
+        .w_full()
+        .h(44.0)
+        .px(14.0)
+        .center_y()
+        .child(text("Загрузка…").font(BODY_13).color(t.text_secondary))
+}
+
+fn badge(label: &str, t: Theme) -> El {
+    let _ = t;
+    row()
+        .h(20.0)
+        .px(8.0)
+        .radius(10.0)
+        .fill(tg_blue().alpha(0.18))
+        .center_y()
+        .child(
+            text(label.to_string())
+                .font(TextStyle::new(10.5, 600.0))
+                .color(tg_blue()),
+        )
+}
+
+fn privacy_row(kind: PrivacyKind, current: Option<PrivacyMode>, t: Theme) -> El {
+    const ALL_MODES: [PrivacyMode; 3] = [
+        PrivacyMode::Everyone,
+        PrivacyMode::Contacts,
+        PrivacyMode::Nobody,
+    ];
+    const PAIR_MODES: [PrivacyMode; 2] = [PrivacyMode::Everyone, PrivacyMode::Contacts];
+    let modes: &[PrivacyMode] = if kind.allow_only() {
+        &PAIR_MODES
+    } else {
+        &ALL_MODES
+    };
+    let mut seg = row()
+        .w_full()
+        .h(28.0)
+        .padding(2.0)
+        .gap(2.0)
+        .radius(9.0)
+        .fill(input_bg())
+        .border(1.0, hairline());
+    for &mode in modes {
+        let selected = current == Some(mode);
+        seg = seg.child(
+            el()
+                .key(format!("privacy-{}-{}", kind.key(), mode.label()))
+                .role("button")
+                .label(format!("{}: {}", kind.label(), mode.label()))
+                .grow(1.0)
+                .h(24.0)
+                .radius(7.0)
+                .fill(if selected {
+                    tg_blue().alpha(0.9)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .hover(hover_bg())
+                .motion(motion::SNAPPY)
+                .center()
+                .child(
+                    text(mode.label())
+                        .font(TextStyle::new(11.0, 600.0))
+                        .color(if selected {
+                            Color::WHITE
+                        } else {
+                            t.text_secondary
+                        }),
+                )
+                .on_press(move |s: &mut State| s.set_privacy(kind, mode)),
+        );
+    }
+    col()
+        .key(format!("privacy-row-{}", kind.key()))
+        .w_full()
+        .gap(6.0)
+        .padding(10.0)
+        .child(text(kind.label()).font(BODY_13).color(t.text))
+        .child(seg)
+}
+
+fn privacy_detail(s: &State, t: Theme) -> El {
+    let mut rows = Vec::new();
+    for kind in PrivacyKind::ALL {
+        let cur = s.settings.privacy.get(kind.key()).copied();
+        rows.push(privacy_row(kind, cur, t));
+    }
+    col()
+        .w_full()
+        .gap(12.0)
+        .child(section_label("Видимость и взаимодействие", t))
+        .child(list_card(rows))
+        .child(section_label("Чтение и новые чаты", t))
+        .child(list_card(vec![
+            switch_row(
+                "privacy-read-date",
+                "Время прочтения",
+                s.settings.read_date,
+                |s: &mut State| s.toggle_read_date(),
+                t,
+            ),
+            switch_row(
+                "privacy-new-chats",
+                "Писать первыми могут все",
+                s.settings.allow_new_chats,
+                |s: &mut State| s.toggle_new_chats(),
+                t,
+            ),
+        ]))
+        .child(section_label("Аккаунт", t))
+        .child(list_card(vec![cycle_row(
+            "privacy-account-ttl",
+            "Удаление при неактивности",
+            &days_label(s.settings.account_ttl_days),
+            |s: &mut State| s.cycle_account_ttl(),
+            t,
+        )]))
+        .child(status_line(s, t))
+}
+
+fn session_card(session: &SessionInfo, t: Theme) -> El {
+    let title = if session.app_name.trim().is_empty() {
+        if session.device_model.trim().is_empty() {
+            "Устройство".to_string()
+        } else {
+            session.device_model.clone()
+        }
+    } else if session.device_model.trim().is_empty() {
+        session.app_name.clone()
+    } else {
+        format!("{} — {}", session.app_name, session.device_model)
+    };
+    let mut lines = Vec::new();
+    let mut head = row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(
+            col()
+                .grow(1.0)
+                .child(text(title).font(LABEL_14).color(t.text)),
+        );
+    if session.is_current {
+        head = head.child(badge("Это устройство", t));
+    }
+    lines.push(head);
+    let mut os = String::new();
+    if !session.platform.is_empty() {
+        os.push_str(&session.platform);
+    }
+    if !session.system_version.is_empty() {
+        if !os.is_empty() {
+            os.push(' ');
+        }
+        os.push_str(&session.system_version);
+    }
+    if !os.is_empty() {
+        lines.push(text(os).font(SMALL_12).color(t.text_secondary));
+    }
+    let mut net = String::new();
+    if !session.ip_address.is_empty() {
+        net.push_str(&session.ip_address);
+    }
+    if !session.location.is_empty() {
+        if !net.is_empty() {
+            net.push_str(" · ");
+        }
+        net.push_str(&session.location);
+    }
+    if !net.is_empty() {
+        lines.push(text(net).font(SMALL_12).color(t.text_secondary));
+    }
+    if session.last_active_date > 0 {
+        lines.push(
+            text(format!(
+                "Активность: {}",
+                crate::format::format_date_time(session.last_active_date)
+            ))
+            .font(SMALL_12)
+            .color(t.text_secondary),
+        );
+    }
+    if !session.is_current {
+        let id = session.id;
+        lines.push(
+            row().w_full().pt(4.0).child(secondary_btn(
+                &format!("session-terminate-{id}"),
+                "Завершить сеанс",
+                move |s: &mut State| s.terminate_session(id),
+            )),
+        );
+    }
+    card_box(lines)
+}
+
+fn devices_detail(s: &State, t: Theme) -> El {
+    let mut out = col().w_full().gap(12.0);
+    out = out.child(section_label("Активные сеансы", t));
+    if s.settings.sessions.is_empty() {
+        let row_el = if s.settings.sessions_loaded {
+            row()
+                .w_full()
+                .h(44.0)
+                .px(14.0)
+                .center_y()
+                .child(
+                    text("Нет активных сеансов")
+                        .font(BODY_13)
+                        .color(t.text_secondary),
+                )
+        } else {
+            loading_row(t)
+        };
+        out = out.child(list_card(vec![row_el]));
+    } else {
+        for session in &s.settings.sessions {
+            out = out.child(session_card(session, t));
+        }
+        if s.settings.sessions.iter().any(|sess| !sess.is_current) {
+            out = out.child(row().w_full().child(secondary_btn(
+                "devices-terminate-others",
+                "Завершить все другие сеансы",
+                |s: &mut State| s.terminate_other_sessions(),
+            )));
+        }
+    }
+    out = out
+        .child(section_label("Автозавершение неактивных сеансов", t))
+        .child(list_card(vec![cycle_row(
+            "devices-inactive-ttl",
+            "Завершать через",
+            &days_label(s.settings.inactive_ttl_days as i64),
+            |s: &mut State| s.cycle_inactive_ttl(),
+            t,
+        )]))
+        .child(status_line(s, t));
+    out
+}
+
+fn data_detail(s: &State, t: Theme) -> El {
+    let mut out = col().w_full().gap(12.0);
+    for preset in NetPreset::ALL {
+        let dl = s.settings.auto_download.get(preset);
+        let k = preset.key();
+        out = out.child(section_label(
+            &format!("Автозагрузка — {}", preset.label()),
+            t,
+        ));
+        out = out.child(list_card(vec![
+            switch_row(
+                &format!("autodl-enabled-{k}"),
+                "Автозагрузка медиа",
+                dl.is_auto_download_enabled,
+                move |s: &mut State| s.toggle_autodl(preset, AutoDlField::Enabled),
+                t,
+            ),
+            switch_row(
+                &format!("autodl-videos-{k}"),
+                "Прелоад видео",
+                dl.preload_large_videos,
+                move |s: &mut State| s.toggle_autodl(preset, AutoDlField::PreloadVideos),
+                t,
+            ),
+            switch_row(
+                &format!("autodl-audio-{k}"),
+                "Прелоад следующего аудио",
+                dl.preload_next_audio,
+                move |s: &mut State| s.toggle_autodl(preset, AutoDlField::PreloadAudio),
+                t,
+            ),
+            switch_row(
+                &format!("autodl-stories-{k}"),
+                "Прелоад историй",
+                dl.preload_stories,
+                move |s: &mut State| s.toggle_autodl(preset, AutoDlField::PreloadStories),
+                t,
+            ),
+            switch_row(
+                &format!("autodl-calls-{k}"),
+                "Меньше данных в звонках",
+                dl.use_less_data_for_calls,
+                move |s: &mut State| s.toggle_autodl(preset, AutoDlField::LessDataForCalls),
+                t,
+            ),
+        ]));
+    }
+    out = out
+        .child(section_label("Хранилище", t))
+        .child(list_card(vec![
+            switch_row(
+                "opt-storage-optimizer",
+                "Оптимизация хранилища",
+                option_on(s, "use_storage_optimizer"),
+                |s: &mut State| s.toggle_option("use_storage_optimizer"),
+                t,
+            ),
+            switch_row(
+                "opt-persistent-stats",
+                "Статистика сети на диске",
+                !option_on(s, "disable_persistent_network_statistics"),
+                |s: &mut State| s.toggle_option("disable_persistent_network_statistics"),
+                t,
+            ),
+        ]))
+        .child(status_line(s, t));
     out
 }
 
@@ -702,6 +1169,30 @@ fn proxy_detail(s: &State, t: Theme) -> El {
                     |s: &mut State| s.save_and_apply_proxy(),
                 )),
         )
+        .child(section_label("Соединение", t))
+        .child(list_card(vec![
+            switch_row(
+                "opt-prefer-ipv6",
+                "Предпочитать IPv6",
+                option_on(s, "prefer_ipv6"),
+                |s: &mut State| s.toggle_option("prefer_ipv6"),
+                t,
+            ),
+            switch_row(
+                "opt-use-pfs",
+                "PFS для облачных чатов",
+                option_on(s, "use_pfs"),
+                |s: &mut State| s.toggle_option("use_pfs"),
+                t,
+            ),
+            switch_row(
+                "opt-quick-ack",
+                "Быстрое подтверждение",
+                option_on(s, "use_quick_ack"),
+                |s: &mut State| s.toggle_option("use_quick_ack"),
+                t,
+            ),
+        ]))
 }
 
 fn about_detail(t: Theme) -> El {
@@ -864,8 +1355,12 @@ fn primary_wide(key: &'static str, label: &'static str, action: fn(&mut State)) 
     primary_btn(key, label, action)
 }
 
-fn secondary_btn(key: &'static str, label: &'static str, action: fn(&mut State)) -> El {
-    el().key(key)
+fn secondary_btn<F: Fn(&mut State) + 'static>(
+    key: &str,
+    label: &'static str,
+    action: F,
+) -> El {
+    el().key(key.to_string())
         .role("button")
         .label(label)
         .grow(1.0)
@@ -966,12 +1461,73 @@ fn tab_icon(tab: SettingsTab, color: Color) -> El {
     match tab {
         SettingsTab::Root => info_icon(color),
         SettingsTab::Account => person_icon(color),
+        SettingsTab::Privacy => lock_icon(color),
+        SettingsTab::Devices => devices_icon(color),
         SettingsTab::Appearance => sliders_icon(color),
         SettingsTab::Chats => chat_icon(color),
         SettingsTab::Notifications => bell_icon(color),
+        SettingsTab::Data => data_icon(color),
         SettingsTab::Proxy => globe_icon(color),
         SettingsTab::About => info_icon(color),
     }
+}
+
+fn lock_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M6.0 9.0 L14.0 9.0 C14.6 9.0 15.0 9.4 15.0 10.0 L15.0 15.5 C15.0 16.1 14.6 16.5 14.0 16.5 L6.0 16.5 C5.4 16.5 5.0 16.1 5.0 15.5 L5.0 10.0 C5.0 9.4 5.4 9.0 6.0 9.0 Z",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg(
+            "M7.2 9.0 L7.2 6.8 C7.2 5.2 8.4 4.0 10.0 4.0 C11.6 4.0 12.8 5.2 12.8 6.8 L12.8 9.0",
+            1.4,
+            LineCap::Round,
+            color,
+        );
+    el().size(20.0, 20.0).shape(s)
+}
+
+fn devices_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M3.5 4.5 L13.0 4.5 C13.5 4.5 13.8 4.8 13.8 5.3 L13.8 12.5 C13.8 13.0 13.5 13.3 13.0 13.3 L3.5 13.3 C3.0 13.3 2.7 13.0 2.7 12.5 L2.7 5.3 C2.7 4.8 3.0 4.5 3.5 4.5 Z",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M6.2 16.2 L10.3 16.2", 1.4, LineCap::Round, color)
+        .stroke_svg(
+            "M11.8 7.0 L16.0 7.0 C16.4 7.0 16.7 7.3 16.7 7.7 L16.7 14.3 C16.7 14.7 16.4 15.0 16.0 15.0 L11.8 15.0 C11.4 15.0 11.1 14.7 11.1 14.3 L11.1 7.7 C11.1 7.3 11.4 7.0 11.8 7.0 Z",
+            1.4,
+            LineCap::Round,
+            color,
+        );
+    el().size(20.0, 20.0).shape(s)
+}
+
+fn data_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M4.5 5.5 C4.5 4.4 7.0 3.5 10.0 3.5 C13.0 3.5 15.5 4.4 15.5 5.5 C15.5 6.6 13.0 7.5 10.0 7.5 C7.0 7.5 4.5 6.6 4.5 5.5 Z",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg(
+            "M4.5 5.5 L4.5 14.5 C4.5 15.6 7.0 16.5 10.0 16.5 C13.0 16.5 15.5 15.6 15.5 14.5 L15.5 5.5",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg(
+            "M4.5 10.0 C4.5 11.1 7.0 12.0 10.0 12.0 C13.0 12.0 15.5 11.1 15.5 10.0",
+            1.4,
+            LineCap::Round,
+            color,
+        );
+    el().size(20.0, 20.0).shape(s)
 }
 
 fn chat_icon(color: Color) -> El {

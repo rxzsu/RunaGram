@@ -10,9 +10,10 @@ use crate::media::{ImageCache, LottieStore};
 use crate::proxy::{self as proxy_settings, ProxyType};
 use crate::prefs::AppPrefs;
 use crate::tdlib::{
-    ChatFolderInfo, ChatMessage, ChatSummary, ConnectionStatus, GiftItem, GroupFullProfile,
-    MeProfile, NotifScope,
-    ProfileTab, ScopeNotif, TdClient, TdEvent, UserFullProfile,
+    ArchiveSettings, AutoDownloadPresets, AutoDlField, ChatFolderInfo, ChatMessage,
+    ChatSummary, ConnectionStatus, GiftItem, GroupFullProfile, MeProfile, NetPreset, NotifScope,
+    PrivacyKind, PrivacyMode, ProfileTab, ScopeNotif, SessionInfo, TdClient, TdEvent,
+    UserFullProfile,
 };
 use rune::{Color, Live, TextEdit, Waker};
 use std::collections::{HashMap, HashSet};
@@ -159,9 +160,12 @@ pub enum SettingsTab {
     #[default]
     Root,
     Account,
+    Privacy,
+    Devices,
     Appearance,
     Chats,
     Notifications,
+    Data,
     Proxy,
     About,
 }
@@ -171,9 +175,12 @@ impl SettingsTab {
         match self {
             SettingsTab::Root => "Настройки",
             SettingsTab::Account => "Аккаунт",
+            SettingsTab::Privacy => "Приватность",
+            SettingsTab::Devices => "Устройства",
             SettingsTab::Appearance => "Внешний вид",
             SettingsTab::Chats => "Чаты",
             SettingsTab::Notifications => "Уведомления",
+            SettingsTab::Data => "Данные",
             SettingsTab::Proxy => "Прокси",
             SettingsTab::About => "О приложении",
         }
@@ -183,9 +190,12 @@ impl SettingsTab {
         match self {
             SettingsTab::Root => "root",
             SettingsTab::Account => "account",
+            SettingsTab::Privacy => "privacy",
+            SettingsTab::Devices => "devices",
             SettingsTab::Appearance => "appearance",
             SettingsTab::Chats => "chats",
             SettingsTab::Notifications => "notifications",
+            SettingsTab::Data => "data",
             SettingsTab::Proxy => "proxy",
             SettingsTab::About => "about",
         }
@@ -208,6 +218,25 @@ pub struct SettingsState {
     pub status: String,
     pub notifs: HashMap<String, ScopeNotif>,
     pub query: TextEdit,
+    pub privacy: HashMap<String, PrivacyMode>,
+    pub read_date: bool,
+    pub read_date_loaded: bool,
+    pub allow_new_chats: bool,
+    pub new_chats_loaded: bool,
+    pub paid_stars: i64,
+    pub account_ttl_days: i64,
+    pub account_ttl_loaded: bool,
+    pub sessions: Vec<SessionInfo>,
+    pub sessions_loaded: bool,
+    pub inactive_ttl_days: i32,
+    pub archive: ArchiveSettings,
+    pub archive_loaded: bool,
+    pub default_auto_delete: i64,
+    pub auto_delete_loaded: bool,
+    pub default_reaction: String,
+    pub auto_download: AutoDownloadPresets,
+    pub auto_download_loaded: bool,
+    pub bool_options: HashMap<String, bool>,
 }
 
 impl Default for SettingsState {
@@ -228,6 +257,25 @@ impl Default for SettingsState {
             status: String::new(),
             notifs: HashMap::new(),
             query: TextEdit::new(""),
+            privacy: HashMap::new(),
+            read_date: true,
+            read_date_loaded: false,
+            allow_new_chats: true,
+            new_chats_loaded: false,
+            paid_stars: 0,
+            account_ttl_days: 180,
+            account_ttl_loaded: false,
+            sessions: Vec::new(),
+            sessions_loaded: false,
+            inactive_ttl_days: 180,
+            archive: ArchiveSettings::default(),
+            archive_loaded: false,
+            default_auto_delete: 0,
+            auto_delete_loaded: false,
+            default_reaction: "👍".into(),
+            auto_download: AutoDownloadPresets::default(),
+            auto_download_loaded: false,
+            bool_options: HashMap::new(),
         }
     }
 }

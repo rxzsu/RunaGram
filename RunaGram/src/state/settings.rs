@@ -11,9 +11,14 @@ impl State {
                 self.load_proxies();
             }
             SettingsTab::Account => self.load_account(),
+            SettingsTab::Privacy => self.load_privacy(),
+            SettingsTab::Devices => self.load_devices(),
             SettingsTab::Notifications => self.load_notifs(),
+            SettingsTab::Chats => self.load_chats_settings(),
+            SettingsTab::Appearance => self.load_appearance_settings(),
+            SettingsTab::Data => self.load_data(),
             SettingsTab::Proxy => self.load_proxies(),
-            SettingsTab::Chats | SettingsTab::Appearance | SettingsTab::About => {}
+            SettingsTab::About => {}
         }
     }
 
@@ -24,9 +29,14 @@ impl State {
         self.settings.tab = tab;
         match tab {
             SettingsTab::Account => self.load_account(),
+            SettingsTab::Privacy => self.load_privacy(),
+            SettingsTab::Devices => self.load_devices(),
             SettingsTab::Notifications => self.load_notifs(),
+            SettingsTab::Chats => self.load_chats_settings(),
+            SettingsTab::Appearance => self.load_appearance_settings(),
+            SettingsTab::Data => self.load_data(),
             SettingsTab::Proxy => self.load_proxies(),
-            SettingsTab::Root | SettingsTab::Chats | SettingsTab::Appearance | SettingsTab::About => {}
+            SettingsTab::Root | SettingsTab::About => {}
         }
     }
 
@@ -50,6 +60,9 @@ impl State {
         if let Some(td) = &self.td {
             td.get_proxies();
         }
+        self.load_option("prefer_ipv6");
+        self.load_option("use_pfs");
+        self.load_option("use_quick_ack");
     }
 
     pub fn load_notifs(&mut self) {
@@ -58,6 +71,200 @@ impl State {
                 td.get_scope_notification_settings(scope);
             }
         }
+        self.load_option("disable_contact_registered_notifications");
+        self.load_option("disable_sent_scheduled_message_notifications");
+    }
+
+    pub fn load_privacy(&mut self) {
+        self.settings.read_date_loaded = false;
+        self.settings.new_chats_loaded = false;
+        self.settings.account_ttl_loaded = false;
+        if let Some(td) = &self.td {
+            for kind in PrivacyKind::ALL {
+                td.get_privacy_rules(kind);
+            }
+            td.get_read_date_privacy();
+            td.get_new_chat_privacy();
+            td.get_account_ttl();
+        }
+    }
+
+    pub fn load_devices(&mut self) {
+        if let Some(td) = &self.td {
+            td.get_active_sessions();
+        }
+    }
+
+    pub fn load_chats_settings(&mut self) {
+        self.settings.archive_loaded = false;
+        self.settings.auto_delete_loaded = false;
+        if let Some(td) = &self.td {
+            td.get_archive_settings();
+            td.get_default_auto_delete();
+        }
+    }
+
+    pub fn load_appearance_settings(&mut self) {
+        self.load_option("disable_animated_emoji");
+    }
+
+    pub fn load_data(&mut self) {
+        self.settings.auto_download_loaded = false;
+        if let Some(td) = &self.td {
+            td.get_auto_download_presets();
+        }
+        self.load_option("use_storage_optimizer");
+        self.load_option("disable_persistent_network_statistics");
+    }
+
+    fn load_option(&mut self, name: &str) {
+        if let Some(td) = &self.td {
+            td.get_option_bool(name);
+        }
+    }
+
+    pub fn set_privacy(&mut self, kind: PrivacyKind, mode: PrivacyMode) {
+        if mode == PrivacyMode::Custom {
+            return;
+        }
+        self.settings
+            .privacy
+            .insert(kind.key().to_string(), mode);
+        if let Some(td) = &self.td {
+            td.set_privacy_rules(kind, mode);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn toggle_read_date(&mut self) {
+        let next = !self.settings.read_date;
+        self.settings.read_date = next;
+        if let Some(td) = &self.td {
+            td.set_read_date_privacy(next);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn toggle_new_chats(&mut self) {
+        let next = !self.settings.allow_new_chats;
+        self.settings.allow_new_chats = next;
+        let paid = if next { self.settings.paid_stars } else { 0 };
+        if let Some(td) = &self.td {
+            td.set_new_chat_privacy(next, paid);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn cycle_account_ttl(&mut self) {
+        const PRESETS: [i64; 5] = [30, 90, 180, 365, 730];
+        let cur = self.settings.account_ttl_days;
+        let idx = PRESETS.iter().position(|&d| d == cur).unwrap_or(2);
+        let next = PRESETS[(idx + 1) % PRESETS.len()];
+        self.settings.account_ttl_days = next;
+        if let Some(td) = &self.td {
+            td.set_account_ttl(next);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn cycle_inactive_ttl(&mut self) {
+        const PRESETS: [i32; 4] = [30, 90, 180, 365];
+        let cur = self.settings.inactive_ttl_days;
+        let idx = PRESETS.iter().position(|&d| d == cur).unwrap_or(2);
+        let next = PRESETS[(idx + 1) % PRESETS.len()];
+        self.settings.inactive_ttl_days = next;
+        if let Some(td) = &self.td {
+            td.set_inactive_session_ttl(next);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn terminate_session(&mut self, session_id: i64) {
+        if let Some(td) = &self.td {
+            td.terminate_session(session_id);
+        }
+        self.settings.status = "Завершение сеанса…".into();
+    }
+
+    pub fn terminate_other_sessions(&mut self) {
+        if let Some(td) = &self.td {
+            td.terminate_all_other_sessions();
+        }
+        self.settings.status = "Завершение сеансов…".into();
+    }
+
+    fn send_archive(&mut self) {
+        if let Some(td) = &self.td {
+            td.set_archive_settings(&self.settings.archive);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn toggle_archive_unknown(&mut self) {
+        self.settings.archive.archive_and_mute_new_chats_from_unknown_users ^= true;
+        self.send_archive();
+    }
+
+    pub fn toggle_archive_unmuted(&mut self) {
+        self.settings.archive.keep_unmuted_chats_archived ^= true;
+        self.send_archive();
+    }
+
+    pub fn toggle_archive_folders(&mut self) {
+        self.settings.archive.keep_chats_from_folders_archived ^= true;
+        self.send_archive();
+    }
+
+    pub fn cycle_default_auto_delete(&mut self) {
+        const PRESETS: [i64; 6] = [0, 86_400, 7 * 86_400, 30 * 86_400, 90 * 86_400, 365 * 86_400];
+        let cur = self.settings.default_auto_delete;
+        let idx = PRESETS.iter().position(|&d| d == cur).unwrap_or(0);
+        let next = PRESETS[(idx + 1) % PRESETS.len()];
+        self.settings.default_auto_delete = next;
+        if let Some(td) = &self.td {
+            td.set_default_auto_delete(next);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn cycle_default_reaction(&mut self) {
+        const PRESETS: [&str; 8] = ["👍", "❤️", "🔥", "😂", "🎉", "🤔", "😢", "👏"];
+        let cur = self.settings.default_reaction.as_str();
+        let idx = PRESETS.iter().position(|&e| e == cur).unwrap_or(0);
+        let next = PRESETS[(idx + 1) % PRESETS.len()];
+        self.settings.default_reaction = next.to_string();
+        if let Some(td) = &self.td {
+            td.set_default_reaction(next);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn toggle_autodl(&mut self, preset: NetPreset, field: AutoDlField) {
+        {
+            let dl = self.settings.auto_download.get_mut(preset);
+            let next = !dl.get(field);
+            dl.set(field, next);
+        }
+        let snapshot = self.settings.auto_download.get(preset).clone();
+        if let Some(td) = &self.td {
+            td.set_auto_download(preset, &snapshot);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn toggle_option(&mut self, name: &'static str) {
+        let cur = self
+            .settings
+            .bool_options
+            .get(name)
+            .copied()
+            .unwrap_or(false);
+        let next = !cur;
+        self.settings.bool_options.insert(name.to_string(), next);
+        if let Some(td) = &self.td {
+            td.set_option_bool(name, next);
+        }
+        self.settings.status = "Сохранение…".into();
     }
 
     fn mutate_notif<F: Fn(&mut ScopeNotif)>(&mut self, scope: NotifScope, f: F) {

@@ -255,6 +255,29 @@ pub enum TdEvent {
     },
     ScopeNotifSaved(String),
     ProxyActive(Option<String>),
+    Privacy {
+        setting: String,
+        mode: PrivacyMode,
+    },
+    ReadDatePrivacy(bool),
+    NewChatPrivacy {
+        allow_new_chats: bool,
+        paid_stars: i64,
+    },
+    AccountTtl(i64),
+    Sessions {
+        sessions: Vec<SessionInfo>,
+        inactive_ttl_days: i32,
+    },
+    SessionsRefresh,
+    ArchiveSettings(ArchiveSettings),
+    DefaultAutoDelete(i64),
+    DefaultReaction(String),
+    AutoDownloadPresets(AutoDownloadPresets),
+    BoolOption {
+        name: String,
+        value: bool,
+    },
     Error(String),
 }
 
@@ -354,6 +377,272 @@ pub struct ScopeNotif {
 impl ScopeNotif {
     pub fn muted(&self) -> bool {
         self.mute_for > 0
+    }
+}
+
+/// TDLib `UserPrivacySetting` values exposed in the Privacy settings page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PrivacyKind {
+    ShowStatus,
+    ShowProfilePhoto,
+    ShowLinkInForwarded,
+    ShowPhoneNumber,
+    ShowBio,
+    ShowBirthdate,
+    AllowChatInvites,
+    AllowCalls,
+    AllowPeerToPeerCalls,
+    AllowFindingByPhoneNumber,
+}
+
+impl PrivacyKind {
+    pub const ALL: [PrivacyKind; 10] = [
+        PrivacyKind::ShowStatus,
+        PrivacyKind::ShowProfilePhoto,
+        PrivacyKind::ShowLinkInForwarded,
+        PrivacyKind::ShowPhoneNumber,
+        PrivacyKind::ShowBio,
+        PrivacyKind::ShowBirthdate,
+        PrivacyKind::AllowChatInvites,
+        PrivacyKind::AllowCalls,
+        PrivacyKind::AllowPeerToPeerCalls,
+        PrivacyKind::AllowFindingByPhoneNumber,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            PrivacyKind::ShowStatus => "show_status",
+            PrivacyKind::ShowProfilePhoto => "show_photo",
+            PrivacyKind::ShowLinkInForwarded => "show_link",
+            PrivacyKind::ShowPhoneNumber => "show_phone",
+            PrivacyKind::ShowBio => "show_bio",
+            PrivacyKind::ShowBirthdate => "show_birthdate",
+            PrivacyKind::AllowChatInvites => "allow_invites",
+            PrivacyKind::AllowCalls => "allow_calls",
+            PrivacyKind::AllowPeerToPeerCalls => "allow_p2p",
+            PrivacyKind::AllowFindingByPhoneNumber => "finding_by_phone",
+        }
+    }
+
+    pub fn from_key(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.key() == s)
+    }
+
+    pub fn td_type(self) -> &'static str {
+        match self {
+            PrivacyKind::ShowStatus => "userPrivacySettingShowStatus",
+            PrivacyKind::ShowProfilePhoto => "userPrivacySettingShowProfilePhoto",
+            PrivacyKind::ShowLinkInForwarded => "userPrivacySettingShowLinkInForwardedMessages",
+            PrivacyKind::ShowPhoneNumber => "userPrivacySettingShowPhoneNumber",
+            PrivacyKind::ShowBio => "userPrivacySettingShowBio",
+            PrivacyKind::ShowBirthdate => "userPrivacySettingShowBirthdate",
+            PrivacyKind::AllowChatInvites => "userPrivacySettingAllowChatInvites",
+            PrivacyKind::AllowCalls => "userPrivacySettingAllowCalls",
+            PrivacyKind::AllowPeerToPeerCalls => "userPrivacySettingAllowPeerToPeerCalls",
+            PrivacyKind::AllowFindingByPhoneNumber => "userPrivacySettingAllowFindingByPhoneNumber",
+        }
+    }
+
+    pub fn from_td_type(t: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.td_type() == t)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PrivacyKind::ShowStatus => "Статус «в сети»",
+            PrivacyKind::ShowProfilePhoto => "Фото профиля",
+            PrivacyKind::ShowLinkInForwarded => "Ссылка в пересланных",
+            PrivacyKind::ShowPhoneNumber => "Номер телефона",
+            PrivacyKind::ShowBio => "О себе",
+            PrivacyKind::ShowBirthdate => "Дата рождения",
+            PrivacyKind::AllowChatInvites => "Приглашения в чаты",
+            PrivacyKind::AllowCalls => "Звонки",
+            PrivacyKind::AllowPeerToPeerCalls => "P2P-звонки",
+            PrivacyKind::AllowFindingByPhoneNumber => "Поиск по номеру",
+        }
+    }
+
+    /// TDLib only allows "Contacts" or "Everybody" for finding by phone number.
+    pub fn allow_only(self) -> bool {
+        matches!(self, PrivacyKind::AllowFindingByPhoneNumber)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PrivacyMode {
+    #[default]
+    Everyone,
+    Contacts,
+    Nobody,
+    Custom,
+}
+
+impl PrivacyMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            PrivacyMode::Everyone => "Все",
+            PrivacyMode::Contacts => "Контакты",
+            PrivacyMode::Nobody => "Никто",
+            PrivacyMode::Custom => "Другое",
+        }
+    }
+
+    pub fn from_rules(rules: &serde_json::Value) -> Self {
+        let Some(arr) = rules.get("rules").and_then(|v| v.as_array()) else {
+            return PrivacyMode::Custom;
+        };
+        let mut allow_all = false;
+        let mut allow_contacts = false;
+        let mut restrict_all = false;
+        let mut other = false;
+        for rule in arr {
+            match rule.get("@type").and_then(|v| v.as_str()) {
+                Some("userPrivacySettingRuleAllowAll") => allow_all = true,
+                Some("userPrivacySettingRuleAllowContacts") => allow_contacts = true,
+                Some("userPrivacySettingRuleRestrictAll") => restrict_all = true,
+                Some(_) => other = true,
+                None => {}
+            }
+        }
+        if other {
+            return PrivacyMode::Custom;
+        }
+        if allow_all {
+            PrivacyMode::Everyone
+        } else if allow_contacts {
+            PrivacyMode::Contacts
+        } else if restrict_all {
+            PrivacyMode::Nobody
+        } else {
+            PrivacyMode::Custom
+        }
+    }
+}
+
+/// TDLib `session` exposed in the Devices settings page.
+#[derive(Debug, Clone, Default)]
+pub struct SessionInfo {
+    pub id: i64,
+    pub is_current: bool,
+    pub app_name: String,
+    pub device_model: String,
+    pub platform: String,
+    pub system_version: String,
+    pub ip_address: String,
+    pub location: String,
+    pub last_active_date: i64,
+}
+
+/// TDLib `archiveChatListSettings`.
+#[derive(Debug, Clone, Default)]
+pub struct ArchiveSettings {
+    pub archive_and_mute_new_chats_from_unknown_users: bool,
+    pub keep_unmuted_chats_archived: bool,
+    pub keep_chats_from_folders_archived: bool,
+}
+
+/// TDLib `autoDownloadSettings`.
+#[derive(Debug, Clone, Default)]
+pub struct AutoDownload {
+    pub is_auto_download_enabled: bool,
+    pub max_photo_file_size: i32,
+    pub max_video_file_size: i64,
+    pub max_other_file_size: i64,
+    pub video_upload_bitrate: i32,
+    pub preload_large_videos: bool,
+    pub preload_next_audio: bool,
+    pub preload_stories: bool,
+    pub use_less_data_for_calls: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AutoDownloadPresets {
+    pub low: AutoDownload,
+    pub medium: AutoDownload,
+    pub high: AutoDownload,
+}
+
+impl AutoDownloadPresets {
+    pub fn get(&self, preset: NetPreset) -> &AutoDownload {
+        match preset {
+            NetPreset::Wifi => &self.high,
+            NetPreset::Mobile => &self.medium,
+            NetPreset::Roaming => &self.low,
+        }
+    }
+
+    pub fn get_mut(&mut self, preset: NetPreset) -> &mut AutoDownload {
+        match preset {
+            NetPreset::Wifi => &mut self.high,
+            NetPreset::Mobile => &mut self.medium,
+            NetPreset::Roaming => &mut self.low,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NetPreset {
+    Wifi,
+    Mobile,
+    Roaming,
+}
+
+impl NetPreset {
+    pub const ALL: [NetPreset; 3] = [NetPreset::Wifi, NetPreset::Mobile, NetPreset::Roaming];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            NetPreset::Wifi => "wifi",
+            NetPreset::Mobile => "mobile",
+            NetPreset::Roaming => "roaming",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            NetPreset::Wifi => "Wi-Fi",
+            NetPreset::Mobile => "Мобильная сеть",
+            NetPreset::Roaming => "Роуминг",
+        }
+    }
+
+    pub fn td_type(self) -> &'static str {
+        match self {
+            NetPreset::Wifi => "networkTypeWiFi",
+            NetPreset::Mobile => "networkTypeMobile",
+            NetPreset::Roaming => "networkTypeMobileRoaming",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoDlField {
+    Enabled,
+    PreloadVideos,
+    PreloadAudio,
+    PreloadStories,
+    LessDataForCalls,
+}
+
+impl AutoDownload {
+    pub fn get(&self, field: AutoDlField) -> bool {
+        match field {
+            AutoDlField::Enabled => self.is_auto_download_enabled,
+            AutoDlField::PreloadVideos => self.preload_large_videos,
+            AutoDlField::PreloadAudio => self.preload_next_audio,
+            AutoDlField::PreloadStories => self.preload_stories,
+            AutoDlField::LessDataForCalls => self.use_less_data_for_calls,
+        }
+    }
+
+    pub fn set(&mut self, field: AutoDlField, value: bool) {
+        match field {
+            AutoDlField::Enabled => self.is_auto_download_enabled = value,
+            AutoDlField::PreloadVideos => self.preload_large_videos = value,
+            AutoDlField::PreloadAudio => self.preload_next_audio = value,
+            AutoDlField::PreloadStories => self.preload_stories = value,
+            AutoDlField::LessDataForCalls => self.use_less_data_for_calls = value,
+        }
     }
 }
 

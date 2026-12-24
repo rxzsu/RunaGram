@@ -135,6 +135,207 @@ impl TdClient {
         }));
     }
 
+    pub fn get_privacy_rules(&self, kind: PrivacyKind) {
+        self.send_json(json!({
+            "@type": "getUserPrivacySettingRules",
+            "setting": { "@type": kind.td_type() },
+            "@extra": format!("privacy:{}", kind.key())
+        }));
+    }
+
+    pub fn set_privacy_rules(&self, kind: PrivacyKind, mode: PrivacyMode) {
+        let rule = match mode {
+            PrivacyMode::Everyone => "userPrivacySettingRuleAllowAll",
+            PrivacyMode::Contacts => "userPrivacySettingRuleAllowContacts",
+            PrivacyMode::Nobody => "userPrivacySettingRuleRestrictAll",
+            PrivacyMode::Custom => return,
+        };
+        self.send_json(json!({
+            "@type": "setUserPrivacySettingRules",
+            "setting": { "@type": kind.td_type() },
+            "rules": {
+                "@type": "userPrivacySettingRules",
+                "rules": [{ "@type": rule }]
+            },
+            "@extra": format!("privacy_set:{}", kind.key())
+        }));
+    }
+
+    pub fn get_read_date_privacy(&self) {
+        self.send_json(json!({
+            "@type": "getReadDatePrivacySettings",
+            "@extra": "read_date"
+        }));
+    }
+
+    pub fn set_read_date_privacy(&self, show: bool) {
+        self.send_json(json!({
+            "@type": "setReadDatePrivacySettings",
+            "settings": {
+                "@type": "readDatePrivacySettings",
+                "show_read_date": show
+            },
+            "@extra": "read_date_set"
+        }));
+    }
+
+    pub fn get_new_chat_privacy(&self) {
+        self.send_json(json!({
+            "@type": "getNewChatPrivacySettings",
+            "@extra": "new_chat"
+        }));
+    }
+
+    pub fn set_new_chat_privacy(&self, allow: bool, paid_stars: i64) {
+        self.send_json(json!({
+            "@type": "setNewChatPrivacySettings",
+            "settings": {
+                "@type": "newChatPrivacySettings",
+                "allow_new_chats_from_unknown_users": allow,
+                "incoming_paid_message_star_count": paid_stars
+            },
+            "@extra": "new_chat_set"
+        }));
+    }
+
+    pub fn get_account_ttl(&self) {
+        self.send_json(json!({
+            "@type": "getAccountTtl",
+            "@extra": "account_ttl"
+        }));
+    }
+
+    pub fn set_account_ttl(&self, days: i64) {
+        self.send_json(json!({
+            "@type": "setAccountTtl",
+            "ttl": { "@type": "accountTtl", "days": days },
+            "@extra": "account_ttl_set"
+        }));
+    }
+
+    pub fn get_active_sessions(&self) {
+        self.send_json(json!({
+            "@type": "getActiveSessions",
+            "@extra": "sessions"
+        }));
+    }
+
+    pub fn terminate_session(&self, session_id: i64) {
+        self.send_json(json!({
+            "@type": "terminateSession",
+            "session_id": session_id,
+            "@extra": "term_session"
+        }));
+    }
+
+    pub fn terminate_all_other_sessions(&self) {
+        self.send_json(json!({
+            "@type": "terminateAllOtherSessions",
+            "@extra": "term_others"
+        }));
+    }
+
+    pub fn set_inactive_session_ttl(&self, days: i32) {
+        self.send_json(json!({
+            "@type": "setInactiveSessionTtl",
+            "inactive_session_ttl_days": days,
+            "@extra": "session_ttl_set"
+        }));
+    }
+
+    pub fn get_archive_settings(&self) {
+        self.send_json(json!({
+            "@type": "getArchiveChatListSettings",
+            "@extra": "archive"
+        }));
+    }
+
+    pub fn set_archive_settings(&self, a: &ArchiveSettings) {
+        self.send_json(json!({
+            "@type": "setArchiveChatListSettings",
+            "settings": {
+                "@type": "archiveChatListSettings",
+                "archive_and_mute_new_chats_from_unknown_users": a.archive_and_mute_new_chats_from_unknown_users,
+                "keep_unmuted_chats_archived": a.keep_unmuted_chats_archived,
+                "keep_chats_from_folders_archived": a.keep_chats_from_folders_archived
+            },
+            "@extra": "archive_set"
+        }));
+    }
+
+    pub fn get_default_auto_delete(&self) {
+        self.send_json(json!({
+            "@type": "getDefaultMessageAutoDeleteTime",
+            "@extra": "auto_delete"
+        }));
+    }
+
+    pub fn set_default_auto_delete(&self, secs: i64) {
+        self.send_json(json!({
+            "@type": "setDefaultMessageAutoDeleteTime",
+            "message_auto_delete_time": {
+                "@type": "messageAutoDeleteTime",
+                "time": secs
+            },
+            "@extra": "auto_delete_set"
+        }));
+    }
+
+    pub fn set_default_reaction(&self, emoji: &str) {
+        self.send_json(json!({
+            "@type": "setDefaultReactionType",
+            "reaction_type": {
+                "@type": "reactionTypeEmoji",
+                "emoji": emoji
+            },
+            "@extra": "default_reaction_set"
+        }));
+    }
+
+    pub fn get_auto_download_presets(&self) {
+        self.send_json(json!({
+            "@type": "getAutoDownloadSettingsPresets",
+            "@extra": "autodl"
+        }));
+    }
+
+    pub fn set_auto_download(&self, preset: NetPreset, s: &AutoDownload) {
+        self.send_json(json!({
+            "@type": "setAutoDownloadSettings",
+            "settings": {
+                "@type": "autoDownloadSettings",
+                "is_auto_download_enabled": s.is_auto_download_enabled,
+                "max_photo_file_size": s.max_photo_file_size,
+                "max_video_file_size": s.max_video_file_size,
+                "max_other_file_size": s.max_other_file_size,
+                "video_upload_bitrate": s.video_upload_bitrate,
+                "preload_large_videos": s.preload_large_videos,
+                "preload_next_audio": s.preload_next_audio,
+                "preload_stories": s.preload_stories,
+                "use_less_data_for_calls": s.use_less_data_for_calls
+            },
+            "type": { "@type": preset.td_type() },
+            "@extra": format!("autodl_set:{}", preset.key())
+        }));
+    }
+
+    pub fn get_option_bool(&self, name: &str) {
+        self.send_json(json!({
+            "@type": "getOption",
+            "name": name,
+            "@extra": format!("opt:{name}")
+        }));
+    }
+
+    pub fn set_option_bool(&self, name: &str, value: bool) {
+        self.send_json(json!({
+            "@type": "setOption",
+            "name": name,
+            "value": { "@type": "optionValueBoolean", "value": value },
+            "@extra": format!("opt_set:{name}")
+        }));
+    }
+
     pub fn get_proxies(&self) {
         self.send_json(json!({
             "@type": "getProxies",
