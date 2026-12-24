@@ -59,20 +59,27 @@ pub fn settings_modal(s: &State) -> El {
         .center()
         .on_press(|s: &mut State| s.close_settings())
         .child(
-            row()
+            col()
                 .key("settings-window")
                 .w(WINDOW_W)
                 .h(WINDOW_H)
-                .radius(16.0)
+                .radius(24.0)
                 .fill(window_bg())
                 .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
                 .shadow(20.0, 50.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x66))
                 .transition(Transition::scale(0.98).combined(Transition::opacity()))
                 .motion(motion::SNAPPY)
                 .on_press(|_: &mut State| {})
-                .child(sidebar(s, t))
-                .child(el().w(1.0).h_full().fill(hairline()))
-                .child(content_pane(s, t)),
+                .child(
+                    row()
+                        .w_full()
+                        .h_full()
+                        .radius(23.0)
+                        .clip_rounded(23.0)
+                        .child(sidebar(s, t))
+                        .child(el().w(1.0).h_full().fill(hairline()))
+                        .child(content_pane(s, t)),
+                ),
         )
 }
 
@@ -93,7 +100,7 @@ fn sidebar(s: &State, t: Theme) -> El {
                 .center_y()
                 .child(
                     el().size(30.0, 30.0)
-                        .radius(8.0)
+                        .radius(10.0)
                         .fill(tg_blue())
                         .center()
                         .child(
@@ -145,7 +152,7 @@ fn nav_item(
         .h(38.0)
         .px(10.0)
         .gap(9.0)
-        .radius(9.0)
+        .radius(12.0)
         .center_y()
         .fill(if active {
             tg_blue().alpha(0.16)
@@ -182,7 +189,7 @@ fn proxy_badge(s: &State, t: Theme) -> El {
                 .h(34.0)
                 .px(10.0)
                 .gap(8.0)
-                .radius(8.0)
+                .radius(11.0)
                 .fill(card_bg())
                 .center_y()
                 .child(el().size(7.0, 7.0).radius(4.0).fill(dot))
@@ -272,7 +279,7 @@ fn form_card(children: Vec<El>) -> El {
         .w_full()
         .gap(14.0)
         .padding(18.0)
-        .radius(12.0)
+        .radius(16.0)
         .fill(card_bg())
         .border(1.0, hairline());
     for c in children {
@@ -284,10 +291,10 @@ fn form_card(children: Vec<El>) -> El {
 fn list_card(rows: Vec<El>) -> El {
     let mut card = col()
         .w_full()
-        .radius(12.0)
+        .radius(16.0)
         .fill(card_bg())
         .border(1.0, hairline())
-        .clip_rounded(12.0);
+        .clip_rounded(16.0);
     for (i, r) in rows.into_iter().enumerate() {
         if i > 0 {
             card = card.child(el().w_full().h(1.0).ml(16.0).mr(16.0).fill(hairline()));
@@ -310,8 +317,8 @@ fn primary_btn(key: &'static str, label: &'static str, action: fn(&mut State)) -
         .role("button")
         .label(label)
         .px(20.0)
-        .h(38.0)
-        .radius(9.0)
+        .h(40.0)
+        .radius(12.0)
         .fill(tg_blue())
         .hover(tg_blue().alpha(0.88))
         .press_scale(0.97)
@@ -326,8 +333,8 @@ fn secondary_btn(key: &'static str, label: &'static str, action: fn(&mut State))
         .role("button")
         .label(label)
         .px(16.0)
-        .h(38.0)
-        .radius(9.0)
+        .h(40.0)
+        .radius(12.0)
         .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
         .border(1.0, hairline())
         .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
@@ -357,10 +364,10 @@ fn field(
                 .placeholder(placeholder, t.text_secondary)
                 .color(t.text)
                 .w_full()
-                .h(40.0)
+                .h(42.0)
                 .px(12.0)
                 .py(10.0)
-                .radius(9.0)
+                .radius(12.0)
                 .fill(input_bg())
                 .border(1.0, hairline())
                 .on_edit(on_edit),
@@ -754,10 +761,10 @@ fn proxy_page(s: &State, t: Theme) -> El {
 fn segmented_proxy(active: ProxyType) -> El {
     let mut seg = row()
         .w_full()
-        .h(38.0)
-        .padding(3.0)
+        .h(40.0)
+        .padding(4.0)
         .gap(4.0)
-        .radius(10.0)
+        .radius(13.0)
         .fill(input_bg())
         .border(1.0, hairline());
     for kind in [ProxyType::Socks5, ProxyType::Http, ProxyType::Mtproto] {
@@ -768,8 +775,8 @@ fn segmented_proxy(active: ProxyType) -> El {
                 .role("button")
                 .label(kind.label())
                 .grow(1.0)
-                .h(30.0)
-                .radius(7.0)
+                .h(32.0)
+                .radius(10.0)
                 .fill(if selected {
                     tg_blue().alpha(0.9)
                 } else {

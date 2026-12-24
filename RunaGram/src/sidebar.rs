@@ -1,6 +1,7 @@
 use crate::bubble::tg_checkmarks;
 use crate::format;
 use crate::state::{ChatFilter, SettingsTab, State, tg_blue};
+use crate::tdlib::ConnectionStatus;
 use rune::tok::{self, Theme, motion, radius, type_};
 use rune::{
     Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, Transition, col, el, row, text,
@@ -67,7 +68,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                 .px(14.0)
                 .center_y()
                 .justify_between()
-                .child(text("Чаты").font(type_::TITLE).color(t.text))
+                .child(connection_header(s, t))
                 .child(
                     el().key("settings-open-btn")
                         .role("button")
@@ -284,6 +285,25 @@ fn chat_row_view(s: &State, id: i64) -> El {
         .on_press(move |s: &mut State| s.select_chat(id))
         .child(avatar)
         .child(meta)
+}
+
+fn connection_header(s: &State, t: Theme) -> El {
+    let st = s.sidebar.connection;
+    let (dot, color) = match st {
+        ConnectionStatus::Ready => (Color::srgb_u8(0x34, 0xC7, 0x59), t.text),
+        ConnectionStatus::Updating => (tg_blue(), tg_blue()),
+        ConnectionStatus::Connecting | ConnectionStatus::WaitingForNetwork => {
+            (Color::srgb_u8(0xFF, 0x9F, 0x0A), Color::srgb_u8(0xFF, 0xB4, 0x40))
+        }
+        ConnectionStatus::ConnectingToProxy => {
+            (Color::srgb_u8(0xFF, 0x45, 0x3A), Color::srgb_u8(0xFF, 0x69, 0x60))
+        }
+    };
+    row()
+        .gap(8.0)
+        .center_y()
+        .child(el().size(8.0, 8.0).radius(4.0).fill(dot))
+        .child(text(st.label()).font(type_::TITLE).color(color))
 }
 
 fn pin_icon(color: Color) -> El {

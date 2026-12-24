@@ -150,6 +150,7 @@ pub struct ChatMessage {
 #[derive(Debug, Clone)]
 pub enum TdEvent {
     AuthState(AuthStateEvent),
+    ConnectionState(ConnectionStatus),
     ChatUpdate(ChatSummary),
     MessagesLoaded {
         chat_id: i64,
@@ -344,5 +345,39 @@ pub struct ScopeNotif {
 impl ScopeNotif {
     pub fn muted(&self) -> bool {
         self.mute_for > 0
+    }
+}
+
+
+/// Human-readable Telegram connection status for the sidebar header (TL `ConnectionState`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ConnectionStatus {
+    #[default]
+    Ready,
+    Updating,
+    Connecting,
+    ConnectingToProxy,
+    WaitingForNetwork,
+}
+
+impl ConnectionStatus {
+    pub fn from_td_type(t: &str) -> Option<Self> {
+        match t {
+            "connectionStateReady" => Some(Self::Ready),
+            "connectionStateUpdating" => Some(Self::Updating),
+            "connectionStateConnecting" => Some(Self::Connecting),
+            "connectionStateConnectingToProxy" => Some(Self::ConnectingToProxy),
+            "connectionStateWaitingForNetwork" => Some(Self::WaitingForNetwork),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ready => "RunaGram",
+            Self::Updating => "Обновление…",
+            Self::Connecting | Self::WaitingForNetwork => "Нет сети",
+            Self::ConnectingToProxy => "Прокси не работает",
+        }
     }
 }

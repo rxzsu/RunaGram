@@ -97,6 +97,9 @@ impl State {
                     self.screen = Screen::Error("Сессия TDLib закрыта".into());
                 }
             },
+            TdEvent::ConnectionState(st) => {
+                self.sidebar.connection = st;
+            }
             TdEvent::ChatUpdate(chat) => {
                 if let Some(p) = &chat.photo_path {
                     self.media.images.request(p.clone(), true);

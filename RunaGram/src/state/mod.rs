@@ -10,7 +10,8 @@ use crate::media::{ImageCache, LottieStore};
 use crate::proxy::{self as proxy_settings, ProxyType};
 use crate::prefs::AppPrefs;
 use crate::tdlib::{
-    ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, GroupFullProfile, MeProfile, NotifScope,
+    ChatFolderInfo, ChatMessage, ChatSummary, ConnectionStatus, GiftItem, GroupFullProfile,
+    MeProfile, NotifScope,
     ProfileTab, ScopeNotif, TdClient, TdEvent, UserFullProfile,
 };
 use rune::{Color, Live, TextEdit, Waker};
@@ -60,6 +61,7 @@ impl Default for AuthState {
 /// Список чатов: кэш чатов, порядок, папки, поиск.
 #[derive(Default)]
 pub struct SidebarState {
+    pub connection: ConnectionStatus,
     pub chats: HashMap<i64, ChatSummary>,
     pub chat_order: Vec<i64>,
     pub public_chat_ids: Vec<i64>,

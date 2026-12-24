@@ -3,6 +3,16 @@ use super::*;
 pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
     let mut events = Vec::new();
     match val.get("@type").and_then(|v| v.as_str()) {
+                    Some("updateConnectionState") => {
+                        if let Some(st) = val
+                            .get("state")
+                            .and_then(|s| s.get("@type"))
+                            .and_then(|t| t.as_str())
+                            .and_then(ConnectionStatus::from_td_type)
+                        {
+                            events.push(TdEvent::ConnectionState(st));
+                        }
+                    }
                     Some("updateNewChat") => {
                         if let Some(chat) = val.get("chat") {
                             let id = chat.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
