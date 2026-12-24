@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-rune = { path = "vendor/rune/crates/rune", default-features = true }
+rune = { path = "vendor/rune/crates/rune", default-features = true, features = ["native-file-dialog"] }
 rune-deflate = { path = "vendor/rune/crates/rune-deflate" }
 libloading = "0.9"
 serde = { version = "1.0", features = ["derive"] }

@@ -274,6 +274,8 @@ pub enum TdEvent {
     DefaultAutoDelete(i64),
     DefaultReaction(String),
     AutoDownloadPresets(AutoDownloadPresets),
+    SavedSounds(Vec<SavedSound>),
+    MeRefresh,
     BoolOption {
         name: String,
         value: bool,
@@ -520,6 +522,12 @@ impl PrivacyMode {
 }
 
 /// TDLib `session` exposed in the Devices settings page.
+#[derive(Debug, Clone, Default)]
+pub struct SavedSound {
+    pub id: i64,
+    pub title: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct SessionInfo {
     pub id: i64,

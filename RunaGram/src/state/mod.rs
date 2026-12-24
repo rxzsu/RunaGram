@@ -12,16 +12,40 @@ use crate::prefs::AppPrefs;
 use crate::tdlib::{
     ArchiveSettings, AutoDownloadPresets, AutoDlField, ChatFolderInfo, ChatMessage,
     ChatSummary, ConnectionStatus, GiftItem, GroupFullProfile, MeProfile, NetPreset, NotifScope,
-    PrivacyKind, PrivacyMode, ProfileTab, ScopeNotif, SessionInfo, TdClient, TdEvent,
+    PrivacyKind, PrivacyMode, ProfileTab, SavedSound, ScopeNotif, SessionInfo, TdClient, TdEvent,
     UserFullProfile,
 };
 use rune::{Color, Live, TextEdit, Waker};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
 
+/// Built-in Telegram accent color identifiers (0..=6 are always supported by TDLib).
+pub const ACCENT_IDS: [i32; 7] = [0, 1, 2, 3, 4, 5, 6];
+
+static ACCENT_RGB: AtomicU32 = AtomicU32::new(0x2A_AB_EE);
+
+pub fn accent_rgb(id: i32) -> u32 {
+    match id {
+        0 => 0xE0_52_4A, // red
+        1 => 0xE5_8A_2A, // orange
+        2 => 0x8B_5C_F6, // violet
+        3 => 0x3B_A5_5D, // green
+        4 => 0x2A_A8_C4, // cyan
+        5 => 0x2A_AB_EE, // blue
+        6 => 0xD6_4D_8A, // pink
+        _ => 0x2A_AB_EE,
+    }
+}
+
+pub fn set_accent_id(id: i32) {
+    ACCENT_RGB.store(accent_rgb(id), Ordering::Relaxed);
+}
+
 pub fn tg_blue() -> Color {
-    Color::srgb_u8(0x2A, 0xAB, 0xEE)
+    let v = ACCENT_RGB.load(Ordering::Relaxed);
+    Color::srgb_u8(((v >> 16) & 0xFF) as u8, ((v >> 8) & 0xFF) as u8, (v & 0xFF) as u8)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -237,6 +261,8 @@ pub struct SettingsState {
     pub auto_download: AutoDownloadPresets,
     pub auto_download_loaded: bool,
     pub bool_options: HashMap<String, bool>,
+    pub sounds: Vec<SavedSound>,
+    pub sounds_loaded: bool,
 }
 
 impl Default for SettingsState {
@@ -276,6 +302,8 @@ impl Default for SettingsState {
             auto_download: AutoDownloadPresets::default(),
             auto_download_loaded: false,
             bool_options: HashMap::new(),
+            sounds: Vec::new(),
+            sounds_loaded: false,
         }
     }
 }
@@ -328,6 +356,8 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
+        let prefs = crate::prefs::load_prefs();
+        set_accent_id(prefs.accent_color_id);
         Self {
             screen: Screen::Connecting,
             status_hint: "Подключение к TDLib…".into(),
@@ -341,7 +371,7 @@ impl Default for State {
             media: MediaState::default(),
             settings: SettingsState::default(),
             proxy: ProxyState::default(),
-            prefs: crate::prefs::load_prefs(),
+            prefs,
         }
     }
 }

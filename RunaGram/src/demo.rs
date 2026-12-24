@@ -111,6 +111,17 @@ fn about_scene(s: &mut State) {
 fn notifications_scene(s: &mut State) {
     demo_chats(s);
     s.open_settings(SettingsTab::Notifications);
+    s.settings.sounds = vec![
+        crate::tdlib::SavedSound {
+            id: 1001,
+            title: "Стандартный".into(),
+        },
+        crate::tdlib::SavedSound {
+            id: 1002,
+            title: "Мягкий".into(),
+        },
+    ];
+    s.settings.sounds_loaded = true;
     s.settings
         .bool_options
         .insert("disable_contact_registered_notifications".into(), false);
@@ -126,11 +137,19 @@ fn notifications_scene(s: &mut State) {
                 } else {
                     0
                 },
-                sound_id: -1,
+                sound_id: if scope == crate::tdlib::NotifScope::Groups {
+                    1001
+                } else {
+                    -1
+                },
                 show_preview: scope != crate::tdlib::NotifScope::Channels,
                 use_default_mute_stories: false,
                 mute_stories: false,
-                story_sound_id: -1,
+                story_sound_id: if scope == crate::tdlib::NotifScope::Channels {
+                    0
+                } else {
+                    -1
+                },
                 show_story_poster: true,
                 disable_pinned_message_notifications: false,
                 disable_mention_notifications: false,

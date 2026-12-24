@@ -71,8 +71,53 @@ impl State {
                 td.get_scope_notification_settings(scope);
             }
         }
+        if let Some(td) = &self.td {
+            td.get_saved_notification_sounds();
+        }
         self.load_option("disable_contact_registered_notifications");
         self.load_option("disable_sent_scheduled_message_notifications");
+    }
+
+    pub fn set_profile_photo(&mut self, path: &std::path::Path) {
+        if let Some(td) = &self.td {
+            td.set_profile_photo(path);
+        }
+        self.settings.status = "Загрузка фото…".into();
+    }
+
+    pub fn set_accent(&mut self, id: i32) {
+        self.prefs.accent_color_id = id;
+        let _ = crate::prefs::save_prefs(&self.prefs);
+        set_accent_id(id);
+        if let Some(td) = &self.td {
+            td.set_accent_color(id);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn cycle_notif_sound(&mut self, scope: NotifScope, story: bool) {
+        let Some(cur) = self.settings.notifs.get(scope.key()).cloned() else {
+            return;
+        };
+        let mut options: Vec<i64> = vec![-1, 0];
+        for snd in &self.settings.sounds {
+            options.push(snd.id);
+        }
+        let cur_id = if story {
+            cur.story_sound_id
+        } else {
+            cur.sound_id
+        };
+        let idx = options.iter().position(|&x| x == cur_id).unwrap_or(0);
+        let next = options[(idx + 1) % options.len()];
+        self.mutate_notif(scope, |n| {
+            if story {
+                n.story_sound_id = next;
+            } else {
+                n.sound_id = next;
+            }
+        });
+        self.settings.status = "Сохранение…".into();
     }
 
     pub fn load_privacy(&mut self) {

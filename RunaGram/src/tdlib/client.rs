@@ -336,6 +336,37 @@ impl TdClient {
         }));
     }
 
+    pub fn get_saved_notification_sounds(&self) {
+        self.send_json(json!({
+            "@type": "getSavedNotificationSounds",
+            "@extra": "sounds"
+        }));
+    }
+
+    pub fn set_profile_photo(&self, path: &std::path::Path) {
+        self.send_json(json!({
+            "@type": "setProfilePhoto",
+            "photo": {
+                "@type": "inputChatPhotoStatic",
+                "photo": {
+                    "@type": "inputFileLocal",
+                    "path": path.to_string_lossy()
+                }
+            },
+            "is_public": true,
+            "@extra": "setProfilePhoto"
+        }));
+    }
+
+    pub fn set_accent_color(&self, accent_color_id: i32) {
+        self.send_json(json!({
+            "@type": "setAccentColor",
+            "accent_color_id": accent_color_id,
+            "background_custom_emoji_id": 0,
+            "@extra": "accent_set"
+        }));
+    }
+
     pub fn get_proxies(&self) {
         self.send_json(json!({
             "@type": "getProxies",

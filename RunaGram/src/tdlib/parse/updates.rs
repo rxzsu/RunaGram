@@ -931,6 +931,27 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             });
                         }
                     }
+                    Some("notificationSounds") => {
+                        if val.get("@extra").and_then(|v| v.as_str()) == Some("sounds") {
+                            let sounds = val
+                                .get("notification_sounds")
+                                .and_then(|v| v.as_array())
+                                .map(|arr| {
+                                    arr.iter()
+                                        .map(|snd| SavedSound {
+                                            id: snd.get("id").and_then(|v| v.as_i64()).unwrap_or(0),
+                                            title: snd
+                                                .get("title")
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or("")
+                                                .to_string(),
+                                        })
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            events.push(TdEvent::SavedSounds(sounds));
+                        }
+                    }
                     Some("scopeNotificationSettings") => {
                         if let Some(scope) = val
                             .get("@extra")
@@ -988,6 +1009,9 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                         }
                         if matches!(extra, Some("term_session" | "term_others")) {
                             events.push(TdEvent::SessionsRefresh);
+                        }
+                        if extra == Some("setProfilePhoto") {
+                            events.push(TdEvent::MeRefresh);
                         }
                         if let Some(scope) = extra.and_then(|s| s.strip_prefix("notif_set:")) {
                             events.push(TdEvent::ScopeNotifSaved(scope.to_string()));
@@ -1059,6 +1083,8 @@ fn is_settings_save_extra(extra: &str) -> bool {
             | "archive_set"
             | "auto_delete_set"
             | "default_reaction_set"
+            | "setProfilePhoto"
+            | "accent_set"
     ) || extra.starts_with("privacy_set:")
         || extra.starts_with("autodl_set:")
         || extra.starts_with("opt_set:")

@@ -473,6 +473,15 @@ impl State {
                 self.settings.auto_download = p;
                 self.settings.auto_download_loaded = true;
             }
+            TdEvent::SavedSounds(sounds) => {
+                self.settings.sounds = sounds;
+                self.settings.sounds_loaded = true;
+            }
+            TdEvent::MeRefresh => {
+                if let Some(td) = &self.td {
+                    td.get_me();
+                }
+            }
             TdEvent::BoolOption { name, value } => {
                 self.settings.bool_options.insert(name, value);
             }

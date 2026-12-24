@@ -6,6 +6,10 @@ fn yes() -> bool {
     true
 }
 
+fn default_accent() -> i32 {
+    5
+}
+
 /// Local app preferences persisted to `prefs.json` in the user data directory.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppPrefs {
@@ -23,6 +27,8 @@ pub struct AppPrefs {
     pub show_folders: bool,
     #[serde(default = "yes")]
     pub online_dot: bool,
+    #[serde(default = "default_accent")]
+    pub accent_color_id: i32,
 }
 
 impl Default for AppPrefs {
@@ -35,6 +41,7 @@ impl Default for AppPrefs {
             show_unread_badges: true,
             show_folders: true,
             online_dot: true,
+            accent_color_id: default_accent(),
         }
     }
 }

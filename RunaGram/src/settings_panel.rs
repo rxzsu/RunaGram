@@ -1,16 +1,19 @@
 use crate::proxy::ProxyType;
-use crate::state::{SettingsTab, State, tg_blue};
+use crate::state::{ACCENT_IDS, SettingsTab, State, accent_rgb, tg_blue};
 use crate::tdlib::{
-    AutoDlField, NetPreset, NotifScope, PrivacyKind, PrivacyMode, SessionInfo,
+    AutoDlField, ConnectionStatus, NetPreset, NotifScope, PrivacyKind, PrivacyMode, SessionInfo,
 };
 use rune::tok::{self, Theme, motion};
 use rune::{
-    Color, El, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit, TextStyle, Transition, col, el,
-    row, text, text_input,
+    Color, El, FileDialogOptions, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit, TextStyle,
+    Transition, Tx, col, el, row, text, text_input,
 };
+use std::f32::consts::PI;
 
 const PANE_W: f32 = 300.0;
 
+const TITLE_20: TextStyle = TextStyle::new(20.0, 700.0);
+const TITLE_15: TextStyle = TextStyle::new(15.0, 600.0);
 const TITLE_17: TextStyle = TextStyle::new(17.0, 600.0);
 const LABEL_14: TextStyle = TextStyle::new(14.0, 500.0);
 const BODY_13: TextStyle = TextStyle::new(13.0, 400.0);
@@ -18,27 +21,43 @@ const SMALL_12: TextStyle = TextStyle::new(12.0, 400.0);
 const BTN_13: TextStyle = TextStyle::new(13.0, 600.0);
 
 fn pane_bg() -> Color {
-    Color::srgb_u8(0x14, 0x15, 0x19)
+    Color::srgb_u8(0x11, 0x12, 0x17)
+}
+
+fn pane_top() -> Color {
+    Color::srgb_u8(0x18, 0x1A, 0x22)
 }
 
 fn card_bg() -> Color {
-    Color::srgb_u8(0x1B, 0x1C, 0x23)
+    Color::srgb_u8(0x19, 0x1B, 0x23)
+}
+
+fn card_top_border() -> Color {
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16)
+}
+
+fn card_bottom_border() -> Color {
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05)
 }
 
 fn input_bg() -> Color {
-    Color::srgb_u8(0x0D, 0x0E, 0x12)
+    Color::srgb_u8(0x0D, 0x0F, 0x14)
 }
 
 fn hairline() -> Color {
-    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E)
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A)
 }
 
 fn hover_bg() -> Color {
-    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06)
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07)
 }
 
 fn press_bg() -> Color {
-    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10)
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12)
+}
+
+fn icon_tile_bg() -> Color {
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06)
 }
 
 /// Settings view rendered in place of the left chat-list pane (Telegram-style),
@@ -49,7 +68,7 @@ pub fn settings_pane(s: &State, t: Theme) -> El {
         .w(PANE_W)
         .h_full()
         .min_h(0.0)
-        .fill(pane_bg())
+        .linear_gradient(PI, [(0.0, pane_top()), (1.0, pane_bg())])
         .transition(Transition::opacity())
         .motion(motion::SNAPPY)
         .child(settings_body(s, t, false))
@@ -71,11 +90,12 @@ pub fn settings_modal(s: &State) -> El {
             col()
                 .w(340.0)
                 .h(640.0)
-                .radius(20.0)
+                .radius(22.0)
+                .continuous_corners()
                 .fill(pane_bg())
-                .border(1.0, hairline())
+                .border_gradient(1.0, card_top_border(), card_bottom_border())
                 .shadow(16.0, 40.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x60))
-                .clip_rounded(20.0)
+                .clip_rounded(22.0)
                 .on_press(|_: &mut State| {})
                 .child(settings_body(s, t, true)),
         )
@@ -94,26 +114,27 @@ fn root_list(s: &State, t: Theme, show_close: bool) -> El {
 
     let mut header = row()
         .w_full()
-        .h(52.0)
+        .h(58.0)
         .px(16.0)
         .center_y()
-        .child(text("Настройки").font(TITLE_17).color(t.text));
+        .child(text("Настройки").font(TITLE_20).color(t.text));
     header = header.justify_between().child(close_small(t));
     let _ = show_close;
 
-    let search = row().w_full().px(12.0).pb(10.0).child(
+    let search = row().w_full().px(12.0).pb(12.0).child(
         text_input(&s.settings.query, TextStyle::new(13.5, 400.0))
             .key("settings-search")
             .label("Поиск настроек")
             .placeholder("Поиск настроек…", t.text_secondary)
             .color(t.text)
             .w_full()
-            .h(36.0)
-            .px(14.0)
+            .h(38.0)
+            .px(16.0)
             .py(8.0)
-            .radius(18.0)
+            .radius(19.0)
+            .continuous_corners()
             .fill(input_bg())
-            .border(1.0, hairline())
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
             .on_edit(|s: &mut State| &mut s.settings.query),
     );
 
@@ -234,11 +255,18 @@ fn root_list(s: &State, t: Theme, show_close: bool) -> El {
                 .child(list),
         )
         .child(
-            text("RunaGram 0.1.0")
-                .font(TextStyle::new(11.0, 400.0))
-                .color(t.text_secondary)
+            row()
+                .w_full()
+                .h(30.0)
                 .px(16.0)
-                .pb(10.0),
+                .center_y()
+                .fill(pane_bg())
+                .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+                .child(
+                    text("RunaGram 0.1.0")
+                        .font(TextStyle::new(11.0, 400.0))
+                        .color(t.text_secondary),
+                ),
         )
 }
 
@@ -290,39 +318,44 @@ fn profile_card(s: &State, t: Theme) -> El {
     let avatar = if let Some(path) = &s.settings.me.as_ref().and_then(|m| m.photo_path.clone())
         && let Some(decoded) = s.media.images.get(path, true)
     {
-        el().size(44.0, 44.0)
-            .radius(22.0)
-            .clip_rounded(22.0)
+        el().size(48.0, 48.0)
+            .radius(24.0)
+            .clip_rounded(24.0)
             .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
     } else {
-        el().size(44.0, 44.0)
-            .radius(22.0)
+        el().size(48.0, 48.0)
+            .radius(24.0)
             .fill(tg_blue())
             .center()
             .child(text(initial).font(TITLE_17).color(Color::WHITE))
     };
-    let status = match s.sidebar.connection {
-        crate::tdlib::ConnectionStatus::Ready => "в сети".to_string(),
-        st => st.label().to_lowercase(),
+    let (status, dot) = match s.sidebar.connection {
+        ConnectionStatus::Ready => ("в сети".to_string(), Color::srgb_u8(0x4C, 0xD9, 0x64)),
+        ConnectionStatus::Updating => ("обновление…".to_string(), tg_blue()),
+        ConnectionStatus::ConnectingToProxy => (
+            s.sidebar.connection.label().to_lowercase(),
+            Color::srgb_u8(0xE5, 0x6A, 0x5A),
+        ),
+        st => (st.label().to_lowercase(), Color::srgb_u8(0xE5, 0xA5, 0x3A)),
     };
     row()
         .key("settings-profile-card")
         .role("button")
         .label("Открыть аккаунт")
         .w_full()
-        .h(68.0)
         .px(12.0)
-        .py(10.0)
-        .center_y()
+        .pt(8.0)
+        .pb(8.0)
         .child(
             row()
                 .w_full()
-                .h_full()
-                .padding(8.0)
+                .padding(12.0)
                 .gap(12.0)
-                .radius(14.0)
+                .radius(18.0)
+                .continuous_corners()
                 .fill(card_bg())
-                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                .border_gradient(1.0, card_top_border(), card_bottom_border())
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
                 .motion(motion::SNAPPY)
                 .center_y()
                 .on_press(|s: &mut State| s.select_settings_tab(SettingsTab::Account))
@@ -330,36 +363,50 @@ fn profile_card(s: &State, t: Theme) -> El {
                 .child(
                     col()
                         .grow(1.0)
-                        .gap(2.0)
-                        .child(text(name).font(LABEL_14).color(t.text))
-                        .child(text(status).font(SMALL_12).color(t.text_secondary)),
+                        .gap(3.0)
+                        .child(text(name).font(TITLE_15).color(t.text))
+                        .child(
+                            row()
+                                .gap(6.0)
+                                .center_y()
+                                .child(el().size(7.0, 7.0).radius(3.5).fill(dot))
+                                .child(text(status).font(SMALL_12).color(t.text_secondary)),
+                        ),
                 )
                 .child(chevron_right(t.text_secondary)),
         )
 }
 
 fn setting_row(tab: SettingsTab, title: &str, hint: String, t: Theme) -> El {
-    let icon_color = Color::srgb_u8(0xB8, 0xC2, 0xD0);
+    let icon_color = Color::srgb_u8(0xC2, 0xCB, 0xD8);
     let mut row_el = row()
         .key(format!("settings-item-{}", tab.key()))
         .role("button")
         .label(title)
         .w_full()
-        .h(50.0)
-        .px(16.0)
+        .h(52.0)
+        .px(14.0)
         .gap(12.0)
         .center_y()
         .hover(hover_bg())
         .press(press_bg())
         .motion(motion::SNAPPY)
         .on_press(move |s: &mut State| s.select_settings_tab(tab))
-        .child(tab_icon(tab, icon_color))
+        .child(
+            el().size(32.0, 32.0)
+                .radius(10.0)
+                .continuous_corners()
+                .fill(icon_tile_bg())
+                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
+                .center()
+                .child(tab_icon(tab, icon_color)),
+        )
         .child(text(title.to_string()).font(LABEL_14).color(t.text))
         .child(el().grow(1.0));
     if !hint.is_empty() {
         row_el = row_el.child(text(hint).font(SMALL_12).color(t.text_secondary));
     }
-    row_el.child(chevron_right(t.text_secondary))
+    row_el.child(chevron_right(Color::srgb_u8(0x7C, 0x86, 0x96)))
 }
 
 fn detail(s: &State, t: Theme) -> El {
@@ -372,12 +419,17 @@ fn detail(s: &State, t: Theme) -> El {
         .child(
             row()
                 .w_full()
-                .h(52.0)
-                .px(10.0)
+                .h(56.0)
+                .px(12.0)
                 .center_y()
                 .child(back_btn(t))
-                .child(el().grow(1.0).center().child(text(tab.label()).font(LABEL_14).color(t.text)))
-                .child(el().w(66.0)),
+                .child(
+                    el()
+                        .grow(1.0)
+                        .center()
+                        .child(text(tab.label()).font(TITLE_15).color(t.text)),
+                )
+                .child(el().w(70.0)),
         )
         .child(el().w_full().h(1.0).fill(hairline()))
         .child(
@@ -392,8 +444,8 @@ fn detail(s: &State, t: Theme) -> El {
                         .w_full()
                         .px(12.0)
                         .pt(12.0)
-                        .pb(16.0)
-                        .gap(12.0)
+                        .pb(18.0)
+                        .gap(14.0)
                         .transition(Transition::opacity())
                         .motion(motion::SNAPPY)
                         .child(detail_content(s, tab, t)),
@@ -416,11 +468,6 @@ fn detail_content(s: &State, tab: SettingsTab, t: Theme) -> El {
 }
 
 fn account_detail(s: &State, t: Theme) -> El {
-    let status_el = if s.settings.status.is_empty() {
-        el().size(0.0, 0.0)
-    } else {
-        text(s.settings.status.clone()).font(SMALL_12).color(tg_blue())
-    };
     let mut fields = vec![field(
         "settings-first-name",
         "Имя",
@@ -486,8 +533,9 @@ fn account_detail(s: &State, t: Theme) -> El {
                 )]),
         );
     }
+    out = out.child(photo_button(t));
     out.child(card_box(fields))
-        .child(status_el)
+        .child(status_line(s, t))
         .child(primary_wide("settings-account-save", "Сохранить", |s: &mut State| {
             s.save_account()
         }))
@@ -547,6 +595,8 @@ fn appearance_detail(s: &State, t: Theme) -> El {
             |s: &mut State| s.toggle_option("disable_animated_emoji"),
             t,
         )]))
+        .child(section_label("Акцентный цвет", t))
+        .child(accent_picker(s, t))
         .child(status_line(s, t))
 }
 
@@ -678,6 +728,20 @@ fn notifications_detail(s: &State, t: Theme) -> El {
                         move |s: &mut State| s.toggle_notif_stories(scope),
                         t,
                     ),
+                    cycle_row(
+                        &format!("notif-sound-{k}"),
+                        "Звук",
+                        &sound_label(s, n.sound_id),
+                        move |s: &mut State| s.cycle_notif_sound(scope, false),
+                        t,
+                    ),
+                    cycle_row(
+                        &format!("notif-story-sound-{k}"),
+                        "Звук историй",
+                        &sound_label(s, n.story_sound_id),
+                        move |s: &mut State| s.cycle_notif_sound(scope, true),
+                        t,
+                    ),
                 ])
             }
             None => list_card(vec![row()
@@ -715,7 +779,11 @@ fn status_line(s: &State, _t: Theme) -> El {
     if s.settings.status.is_empty() {
         el().size(0.0, 0.0)
     } else {
-        text(s.settings.status.clone()).font(SMALL_12).color(tg_blue())
+        text(s.settings.status.clone())
+            .font(TextStyle::new(12.5, 500.0))
+            .color(tg_blue())
+            .ml(4.0)
+            .wrap()
     }
 }
 
@@ -746,14 +814,20 @@ fn auto_delete_label(secs: i64) -> String {
     }
 }
 
-fn cycle_row(key: &str, label: &str, value: &str, action: fn(&mut State), t: Theme) -> El {
+fn cycle_row<F: Fn(&mut State) + 'static>(
+    key: &str,
+    label: &str,
+    value: &str,
+    action: F,
+    t: Theme,
+) -> El {
     row()
         .key(key.to_string())
         .role("button")
         .label(format!("{label}: {value}"))
         .w_full()
-        .h(48.0)
-        .px(14.0)
+        .h(50.0)
+        .px(16.0)
         .center_y()
         .hover(hover_bg())
         .press(press_bg())
@@ -780,14 +854,16 @@ fn loading_row(t: Theme) -> El {
 fn badge(label: &str, t: Theme) -> El {
     let _ = t;
     row()
-        .h(20.0)
-        .px(8.0)
-        .radius(10.0)
-        .fill(tg_blue().alpha(0.18))
+        .h(22.0)
+        .px(9.0)
+        .radius(9.0)
+        .continuous_corners()
+        .fill(tg_blue().alpha(0.16))
+        .border(1.0, tg_blue().alpha(0.28))
         .center_y()
         .child(
             text(label.to_string())
-                .font(TextStyle::new(10.5, 600.0))
+                .font(TextStyle::new(10.5, 700.0))
                 .color(tg_blue()),
         )
 }
@@ -806,12 +882,13 @@ fn privacy_row(kind: PrivacyKind, current: Option<PrivacyMode>, t: Theme) -> El 
     };
     let mut seg = row()
         .w_full()
-        .h(28.0)
-        .padding(2.0)
-        .gap(2.0)
-        .radius(9.0)
+        .h(32.0)
+        .padding(3.0)
+        .gap(3.0)
+        .radius(11.0)
+        .continuous_corners()
         .fill(input_bg())
-        .border(1.0, hairline());
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08));
     for &mode in modes {
         let selected = current == Some(mode);
         seg = seg.child(
@@ -819,20 +896,23 @@ fn privacy_row(kind: PrivacyKind, current: Option<PrivacyMode>, t: Theme) -> El 
                 .key(format!("privacy-{}-{}", kind.key(), mode.label()))
                 .role("button")
                 .label(format!("{}: {}", kind.label(), mode.label()))
+                .checked(selected)
                 .grow(1.0)
-                .h(24.0)
-                .radius(7.0)
+                .h(26.0)
+                .radius(8.0)
+                .continuous_corners()
                 .fill(if selected {
-                    tg_blue().alpha(0.9)
+                    tg_blue()
                 } else {
                     Color::TRANSPARENT
                 })
                 .hover(hover_bg())
+                .press_scale(0.97)
                 .motion(motion::SNAPPY)
                 .center()
                 .child(
                     text(mode.label())
-                        .font(TextStyle::new(11.0, 600.0))
+                        .font(TextStyle::new(11.5, 600.0))
                         .color(if selected {
                             Color::WHITE
                         } else {
@@ -845,9 +925,10 @@ fn privacy_row(kind: PrivacyKind, current: Option<PrivacyMode>, t: Theme) -> El 
     col()
         .key(format!("privacy-row-{}", kind.key()))
         .w_full()
-        .gap(6.0)
-        .padding(10.0)
-        .child(text(kind.label()).font(BODY_13).color(t.text))
+        .gap(7.0)
+        .px(14.0)
+        .py(11.0)
+        .child(text(kind.label()).font(LABEL_14).color(t.text))
         .child(seg)
 }
 
@@ -1078,6 +1159,111 @@ fn data_detail(s: &State, t: Theme) -> El {
     out
 }
 
+fn sound_label(s: &State, id: i64) -> String {
+    match id {
+        -1 => "По умолчанию".into(),
+        0 => "Без звука".into(),
+        _ => s
+            .settings
+            .sounds
+            .iter()
+            .find(|x| x.id == id)
+            .map(|x| {
+                if x.title.trim().is_empty() {
+                    "Свой звук".to_string()
+                } else {
+                    x.title.clone()
+                }
+            })
+            .unwrap_or_else(|| "Звук".into()),
+    }
+}
+
+fn photo_button(_t: Theme) -> El {
+    row()
+        .key("account-set-photo")
+        .role("button")
+        .label("Сменить фото профиля")
+        .w_full()
+        .h(42.0)
+        .radius(13.0)
+        .continuous_corners()
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+        .press_scale(0.98)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(
+            text("Сменить фото профиля")
+                .font(BTN_13)
+                .color(Color::srgb_u8(0xE6, 0xE8, 0xEE)),
+        )
+        .on_press(|_s: &mut State, tx: &mut Tx| {
+            let options = FileDialogOptions {
+                title: "Фото профиля".into(),
+                ..Default::default()
+            }
+            .filter("Изображения", &["jpg", "jpeg", "png", "webp"]);
+            tx.open_file(options, |s: &mut State, result, _| match result {
+                Ok(Some(path)) => s.set_profile_photo(&path),
+                Ok(None) => {}
+                Err(e) => s.settings.status = format!("Диалог недоступен: {e}"),
+            });
+        })
+}
+
+fn accent_picker(s: &State, t: Theme) -> El {
+    let mut swatches = row().w_full().gap(8.0).center_y().justify_between();
+    for id in ACCENT_IDS {
+        let rgb = accent_rgb(id);
+        let color = Color::srgb_u8(
+            ((rgb >> 16) & 0xFF) as u8,
+            ((rgb >> 8) & 0xFF) as u8,
+            (rgb & 0xFF) as u8,
+        );
+        let selected = s.prefs.accent_color_id == id;
+        swatches = swatches.child(
+            el()
+                .key(format!("accent-{id}"))
+                .role("button")
+                .label(format!("Акцентный цвет {id}"))
+                .checked(selected)
+                .size(26.0, 26.0)
+                .radius(13.0)
+                .fill(color)
+                .border(
+                    if selected { 2.0 } else { 1.0 },
+                    if selected {
+                        Color::WHITE
+                    } else {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A)
+                    },
+                )
+                .shadow(2.0, 6.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x40))
+                .press_scale(0.9)
+                .motion(motion::SNAPPY)
+                .on_press(move |s: &mut State| s.set_accent(id)),
+        );
+    }
+    col()
+        .w_full()
+        .gap(10.0)
+        .padding(14.0)
+        .radius(16.0)
+        .continuous_corners()
+        .fill(card_bg())
+        .border_gradient(1.0, card_top_border(), card_bottom_border())
+        .child(text("Акцент приложения").font(BODY_13).color(t.text))
+        .child(swatches)
+        .child(
+            text("Меняет цвет кнопок и ссылок RunaGram. В Telegram — для Premium.")
+                .font(SMALL_12)
+                .color(t.text_secondary)
+                .wrap(),
+        )
+}
+
 fn proxy_detail(s: &State, t: Theme) -> El {
     let active_text = match (&s.proxy.loaded, &s.proxy.active) {
         (true, Some(name)) => format!("Активен: {name}"),
@@ -1219,7 +1405,7 @@ fn field(
     t: Theme,
     on_edit: fn(&mut State) -> &mut TextEdit,
 ) -> El {
-    field_h(key, label, placeholder, edit, t, 36.0, on_edit)
+    field_h(key, label, placeholder, edit, t, 38.0, on_edit)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1234,8 +1420,13 @@ fn field_h(
 ) -> El {
     col()
         .w_full()
-        .gap(4.0)
-        .child(text(label).font(SMALL_12).color(t.text_secondary))
+        .gap(5.0)
+        .child(
+            text(label)
+                .font(TextStyle::new(11.5, 600.0))
+                .color(t.text_secondary)
+                .ml(2.0),
+        )
         .child(
             text_input(edit, TextStyle::new(13.5, 400.0))
                 .key(key)
@@ -1244,11 +1435,12 @@ fn field_h(
                 .color(t.text)
                 .w_full()
                 .h(height)
-                .px(11.0)
+                .px(12.0)
                 .py(8.0)
-                .radius(10.0)
+                .radius(11.0)
+                .continuous_corners()
                 .fill(input_bg())
-                .border(1.0, hairline())
+                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
                 .on_edit(on_edit),
         )
 }
@@ -1256,11 +1448,12 @@ fn field_h(
 fn card_box(rows: Vec<El>) -> El {
     let mut c = col()
         .w_full()
-        .gap(10.0)
-        .padding(12.0)
-        .radius(12.0)
+        .gap(12.0)
+        .padding(14.0)
+        .radius(16.0)
+        .continuous_corners()
         .fill(card_bg())
-        .border(1.0, hairline());
+        .border_gradient(1.0, card_top_border(), card_bottom_border());
     for r in rows {
         c = c.child(r);
     }
@@ -1270,24 +1463,25 @@ fn card_box(rows: Vec<El>) -> El {
 fn list_card(rows: Vec<El>) -> El {
     let mut card = col()
         .w_full()
-        .radius(12.0)
+        .radius(16.0)
+        .continuous_corners()
         .fill(card_bg())
-        .border(1.0, hairline())
-        .clip_rounded(12.0);
+        .border_gradient(1.0, card_top_border(), card_bottom_border())
+        .clip_rounded(16.0);
     for (i, r) in rows.into_iter().enumerate() {
         if i > 0 {
-            card = card.child(el().w_full().h(1.0).ml(14.0).mr(14.0).fill(hairline()));
+            card = card.child(el().w_full().h(1.0).ml(16.0).mr(16.0).fill(hairline()));
         }
         card = card.child(r);
     }
     card
 }
 
-fn section_label(text_val: &str, t: Theme) -> El {
-    text(text_val.to_string())
-        .font(TextStyle::new(12.0, 600.0))
-        .color(t.text_secondary)
-        .ml(2.0)
+fn section_label(text_val: &str, _t: Theme) -> El {
+    text(text_val.to_uppercase())
+        .font(TextStyle::new(11.0, 700.0))
+        .color(Color::srgba_u8(0xA9, 0xB4, 0xC4, 0xDD))
+        .ml(4.0)
 }
 
 fn switch_row<F: Fn(&mut State) + 'static>(
@@ -1303,8 +1497,9 @@ fn switch_row<F: Fn(&mut State) + 'static>(
         .label(label)
         .checked(on)
         .w_full()
-        .h(48.0)
-        .px(14.0)
+        .h(50.0)
+        .px(16.0)
+        .gap(10.0)
         .center_y()
         .hover(hover_bg())
         .press(press_bg())
@@ -1316,22 +1511,30 @@ fn switch_row<F: Fn(&mut State) + 'static>(
 }
 
 fn toggle_switch(on: bool) -> El {
-    let (w, h, k) = (36.0, 21.0, 17.0);
+    let (w, h, k) = (40.0, 24.0, 18.0);
     let inset = (h - k) / 2.0;
     el().size(w, h)
         .radius(h / 2.0)
         .fill(if on {
             tg_blue()
         } else {
-            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1C)
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16)
         })
+        .border(
+            1.0,
+            if on {
+                tg_blue()
+            } else {
+                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C)
+            },
+        )
         .motion(motion::SNAPPY)
         .child(
             el().size(k, k)
                 .radius(k / 2.0)
                 .absolute(if on { w - k - inset } else { inset }, inset)
                 .fill(Color::WHITE)
-                .shadow(1.0, 2.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x40)),
+                .shadow(1.0, 3.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x55)),
         )
 }
 
@@ -1340,12 +1543,14 @@ fn primary_btn(key: &'static str, label: &'static str, action: fn(&mut State)) -
         .role("button")
         .label(label)
         .grow(1.0)
-        .h(38.0)
-        .radius(11.0)
+        .h(40.0)
+        .radius(12.0)
+        .continuous_corners()
         .fill(tg_blue())
         .hover(tg_blue().alpha(0.88))
         .press_scale(0.97)
         .motion(motion::SNAPPY)
+        .shadow(4.0, 12.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x30))
         .center()
         .child(text(label).font(BTN_13).color(Color::WHITE))
         .on_press(action)
@@ -1364,11 +1569,12 @@ fn secondary_btn<F: Fn(&mut State) + 'static>(
         .role("button")
         .label(label)
         .grow(1.0)
-        .h(38.0)
-        .radius(11.0)
-        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
-        .border(1.0, hairline())
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+        .h(40.0)
+        .radius(12.0)
+        .continuous_corners()
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
         .press_scale(0.97)
         .motion(motion::SNAPPY)
         .center()
@@ -1430,16 +1636,20 @@ fn back_btn(_t: Theme) -> El {
         .key("settings-back")
         .role("button")
         .label("Назад")
-        .h(32.0)
-        .px(8.0)
-        .gap(4.0)
-        .radius(9.0)
+        .h(34.0)
+        .px(10.0)
+        .gap(3.0)
+        .radius(12.0)
+        .continuous_corners()
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x09))
         .hover(hover_bg())
+        .press_scale(0.96)
         .motion(motion::SNAPPY)
         .center_y()
         .on_press(|s: &mut State| s.select_settings_tab(SettingsTab::Root))
         .child(chevron_left(tg_blue()))
-        .child(text("Назад").font(BODY_13).color(tg_blue()))
+        .child(text("Назад").font(TextStyle::new(13.0, 500.0)).color(tg_blue()))
 }
 
 fn close_small(t: Theme) -> El {
@@ -1447,10 +1657,12 @@ fn close_small(t: Theme) -> El {
         .key("settings-pane-close")
         .role("button")
         .label("Закрыть настройки")
-        .size(28.0, 28.0)
-        .radius(14.0)
-        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+        .size(32.0, 32.0)
+        .radius(16.0)
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+        .press_scale(0.94)
         .motion(motion::SNAPPY)
         .center()
         .child(close_icon(t.text_secondary))
