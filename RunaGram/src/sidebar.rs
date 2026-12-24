@@ -82,7 +82,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                         .motion(motion::SNAPPY)
                         .center()
                         .child(text("Настройки").font(type_::LABEL).color(t.text_secondary))
-                        .on_press(|s: &mut State| s.open_settings(SettingsTab::Account)),
+                        .on_press(|s: &mut State| s.open_settings(SettingsTab::Root)),
                 ),
         )
         .child(
@@ -119,7 +119,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
         }
         root = root.child(pills);
     }
-    root.child(
+    let root = root.child(
         el().w_full()
             .grow(1.0)
             .shrink()
@@ -128,7 +128,8 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                 stick_bottom: false,
             })
             .child(scroll_body),
-    )
+    );
+    root.child(crate::settings_panel::bottom_switcher(false, t))
 }
 
 pub fn with_online_dot(avatar: El, size: f32, online: bool, ring_color: Color) -> El {

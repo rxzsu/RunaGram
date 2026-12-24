@@ -12,6 +12,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("gift", gift_scene),
     ("proxy", proxy_scene),
     ("settings", settings_scene),
+    ("settings-list", settings_list_scene),
     ("notifications", notifications_scene),
     ("appearance", appearance_scene),
     ("about", about_scene),
@@ -46,6 +47,21 @@ fn proxy_scene(s: &mut State) {
     s.open_settings(SettingsTab::Proxy);
     s.proxy.active = Some("MTProto 127.0.0.1:1080".into());
     s.proxy.loaded = true;
+}
+
+fn settings_list_scene(s: &mut State) {
+    demo_chats(s);
+    s.settings.me = Some(MeProfile {
+        id: 100,
+        first_name: "Pavel".into(),
+        last_name: "Durov".into(),
+        username: "durov".into(),
+        phone: "+7 999 000-00-00".into(),
+        photo_file_id: None,
+        photo_path: None,
+    });
+    s.settings.open = true;
+    s.settings.tab = SettingsTab::Root;
 }
 
 fn settings_scene(s: &mut State) {

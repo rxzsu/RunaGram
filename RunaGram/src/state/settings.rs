@@ -6,6 +6,10 @@ impl State {
         self.settings.tab = tab;
         self.settings.status.clear();
         match tab {
+            SettingsTab::Root => {
+                self.load_account();
+                self.load_proxies();
+            }
             SettingsTab::Account => self.load_account(),
             SettingsTab::Notifications => self.load_notifs(),
             SettingsTab::Proxy => self.load_proxies(),
@@ -22,13 +26,14 @@ impl State {
             SettingsTab::Account => self.load_account(),
             SettingsTab::Notifications => self.load_notifs(),
             SettingsTab::Proxy => self.load_proxies(),
-            SettingsTab::Appearance | SettingsTab::About => {}
+            SettingsTab::Root | SettingsTab::Appearance | SettingsTab::About => {}
         }
     }
 
     pub fn close_settings(&mut self) {
         self.settings.open = false;
         self.settings.status.clear();
+        self.settings.query = TextEdit::new("");
     }
 
     pub fn load_account(&mut self) {

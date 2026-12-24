@@ -35,7 +35,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             auth_view::auth_card(t, "Вход по QR-коду", link, el().size(0.0, 0.0))
         }
         Screen::Ready => {
-            let side = sidebar::sidebar(s, t);
+            let side = if s.settings.open {
+                settings_panel::settings_pane(s, t)
+            } else {
+                sidebar::sidebar(s, t)
+            };
             let pane = if let Some(chat_id) = s.chat.selected_chat {
                 if s.profile.open
                     && let Some(profile) = profile_panel::profile_panel(s, t, chat_id)
@@ -75,7 +79,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     {
         body_stack = body_stack.child(modal);
     }
-    if s.settings.open {
+    if s.settings.open && !matches!(s.screen, Screen::Ready) {
         body_stack = body_stack.child(settings_panel::settings_modal(s));
     }
     let active_title = s
@@ -94,7 +98,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     return true;
                 }
                 if s.settings.open {
-                    s.close_settings();
+                    if s.settings.tab != crate::state::SettingsTab::Root {
+                        s.select_settings_tab(crate::state::SettingsTab::Root);
+                    } else {
+                        s.close_settings();
+                    }
                     return true;
                 }
                 if s.chat.chat_search_open {

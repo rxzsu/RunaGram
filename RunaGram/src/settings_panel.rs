@@ -7,342 +7,710 @@ use rune::{
     row, text, text_input,
 };
 
-const WINDOW_W: f32 = 880.0;
-const WINDOW_H: f32 = 600.0;
+const PANE_W: f32 = 300.0;
 
-const TITLE_20: TextStyle = TextStyle::new(20.0, 700.0);
-const H2_15: TextStyle = TextStyle::new(15.0, 600.0);
+const TITLE_17: TextStyle = TextStyle::new(17.0, 600.0);
 const LABEL_14: TextStyle = TextStyle::new(14.0, 500.0);
 const BODY_13: TextStyle = TextStyle::new(13.0, 400.0);
 const SMALL_12: TextStyle = TextStyle::new(12.0, 400.0);
-const GROUP_12: TextStyle = TextStyle::new(12.0, 600.0);
+const BTN_13: TextStyle = TextStyle::new(13.0, 600.0);
 
-fn window_bg() -> Color {
-    Color::srgb_u8(0x11, 0x12, 0x17)
-}
-
-fn sidebar_bg() -> Color {
-    Color::srgb_u8(0x15, 0x16, 0x1C)
+fn pane_bg() -> Color {
+    Color::srgb_u8(0x14, 0x15, 0x19)
 }
 
 fn card_bg() -> Color {
-    Color::srgb_u8(0x18, 0x19, 0x21)
+    Color::srgb_u8(0x1B, 0x1C, 0x23)
 }
 
 fn input_bg() -> Color {
-    Color::srgb_u8(0x0F, 0x10, 0x15)
+    Color::srgb_u8(0x0D, 0x0E, 0x12)
 }
 
 fn hairline() -> Color {
-    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0F)
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E)
 }
 
 fn hover_bg() -> Color {
-    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07)
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06)
 }
 
 fn press_bg() -> Color {
     Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10)
 }
 
-/// Desktop workspace-style settings window: matte dark surfaces, left navigation
-/// with grouped items, right pane with a page header and cards.
+/// Settings view rendered in place of the left chat-list pane (Telegram-style),
+/// with a bottom "Чаты / Настройки" switcher.
+pub fn settings_pane(s: &State, t: Theme) -> El {
+    col()
+        .key("settings-pane")
+        .w(PANE_W)
+        .h_full()
+        .min_h(0.0)
+        .fill(pane_bg())
+        .transition(Transition::opacity())
+        .motion(motion::SNAPPY)
+        .child(settings_body(s, t, false))
+        .child(bottom_switcher(true, t))
+}
+
+/// Fallback modal wrapper for screens without the chat sidebar (auth).
 pub fn settings_modal(s: &State) -> El {
     let t = tok::theme(true);
     el().key("settings-overlay")
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
-        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x8C))
+        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x88))
         .transition(Transition::opacity())
         .motion(motion::SNAPPY)
         .center()
         .on_press(|s: &mut State| s.close_settings())
         .child(
             col()
-                .key("settings-window")
-                .w(WINDOW_W)
-                .h(WINDOW_H)
-                .radius(24.0)
-                .fill(window_bg())
-                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
-                .shadow(20.0, 50.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x66))
-                .transition(Transition::scale(0.98).combined(Transition::opacity()))
-                .motion(motion::SNAPPY)
+                .w(340.0)
+                .h(640.0)
+                .radius(20.0)
+                .fill(pane_bg())
+                .border(1.0, hairline())
+                .shadow(16.0, 40.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x60))
+                .clip_rounded(20.0)
                 .on_press(|_: &mut State| {})
-                .child(
-                    row()
-                        .w_full()
-                        .h_full()
-                        .radius(23.0)
-                        .clip_rounded(23.0)
-                        .child(sidebar(s, t))
-                        .child(el().w(1.0).h_full().fill(hairline()))
-                        .child(content_pane(s, t)),
-                ),
+                .child(settings_body(s, t, true)),
         )
 }
 
-fn sidebar(s: &State, t: Theme) -> El {
-    col()
-        .w(232.0)
-        .h_full()
-        .fill(sidebar_bg())
-        .padding(12.0)
-        .gap(4.0)
-        .child(
-            row()
-                .w_full()
-                .px(8.0)
-                .pt(4.0)
-                .pb(12.0)
-                .gap(10.0)
-                .center_y()
-                .child(
-                    el().size(30.0, 30.0)
-                        .radius(10.0)
-                        .fill(tg_blue())
-                        .center()
-                        .child(
-                            text("R")
-                                .font(TextStyle::new(15.0, 700.0))
-                                .color(Color::WHITE),
-                        ),
-                )
-                .child(
-                    col()
-                        .gap(1.0)
-                        .child(text("RunaGram").font(H2_15).color(t.text))
-                        .child(text("Настройки").font(SMALL_12).color(t.text_secondary)),
-                ),
-        )
-        .child(group_label("Профиль", t))
-        .child(nav_item(s, SettingsTab::Account, person_icon, t))
-        .child(nav_item(s, SettingsTab::Appearance, sliders_icon, t))
-        .child(el().h(8.0))
-        .child(group_label("Приложение", t))
-        .child(nav_item(s, SettingsTab::Notifications, bell_icon, t))
-        .child(nav_item(s, SettingsTab::Proxy, globe_icon, t))
-        .child(nav_item(s, SettingsTab::About, info_icon, t))
-        .child(el().grow(1.0))
-        .child(proxy_badge(s, t))
-}
-
-fn group_label(label: &str, t: Theme) -> El {
-    text(label)
-        .font(TextStyle::new(11.0, 600.0))
-        .color(t.text_secondary)
-        .px(10.0)
-        .pt(6.0)
-        .pb(4.0)
-}
-
-fn nav_item(
-    s: &State,
-    tab: SettingsTab,
-    icon: fn(Color) -> El,
-    t: Theme,
-) -> El {
-    let active = s.settings.tab == tab;
-    row()
-        .key(format!("settings-nav-{}", tab.key()))
-        .role("button")
-        .label(tab.label())
-        .w_full()
-        .h(38.0)
-        .px(10.0)
-        .gap(9.0)
-        .radius(12.0)
-        .center_y()
-        .fill(if active {
-            tg_blue().alpha(0.16)
-        } else {
-            Color::TRANSPARENT
-        })
-        .hover(if active {
-            tg_blue().alpha(0.22)
-        } else {
-            hover_bg()
-        })
-        .motion(motion::SNAPPY)
-        .on_press(move |s: &mut State| s.select_settings_tab(tab))
-        .child(icon(if active { tg_blue() } else { t.text_secondary }))
-        .child(
-            text(tab.label())
-                .font(TextStyle::new(13.0, if active { 600.0 } else { 500.0 }))
-                .color(if active { t.text } else { t.text_secondary }),
-        )
-}
-
-fn proxy_badge(s: &State, t: Theme) -> El {
-    let (dot, label) = match (&s.proxy.loaded, &s.proxy.active) {
-        (true, Some(_)) => (Color::srgb_u8(0x34, 0xC7, 0x59), "Прокси активен"),
-        (true, None) => (t.text_secondary, "Прямое подключение"),
-        (false, _) => (t.text_secondary, "Прокси не задан"),
+pub fn bottom_switcher(active_settings: bool, t: Theme) -> El {
+    let seg = |key: &'static str, label: &str, active: bool, on_press: fn(&mut State)| {
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .grow(1.0)
+            .h(34.0)
+            .gap(6.0)
+            .radius(17.0)
+            .fill(if active {
+                tg_blue().alpha(0.2)
+            } else {
+                Color::TRANSPARENT
+            })
+            .hover(if active {
+                tg_blue().alpha(0.26)
+            } else {
+                hover_bg()
+            })
+            .press_scale(0.98)
+            .motion(motion::SNAPPY)
+            .center()
+            .on_press(on_press)
+            .child(if key == "switch-chats" {
+                chat_pill_icon(if active { tg_blue() } else { t.text_secondary })
+            } else {
+                sliders_icon(if active { tg_blue() } else { t.text_secondary })
+            })
+            .child(
+                text(label.to_string())
+                    .font(TextStyle::new(12.5, 600.0))
+                    .color(if active { tg_blue() } else { t.text_secondary }),
+            )
     };
     col()
         .w_full()
-        .gap(6.0)
+        .child(el().w_full().h(1.0).fill(hairline()))
         .child(
             row()
                 .w_full()
-                .h(34.0)
-                .px(10.0)
-                .gap(8.0)
-                .radius(11.0)
-                .fill(card_bg())
-                .center_y()
-                .child(el().size(7.0, 7.0).radius(4.0).fill(dot))
-                .child(text(label).font(SMALL_12).color(t.text_secondary)),
+                .h(62.0)
+                .center()
+                .child(
+                    row()
+                        .w(232.0)
+                        .h(42.0)
+                        .padding(4.0)
+                        .gap(2.0)
+                        .radius(21.0)
+                        .fill(input_bg())
+                        .border(1.0, hairline())
+                        .child(seg("switch-chats", "Чаты", !active_settings, |s: &mut State| {
+                            s.close_settings()
+                        }))
+                        .child(seg(
+                            "switch-settings",
+                            "Настройки",
+                            active_settings,
+                            |s: &mut State| {
+                                if !s.settings.open {
+                                    s.open_settings(SettingsTab::Root);
+                                } else if s.settings.tab != SettingsTab::Root {
+                                    s.select_settings_tab(SettingsTab::Root);
+                                }
+                            },
+                        )),
+                ),
         )
-        .child(
-            text("Версия 0.1.0")
-                .font(TextStyle::new(11.0, 400.0))
-                .color(t.text_secondary)
-                .px(10.0),
-        )
 }
 
-fn close_btn() -> El {
-    el().key("settings-close")
-        .role("button")
-        .label("Закрыть настройки")
-        .size(32.0, 32.0)
-        .radius(16.0)
-        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
-        .press_scale(0.94)
-        .motion(motion::SNAPPY)
-        .center()
-        .child(close_icon(t_text_secondary()))
-        .on_press(|s: &mut State| s.close_settings())
+fn settings_body(s: &State, t: Theme, show_close: bool) -> El {
+    if s.settings.tab == SettingsTab::Root {
+        root_list(s, t, show_close)
+    } else {
+        detail(s, t)
+    }
 }
 
-fn t_text_secondary() -> Color {
-    Color::srgb_u8(0x9A, 0xA0, 0xAE)
-}
+fn root_list(s: &State, t: Theme, show_close: bool) -> El {
+    let query = s.settings.query.text.trim().to_lowercase();
 
-fn content_pane(s: &State, t: Theme) -> El {
-    let tab = s.settings.tab;
+    let mut header = row()
+        .w_full()
+        .h(52.0)
+        .px(16.0)
+        .center_y()
+        .child(text("Настройки").font(TITLE_17).color(t.text));
+    if show_close {
+        header = header.justify_between().child(close_small(t));
+    }
+
+    let search = row().w_full().px(12.0).pb(10.0).child(
+        text_input(&s.settings.query, TextStyle::new(13.5, 400.0))
+            .key("settings-search")
+            .label("Поиск настроек")
+            .placeholder("Поиск настроек…", t.text_secondary)
+            .color(t.text)
+            .w_full()
+            .h(36.0)
+            .px(14.0)
+            .py(8.0)
+            .radius(18.0)
+            .fill(input_bg())
+            .border(1.0, hairline())
+            .on_edit(|s: &mut State| &mut s.settings.query),
+    );
+
+    let mut list = col().w_full().pb(10.0);
+
+    if query.is_empty() {
+        list = list.child(profile_card(s, t));
+    }
+
+    // Catalog: (tab, title override, search keywords, group)
+    let catalog = [
+        (
+            SettingsTab::Account,
+            "Аккаунт",
+            "аккаунт профиль имя фамилия ник username био о себе",
+            0usize,
+        ),
+        (
+            SettingsTab::Appearance,
+            "Оформление",
+            "оформление внешний вид тема цвет чаты время галочки подарки анимации",
+            0,
+        ),
+        (
+            SettingsTab::Notifications,
+            "Уведомления и звуки",
+            "уведомления звук звуки баннеры превью текст",
+            0,
+        ),
+        (
+            SettingsTab::Proxy,
+            "Сеть и прокси",
+            "сеть прокси socks5 http mtproto сервер порт интернет",
+            1,
+        ),
+        (
+            SettingsTab::About,
+            "О приложении",
+            "о приложении версия сборка runagram информация",
+            1,
+        ),
+    ];
+
+    let filtered: Vec<_> = catalog
+        .iter()
+        .filter(|(_tab, title, keys, _)| {
+            query.is_empty() || title.to_lowercase().contains(&query) || keys.contains(&query)
+        })
+        .copied()
+        .collect();
+
+    if filtered.is_empty() {
+        list = list.child(
+            col()
+                .w_full()
+                .padding(24.0)
+                .center()
+                .child(
+                    text("Ничего не найдено")
+                        .font(BODY_13)
+                        .color(t.text_secondary),
+                ),
+        );
+    }
+
+    let mut prev_group: Option<usize> = None;
+    for (idx, (tab, title, _, group)) in filtered.iter().enumerate() {
+        if let Some(pg) = prev_group {
+            if pg != *group {
+                list = list.child(el().w_full().h(8.0).fill(input_bg()));
+            } else {
+                list = list.child(el().w_full().h(1.0).ml(52.0).fill(hairline()));
+            }
+        }
+        prev_group = Some(*group);
+        let _ = idx;
+        let hint = row_hint(*tab, s);
+        list = list.child(setting_row(*tab, title, hint, t));
+    }
+
     col()
+        .w_full()
         .grow(1.0)
         .shrink()
-        .min_w(0.0)
-        .h_full()
-        .fill(window_bg())
+        .min_h(0.0)
+        .child(header)
+        .child(search)
+        .child(
+            el().w_full()
+                .grow(1.0)
+                .shrink()
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .child(list),
+        )
+        .child(
+            text("RunaGram 0.1.0")
+                .font(TextStyle::new(11.0, 400.0))
+                .color(t.text_secondary)
+                .px(16.0)
+                .pb(4.0),
+        )
+}
+
+fn row_hint(tab: SettingsTab, s: &State) -> String {
+    match tab {
+        SettingsTab::Account => s
+            .settings
+            .me
+            .as_ref()
+            .filter(|m| !m.username.is_empty())
+            .map(|m| format!("@{}", m.username))
+            .unwrap_or_default(),
+        SettingsTab::Proxy => match (&s.proxy.loaded, &s.proxy.active) {
+            (true, Some(_)) => "Вкл".into(),
+            (true, None) => "Выкл".into(),
+            _ => String::new(),
+        },
+        SettingsTab::About => "0.1.0".into(),
+        _ => String::new(),
+    }
+}
+
+fn profile_card(s: &State, t: Theme) -> El {
+    let (name, initial) = match &s.settings.me {
+        Some(me) => {
+            let n = format!("{} {}", me.first_name, me.last_name)
+                .trim()
+                .to_string();
+            let i = n
+                .chars()
+                .next()
+                .unwrap_or('?')
+                .to_uppercase()
+                .to_string();
+            (if n.is_empty() { "Аккаунт".into() } else { n }, i)
+        }
+        None => ("Мой аккаунт".to_string(), "R".into()),
+    };
+    let avatar = if let Some(path) = &s.settings.me.as_ref().and_then(|m| m.photo_path.clone())
+        && let Some(decoded) = s.media.images.get(path, true)
+    {
+        el().size(44.0, 44.0)
+            .radius(22.0)
+            .clip_rounded(22.0)
+            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+    } else {
+        el().size(44.0, 44.0)
+            .radius(22.0)
+            .fill(tg_blue())
+            .center()
+            .child(text(initial).font(TITLE_17).color(Color::WHITE))
+    };
+    let status = match s.sidebar.connection {
+        crate::tdlib::ConnectionStatus::Ready => "в сети".to_string(),
+        st => st.label().to_lowercase(),
+    };
+    row()
+        .key("settings-profile-card")
+        .role("button")
+        .label("Открыть аккаунт")
+        .w_full()
+        .h(68.0)
+        .px(12.0)
+        .py(10.0)
+        .center_y()
         .child(
             row()
                 .w_full()
-                .h(74.0)
-                .px(28.0)
+                .h_full()
+                .padding(8.0)
+                .gap(12.0)
+                .radius(14.0)
+                .fill(card_bg())
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                .motion(motion::SNAPPY)
                 .center_y()
-                .justify_between()
+                .on_press(|s: &mut State| s.select_settings_tab(SettingsTab::Account))
+                .child(avatar)
                 .child(
                     col()
-                        .gap(4.0)
-                        .child(text(tab.label()).font(TITLE_20).color(t.text))
-                        .child(text(tab.subtitle()).font(BODY_13).color(t.text_secondary)),
+                        .grow(1.0)
+                        .gap(2.0)
+                        .child(text(name).font(LABEL_14).color(t.text))
+                        .child(text(status).font(SMALL_12).color(t.text_secondary)),
                 )
-                .child(close_btn()),
+                .child(chevron_right(t.text_secondary)),
+        )
+}
+
+fn setting_row(tab: SettingsTab, title: &str, hint: String, t: Theme) -> El {
+    let icon_color = Color::srgb_u8(0xB8, 0xC2, 0xD0);
+    let mut row_el = row()
+        .key(format!("settings-item-{}", tab.key()))
+        .role("button")
+        .label(title)
+        .w_full()
+        .h(50.0)
+        .px(16.0)
+        .gap(12.0)
+        .center_y()
+        .hover(hover_bg())
+        .press(press_bg())
+        .motion(motion::SNAPPY)
+        .on_press(move |s: &mut State| s.select_settings_tab(tab))
+        .child(tab_icon(tab, icon_color))
+        .child(text(title.to_string()).font(LABEL_14).color(t.text))
+        .child(el().grow(1.0));
+    if !hint.is_empty() {
+        row_el = row_el.child(text(hint).font(SMALL_12).color(t.text_secondary));
+    }
+    row_el.child(chevron_right(t.text_secondary))
+}
+
+fn detail(s: &State, t: Theme) -> El {
+    let tab = s.settings.tab;
+    col()
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .child(
+            row()
+                .w_full()
+                .h(52.0)
+                .px(10.0)
+                .center_y()
+                .child(back_btn(t))
+                .child(el().grow(1.0).center().child(text(tab.label()).font(LABEL_14).color(t.text)))
+                .child(el().w(66.0)),
         )
         .child(el().w_full().h(1.0).fill(hairline()))
         .child(
-            col().w_full().grow(1.0).shrink().min_h(0.0).child(
-                col()
-                    .key(format!("settings-page-{}", tab.key()))
-                    .w_full()
-                    .h_full()
-                    .scroll(ScrollSpec::default())
-                    .px(28.0)
-                    .pt(20.0)
-                    .pb(24.0)
-                    .gap(18.0)
-                    .transition(Transition::opacity().combined(Transition::offset(0.0, 8.0)))
-                    .motion(motion::SNAPPY)
-                    .child(page(s, tab, t)),
-            ),
+            el().w_full()
+                .grow(1.0)
+                .shrink()
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .child(
+                    col()
+                        .key(format!("settings-detail-{}", tab.key()))
+                        .w_full()
+                        .px(12.0)
+                        .pt(12.0)
+                        .pb(16.0)
+                        .gap(12.0)
+                        .transition(Transition::opacity())
+                        .motion(motion::SNAPPY)
+                        .child(detail_content(s, tab, t)),
+                ),
         )
 }
 
-fn page(s: &State, tab: SettingsTab, t: Theme) -> El {
+fn detail_content(s: &State, tab: SettingsTab, t: Theme) -> El {
     match tab {
-        SettingsTab::Account => account_page(s, t),
-        SettingsTab::Appearance => appearance_page(s, t),
-        SettingsTab::Notifications => notifications_page(s, t),
-        SettingsTab::Proxy => proxy_page(s, t),
-        SettingsTab::About => about_page(t),
+        SettingsTab::Account => account_detail(s, t),
+        SettingsTab::Appearance => appearance_detail(s, t),
+        SettingsTab::Notifications => notifications_detail(s, t),
+        SettingsTab::Proxy => proxy_detail(s, t),
+        SettingsTab::About | SettingsTab::Root => about_detail(t),
     }
 }
 
-fn form_card(children: Vec<El>) -> El {
-    let mut card = col()
-        .w_full()
-        .gap(14.0)
-        .padding(18.0)
-        .radius(16.0)
-        .fill(card_bg())
-        .border(1.0, hairline());
-    for c in children {
-        card = card.child(c);
+fn account_detail(s: &State, t: Theme) -> El {
+    let status_el = if s.settings.status.is_empty() {
+        el().size(0.0, 0.0)
+    } else {
+        text(s.settings.status.clone()).font(SMALL_12).color(tg_blue())
+    };
+    let mut fields = vec![field(
+        "settings-first-name",
+        "Имя",
+        "Ваше имя",
+        &s.settings.first_input,
+        t,
+        |s: &mut State| &mut s.settings.first_input,
+    )];
+    fields.push(field(
+        "settings-last-name",
+        "Фамилия",
+        "Ваша фамилия",
+        &s.settings.last_input,
+        t,
+        |s: &mut State| &mut s.settings.last_input,
+    ));
+    fields.push(field(
+        "settings-username",
+        "@username",
+        "username",
+        &s.settings.username_input,
+        t,
+        |s: &mut State| &mut s.settings.username_input,
+    ));
+    fields.push(field_h(
+        "settings-bio",
+        "О себе",
+        "Немного о себе",
+        &s.settings.bio_input,
+        t,
+        52.0,
+        |s: &mut State| &mut s.settings.bio_input,
+    ));
+
+    let mut out = col().w_full().gap(12.0);
+    if let Some(me) = &s.settings.me {
+        let name = format!("{} {}", me.first_name, me.last_name);
+        let phone = if me.phone.is_empty() {
+            format!("ID {}", me.id)
+        } else {
+            me.phone.clone()
+        };
+        out = out.child(
+            card_box(vec![row()
+                .w_full()
+                .gap(10.0)
+                .center_y()
+                .child(avatar_el(me.photo_path.as_ref(), &name, s))
+                .child(
+                    col()
+                        .gap(2.0)
+                        .grow(1.0)
+                        .child(text(name.trim().to_string()).font(LABEL_14).color(t.text))
+                        .child(text(phone).font(SMALL_12).color(t.text_secondary)),
+                )]),
+        );
     }
-    card
+    out.child(card_box(fields))
+        .child(status_el)
+        .child(primary_wide("settings-account-save", "Сохранить", |s: &mut State| {
+            s.save_account()
+        }))
 }
 
-fn list_card(rows: Vec<El>) -> El {
-    let mut card = col()
-        .w_full()
-        .radius(16.0)
-        .fill(card_bg())
-        .border(1.0, hairline())
-        .clip_rounded(16.0);
-    for (i, r) in rows.into_iter().enumerate() {
-        if i > 0 {
-            card = card.child(el().w_full().h(1.0).ml(16.0).mr(16.0).fill(hairline()));
-        }
-        card = card.child(r);
+fn avatar_el(photo: Option<&std::path::PathBuf>, name: &str, s: &State) -> El {
+    if let Some(path) = photo
+        && let Some(decoded) = s.media.images.get(path, true)
+    {
+        return el()
+            .size(40.0, 40.0)
+            .radius(20.0)
+            .clip_rounded(20.0)
+            .pixels_fit(&decoded.pixels, SurfaceFit::Fit);
     }
-    card
+    let initial = name
+        .trim()
+        .chars()
+        .next()
+        .unwrap_or('R')
+        .to_uppercase()
+        .to_string();
+    el().size(40.0, 40.0)
+        .radius(20.0)
+        .fill(tg_blue())
+        .center()
+        .child(text(initial).font(LABEL_14).color(Color::WHITE))
 }
 
-fn section(title: &str, card: El, t: Theme) -> El {
+fn appearance_detail(s: &State, t: Theme) -> El {
     col()
         .w_full()
-        .gap(8.0)
-        .child(text(title).font(GROUP_12).color(t.text_secondary).ml(2.0))
-        .child(card)
+        .gap(12.0)
+        .child(list_card(vec![
+            switch_row(
+                "pref-chat-time",
+                "Время в списке чатов",
+                s.prefs.show_chat_time,
+                |s: &mut State| s.toggle_show_chat_time(),
+                t,
+            ),
+            switch_row(
+                "pref-read-ticks",
+                "Галочки прочтения",
+                s.prefs.show_read_ticks,
+                |s: &mut State| s.toggle_show_read_ticks(),
+                t,
+            ),
+        ]))
+        .child(section_label("Подарки", t))
+        .child(list_card(vec![switch_row(
+            "pref-gift-animations",
+            "Анимации подарков",
+            s.prefs.gift_animations,
+            |s: &mut State| s.toggle_gift_animations(),
+            t,
+        )]))
 }
 
-fn primary_btn(key: &'static str, label: &'static str, action: fn(&mut State)) -> El {
-    el().key(key)
-        .role("button")
-        .label(label)
-        .px(20.0)
-        .h(40.0)
-        .radius(12.0)
-        .fill(tg_blue())
-        .hover(tg_blue().alpha(0.88))
-        .press_scale(0.97)
-        .motion(motion::SNAPPY)
-        .center()
-        .child(text(label).font(LABEL_14).color(Color::WHITE))
-        .on_press(action)
+fn notifications_detail(s: &State, t: Theme) -> El {
+    let mut out = col().w_full().gap(12.0);
+    for scope in NotifScope::ALL {
+        let card = match s.settings.notifs.get(scope.key()) {
+            Some(n) => list_card(vec![
+                switch_row(
+                    "notif-mute",
+                    "Уведомления",
+                    !n.muted(),
+                    move |s: &mut State| s.toggle_notif_mute(scope),
+                    t,
+                ),
+                switch_row(
+                    "notif-preview",
+                    "Показывать текст",
+                    n.show_preview,
+                    move |s: &mut State| s.toggle_notif_preview(scope),
+                    t,
+                ),
+            ]),
+            None => list_card(vec![row()
+                .w_full()
+                .h(44.0)
+                .px(14.0)
+                .center_y()
+                .child(text("Загрузка…").font(BODY_13).color(t.text_secondary))]),
+        };
+        out = out.child(section_label(scope.label(), t)).child(card);
+    }
+    out
 }
 
-fn secondary_btn(key: &'static str, label: &'static str, action: fn(&mut State)) -> El {
-    el().key(key)
-        .role("button")
-        .label(label)
-        .px(16.0)
-        .h(40.0)
-        .radius(12.0)
-        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
-        .border(1.0, hairline())
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
-        .press_scale(0.97)
-        .motion(motion::SNAPPY)
-        .center()
-        .child(text(label).font(LABEL_14).color(t_text_secondary()))
-        .on_press(action)
+fn proxy_detail(s: &State, t: Theme) -> El {
+    let active_text = match (&s.proxy.loaded, &s.proxy.active) {
+        (true, Some(name)) => format!("Активен: {name}"),
+        (true, None) => "Прокси не подключён".into(),
+        _ => "Проверка прокси…".into(),
+    };
+    let creds = if s.proxy.proxy_type == ProxyType::Mtproto {
+        field(
+            "proxy-secret",
+            "Secret",
+            "dd...",
+            &s.proxy.secret,
+            t,
+            |s: &mut State| &mut s.proxy.secret,
+        )
+    } else {
+        col()
+            .w_full()
+            .gap(10.0)
+            .child(field(
+                "proxy-user",
+                "Логин",
+                "Опционально",
+                &s.proxy.user,
+                t,
+                |s: &mut State| &mut s.proxy.user,
+            ))
+            .child(field(
+                "proxy-pass",
+                "Пароль",
+                "Опционально",
+                &s.proxy.pass,
+                t,
+                |s: &mut State| &mut s.proxy.pass,
+            ))
+    };
+    let status_el = if s.proxy.status.is_empty() {
+        el().size(0.0, 0.0)
+    } else {
+        text(s.proxy.status.clone()).font(SMALL_12).color(tg_blue())
+    };
+    col()
+        .w_full()
+        .gap(12.0)
+        .child(
+            card_box(vec![text(active_text).font(SMALL_12).color(t.text_secondary)])
+                ,
+        )
+        .child(segmented_proxy(s.proxy.proxy_type, t))
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .child(
+                    col().grow(1.0).shrink().min_w(0.0).child(field(
+                        "proxy-server",
+                        "Сервер",
+                        "127.0.0.1",
+                        &s.proxy.server,
+                        t,
+                        |s: &mut State| &mut s.proxy.server,
+                    )),
+                )
+                .child(
+                    col().w(82.0).child(field(
+                        "proxy-port",
+                        "Порт",
+                        "1080",
+                        &s.proxy.port,
+                        t,
+                        |s: &mut State| &mut s.proxy.port,
+                    )),
+                ),
+        )
+        .child(creds)
+        .child(status_el)
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .child(
+                    secondary_btn("proxy-disable", "Отключить", |s: &mut State| {
+                        s.disable_proxy()
+                    }),
+                )
+                .child(primary_btn(
+                    "proxy-save",
+                    "Сохранить",
+                    |s: &mut State| s.save_and_apply_proxy(),
+                )),
+        )
+}
+
+fn about_detail(t: Theme) -> El {
+    col()
+        .w_full()
+        .gap(12.0)
+        .child(list_card(vec![
+            info_row("Версия", "0.1.0", t),
+            info_row("Интерфейс", "Rune (Rust)", t),
+            info_row("Telegram API", "TDLib 1.8.72", t),
+        ]))
+        .child(
+            text("Нативный Telegram-клиент на Rust, Rune и TDLib.")
+                .font(SMALL_12)
+                .color(t.text_secondary),
+        )
 }
 
 fn field(
@@ -353,31 +721,80 @@ fn field(
     t: Theme,
     on_edit: fn(&mut State) -> &mut TextEdit,
 ) -> El {
+    field_h(key, label, placeholder, edit, t, 36.0, on_edit)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn field_h(
+    key: &'static str,
+    label: &'static str,
+    placeholder: &'static str,
+    edit: &TextEdit,
+    t: Theme,
+    height: f32,
+    on_edit: fn(&mut State) -> &mut TextEdit,
+) -> El {
     col()
         .w_full()
-        .gap(6.0)
+        .gap(4.0)
         .child(text(label).font(SMALL_12).color(t.text_secondary))
         .child(
-            text_input(edit, TextStyle::new(14.0, 400.0))
+            text_input(edit, TextStyle::new(13.5, 400.0))
                 .key(key)
                 .label(label)
                 .placeholder(placeholder, t.text_secondary)
                 .color(t.text)
                 .w_full()
-                .h(42.0)
-                .px(12.0)
-                .py(10.0)
-                .radius(12.0)
+                .h(height)
+                .px(11.0)
+                .py(8.0)
+                .radius(10.0)
                 .fill(input_bg())
                 .border(1.0, hairline())
                 .on_edit(on_edit),
         )
 }
 
+fn card_box(rows: Vec<El>) -> El {
+    let mut c = col()
+        .w_full()
+        .gap(10.0)
+        .padding(12.0)
+        .radius(12.0)
+        .fill(card_bg())
+        .border(1.0, hairline());
+    for r in rows {
+        c = c.child(r);
+    }
+    c
+}
+
+fn list_card(rows: Vec<El>) -> El {
+    let mut card = col()
+        .w_full()
+        .radius(12.0)
+        .fill(card_bg())
+        .border(1.0, hairline())
+        .clip_rounded(12.0);
+    for (i, r) in rows.into_iter().enumerate() {
+        if i > 0 {
+            card = card.child(el().w_full().h(1.0).ml(14.0).mr(14.0).fill(hairline()));
+        }
+        card = card.child(r);
+    }
+    card
+}
+
+fn section_label(text_val: &str, t: Theme) -> El {
+    text(text_val.to_string())
+        .font(TextStyle::new(12.0, 600.0))
+        .color(t.text_secondary)
+        .ml(2.0)
+}
+
 fn switch_row<F: Fn(&mut State) + 'static>(
     key: &'static str,
     label: &str,
-    hint: &str,
     on: bool,
     flip: F,
     t: Theme,
@@ -388,27 +805,20 @@ fn switch_row<F: Fn(&mut State) + 'static>(
         .label(label)
         .checked(on)
         .w_full()
-        .h(58.0)
-        .px(16.0)
+        .h(48.0)
+        .px(14.0)
         .center_y()
         .hover(hover_bg())
         .press(press_bg())
         .motion(motion::SNAPPY)
         .on_press(flip)
-        .child(
-            col()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text(label).font(LABEL_14).color(t.text))
-                .child(text(hint).font(SMALL_12).color(t.text_secondary)),
-        )
+        .child(text(label.to_string()).font(BODY_13).color(t.text))
+        .child(el().grow(1.0))
         .child(toggle_switch(on))
 }
 
 fn toggle_switch(on: bool) -> El {
-    let (w, h, k) = (38.0, 22.0, 18.0);
+    let (w, h, k) = (36.0, 21.0, 17.0);
     let inset = (h - k) / 2.0;
     el().size(w, h)
         .radius(h / 2.0)
@@ -427,344 +837,50 @@ fn toggle_switch(on: bool) -> El {
         )
 }
 
-fn account_page(s: &State, t: Theme) -> El {
-    let Some(me) = &s.settings.me else {
-        return form_card(vec![text("Загрузка данных аккаунта…")
-            .font(BODY_13)
-            .color(t.text_secondary)]);
-    };
-    let full_name = format!("{} {}", me.first_name, me.last_name)
-        .trim()
-        .to_string();
-    let initial = full_name
-        .chars()
-        .next()
-        .unwrap_or('?')
-        .to_uppercase()
-        .to_string();
-    let avatar = if let Some(path) = &me.photo_path
-        && let Some(decoded) = s.media.images.get(path, true)
-    {
-        el().size(52.0, 52.0)
-            .radius(26.0)
-            .clip_rounded(26.0)
-            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
-    } else {
-        el().size(52.0, 52.0)
-            .radius(26.0)
-            .fill(tg_blue())
-            .center()
-            .child(
-                text(initial)
-                    .font(TextStyle::new(19.0, 700.0))
-                    .color(Color::WHITE),
-            )
-    };
-    let mut meta = col().gap(3.0).grow(1.0).shrink();
-    meta = meta.child(
-        text(if full_name.is_empty() {
-            "Без имени".into()
-        } else {
-            full_name
-        })
-        .font(H2_15)
-        .color(t.text),
-    );
-    let mut lines: Vec<String> = Vec::new();
-    if !me.username.is_empty() {
-        lines.push(format!("@{}", me.username));
-    }
-    if !me.phone.is_empty() {
-        lines.push(me.phone.clone());
-    }
-    lines.push(format!("ID {}", me.id));
-    meta = meta.child(text(lines.join("  ·  ")).font(BODY_13).color(t.text_secondary));
-    let summary = form_card(vec![row().w_full().gap(14.0).center_y().child(avatar).child(meta)]);
-
-    let name_row = row()
-        .w_full()
-        .gap(12.0)
-        .child(
-            col().grow(1.0).shrink().min_w(0.0).child(field(
-                "settings-first-name",
-                "Имя",
-                "Ваше имя",
-                &s.settings.first_input,
-                t,
-                |s: &mut State| &mut s.settings.first_input,
-            )),
-        )
-        .child(
-            col().grow(1.0).shrink().min_w(0.0).child(field(
-                "settings-last-name",
-                "Фамилия",
-                "Ваша фамилия",
-                &s.settings.last_input,
-                t,
-                |s: &mut State| &mut s.settings.last_input,
-            )),
-        );
-    let username_field = field(
-        "settings-username",
-        "@username",
-        "username",
-        &s.settings.username_input,
-        t,
-        |s: &mut State| &mut s.settings.username_input,
-    );
-    let bio_field = field(
-        "settings-bio",
-        "О себе",
-        "Немного о себе",
-        &s.settings.bio_input,
-        t,
-        |s: &mut State| &mut s.settings.bio_input,
-    );
-    let footer = row()
-        .w_full()
-        .center_y()
-        .justify_between()
-        .child(
-            text(s.settings.status.clone())
-                .font(BODY_13)
-                .color(tg_blue()),
-        )
-        .child(primary_btn(
-            "settings-account-save",
-            "Сохранить",
-            |s: &mut State| s.save_account(),
-        ));
-
-    col()
-        .w_full()
-        .gap(18.0)
-        .child(summary)
-        .child(section(
-            "Основные данные",
-            form_card(vec![name_row, username_field, bio_field]),
-            t,
-        ))
-        .child(footer)
+fn primary_btn(key: &'static str, label: &'static str, action: fn(&mut State)) -> El {
+    el().key(key)
+        .role("button")
+        .label(label)
+        .grow(1.0)
+        .h(38.0)
+        .radius(11.0)
+        .fill(tg_blue())
+        .hover(tg_blue().alpha(0.88))
+        .press_scale(0.97)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(text(label).font(BTN_13).color(Color::WHITE))
+        .on_press(action)
 }
 
-fn appearance_page(s: &State, t: Theme) -> El {
-    col()
-        .w_full()
-        .gap(18.0)
-        .child(section(
-            "Список чатов",
-            list_card(vec![
-                switch_row(
-                    "pref-chat-time",
-                    "Время последнего сообщения",
-                    "Показывать время в правой части строки чата",
-                    s.prefs.show_chat_time,
-                    |s: &mut State| s.toggle_show_chat_time(),
-                    t,
-                ),
-                switch_row(
-                    "pref-read-ticks",
-                    "Галочки прочтения",
-                    "Показывать ✓ и ✓✓ перед временем отправленных сообщений",
-                    s.prefs.show_read_ticks,
-                    |s: &mut State| s.toggle_show_read_ticks(),
-                    t,
-                ),
-            ]),
-            t,
-        ))
-        .child(section(
-            "Подарки",
-            list_card(vec![switch_row(
-                "pref-gift-animations",
-                "Анимации подарков",
-                "Проигрывать Lottie-анимации в профиле и в карточке подарка",
-                s.prefs.gift_animations,
-                |s: &mut State| s.toggle_gift_animations(),
-                t,
-            )]),
-            t,
-        ))
-        .child(
-            text("Изменения сохраняются автоматически в prefs.json.")
-                .font(SMALL_12)
-                .color(t.text_secondary),
-        )
+fn primary_wide(key: &'static str, label: &'static str, action: fn(&mut State)) -> El {
+    primary_btn(key, label, action)
 }
 
-fn notifications_page(s: &State, t: Theme) -> El {
-    let mut out = col().w_full().gap(18.0);
-    for scope in NotifScope::ALL {
-        let card = match s.settings.notifs.get(scope.key()) {
-            Some(n) => list_card(vec![
-                switch_row(
-                    "notif-mute",
-                    "Уведомления",
-                    "Звук и баннеры для этого типа чатов",
-                    !n.muted(),
-                    move |s: &mut State| s.toggle_notif_mute(scope),
-                    t,
-                ),
-                switch_row(
-                    "notif-preview",
-                    "Показывать текст сообщения",
-                    "Превью текста в баннере уведомления",
-                    n.show_preview,
-                    move |s: &mut State| s.toggle_notif_preview(scope),
-                    t,
-                ),
-            ]),
-            None => list_card(vec![row()
-                .key("notif-loading")
-                .w_full()
-                .h(52.0)
-                .px(16.0)
-                .center_y()
-                .child(text("Загрузка из Telegram…").font(BODY_13).color(t.text_secondary))]),
-        };
-        out = out.child(section(scope.label(), card, t));
-    }
-    out.child(
-        text("Настройки синхронизируются с Telegram и действуют на всех устройствах.")
-            .font(SMALL_12)
-            .color(t.text_secondary),
-    )
+fn secondary_btn(key: &'static str, label: &'static str, action: fn(&mut State)) -> El {
+    el().key(key)
+        .role("button")
+        .label(label)
+        .grow(1.0)
+        .h(38.0)
+        .radius(11.0)
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+        .border(1.0, hairline())
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+        .press_scale(0.97)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(text(label).font(BTN_13).color(Color::srgb_u8(0xE6, 0xE8, 0xEE)))
+        .on_press(action)
 }
 
-fn proxy_page(s: &State, t: Theme) -> El {
-    let (dot_color, status_title, status_hint) = if s.proxy.loaded {
-        match &s.proxy.active {
-            Some(name) => (
-                Color::srgb_u8(0x34, 0xC7, 0x59),
-                "Прокси подключён".to_string(),
-                name.clone(),
-            ),
-            None => (
-                t.text_secondary,
-                "Прямое соединение".to_string(),
-                "Прокси не активен".to_string(),
-            ),
-        }
-    } else {
-        (
-            t.text_secondary,
-            "Проверка статуса…".to_string(),
-            "Запрашиваем список прокси у Telegram".to_string(),
-        )
-    };
-    let status_card = form_card(vec![row()
-        .w_full()
-        .gap(12.0)
-        .center_y()
-        .child(el().size(10.0, 10.0).radius(5.0).fill(dot_color))
-        .child(
-            col()
-                .gap(2.0)
-                .grow(1.0)
-                .child(text(status_title).font(LABEL_14).color(t.text))
-                .child(text(status_hint).font(SMALL_12).color(t.text_secondary)),
-        )]);
-
-    let server_row = row()
-        .w_full()
-        .gap(12.0)
-        .child(
-            col().grow(1.0).shrink().min_w(0.0).child(field(
-                "proxy-server",
-                "Сервер",
-                "127.0.0.1",
-                &s.proxy.server,
-                t,
-                |s: &mut State| &mut s.proxy.server,
-            )),
-        )
-        .child(
-            col().w(120.0).child(field(
-                "proxy-port",
-                "Порт",
-                "1080",
-                &s.proxy.port,
-                t,
-                |s: &mut State| &mut s.proxy.port,
-            )),
-        );
-    let creds = if s.proxy.proxy_type == ProxyType::Mtproto {
-        field(
-            "proxy-secret",
-            "Secret",
-            "dd...",
-            &s.proxy.secret,
-            t,
-            |s: &mut State| &mut s.proxy.secret,
-        )
-    } else {
-        row()
-            .w_full()
-            .gap(12.0)
-            .child(
-                col().grow(1.0).shrink().min_w(0.0).child(field(
-                    "proxy-user",
-                    "Логин",
-                    "Опционально",
-                    &s.proxy.user,
-                    t,
-                    |s: &mut State| &mut s.proxy.user,
-                )),
-            )
-            .child(
-                col().grow(1.0).shrink().min_w(0.0).child(field(
-                    "proxy-pass",
-                    "Пароль",
-                    "Опционально",
-                    &s.proxy.pass,
-                    t,
-                    |s: &mut State| &mut s.proxy.pass,
-                )),
-            )
-    };
-    let footer = row()
-        .w_full()
-        .center_y()
-        .justify_between()
-        .child(
-            text(s.proxy.status.clone())
-                .font(BODY_13)
-                .color(tg_blue()),
-        )
-        .child(
-            row()
-                .gap(8.0)
-                .child(secondary_btn("proxy-disable", "Отключить", |s: &mut State| {
-                    s.disable_proxy()
-                }))
-                .child(primary_btn("proxy-save", "Сохранить", |s: &mut State| {
-                    s.save_and_apply_proxy()
-                })),
-        );
-
-    col()
-        .w_full()
-        .gap(18.0)
-        .child(status_card)
-        .child(section(
-            "Параметры подключения",
-            form_card(vec![
-                segmented_proxy(s.proxy.proxy_type),
-                server_row,
-                creds,
-            ]),
-            t,
-        ))
-        .child(footer)
-}
-
-fn segmented_proxy(active: ProxyType) -> El {
+fn segmented_proxy(active: ProxyType, t: Theme) -> El {
     let mut seg = row()
         .w_full()
-        .h(40.0)
-        .padding(4.0)
-        .gap(4.0)
-        .radius(13.0)
+        .h(36.0)
+        .padding(3.0)
+        .gap(3.0)
+        .radius(11.0)
         .fill(input_bg())
         .border(1.0, hairline());
     for kind in [ProxyType::Socks5, ProxyType::Http, ProxyType::Mtproto] {
@@ -775,24 +891,20 @@ fn segmented_proxy(active: ProxyType) -> El {
                 .role("button")
                 .label(kind.label())
                 .grow(1.0)
-                .h(32.0)
-                .radius(10.0)
+                .h(28.0)
+                .radius(8.0)
                 .fill(if selected {
                     tg_blue().alpha(0.9)
                 } else {
                     Color::TRANSPARENT
                 })
-                .hover(if selected {
-                    tg_blue().alpha(0.9)
-                } else {
-                    hover_bg()
-                })
+                .hover(hover_bg())
                 .motion(motion::SNAPPY)
                 .center()
                 .child(
                     text(kind.label())
-                        .font(TextStyle::new(12.0, 600.0))
-                        .color(if selected { Color::WHITE } else { t_text_secondary() }),
+                        .font(TextStyle::new(11.5, 600.0))
+                        .color(if selected { Color::WHITE } else { t.text_secondary }),
                 )
                 .on_press(move |s: &mut State| s.proxy.proxy_type = kind),
         );
@@ -800,78 +912,94 @@ fn segmented_proxy(active: ProxyType) -> El {
     seg
 }
 
-fn about_page(t: Theme) -> El {
-    let app_card = form_card(vec![row()
-        .w_full()
-        .gap(14.0)
-        .center_y()
-        .child(
-            el().size(48.0, 48.0)
-                .radius(12.0)
-                .fill(tg_blue())
-                .center()
-                .child(
-                    text("R")
-                        .font(TextStyle::new(22.0, 700.0))
-                        .color(Color::WHITE),
-                ),
-        )
-        .child(
-            col()
-                .gap(3.0)
-                .grow(1.0)
-                .child(text("RunaGram").font(H2_15).color(t.text))
-                .child(
-                    text("Нативный Telegram-клиент на Rust, Rune и TDLib")
-                        .font(BODY_13)
-                        .color(t.text_secondary),
-                ),
-        )
-        .child(
-            el()
-                .px(10.0)
-                .h(24.0)
-                .radius(12.0)
-                .fill(tg_blue().alpha(0.16))
-                .center()
-                .child(text("v0.1.0").font(GROUP_12).color(tg_blue())),
-        )]);
-    col()
-        .w_full()
-        .gap(18.0)
-        .child(app_card)
-        .child(section(
-            "Сведения о сборке",
-            list_card(vec![
-                info_row("Версия", "0.1.0", t),
-                info_row("UI-фреймворк", "Rune (Rust, GPU)", t),
-                info_row("Telegram API", "TDLib 1.8.72", t),
-            ]),
-            t,
-        ))
-        .child(section(
-            "Клавиши",
-            list_card(vec![info_row("Esc — закрыть настройки", "Esc", t)]),
-            t,
-        ))
-}
-
 fn info_row(label: &str, value: &str, t: Theme) -> El {
     row()
         .w_full()
-        .h(44.0)
-        .px(16.0)
+        .h(42.0)
+        .px(14.0)
         .center_y()
-        .child(text(label).font(BODY_13).color(t.text))
+        .child(text(label.to_string()).font(BODY_13).color(t.text))
         .child(el().grow(1.0))
-        .child(text(value).font(BODY_13).color(t.text_secondary))
+        .child(text(value.to_string()).font(SMALL_12).color(t.text_secondary))
+}
+
+fn back_btn(_t: Theme) -> El {
+    row()
+        .key("settings-back")
+        .role("button")
+        .label("Назад")
+        .h(32.0)
+        .px(8.0)
+        .gap(4.0)
+        .radius(9.0)
+        .hover(hover_bg())
+        .motion(motion::SNAPPY)
+        .center_y()
+        .on_press(|s: &mut State| s.select_settings_tab(SettingsTab::Root))
+        .child(chevron_left(tg_blue()))
+        .child(text("Назад").font(BODY_13).color(tg_blue()))
+}
+
+fn close_small(t: Theme) -> El {
+    el()
+        .key("settings-pane-close")
+        .role("button")
+        .label("Закрыть настройки")
+        .size(28.0, 28.0)
+        .radius(14.0)
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+        .motion(motion::SNAPPY)
+        .center()
+        .child(close_icon(t.text_secondary))
+        .on_press(|s: &mut State| s.close_settings())
+}
+
+fn tab_icon(tab: SettingsTab, color: Color) -> El {
+    match tab {
+        SettingsTab::Root => info_icon(color),
+        SettingsTab::Account => person_icon(color),
+        SettingsTab::Appearance => sliders_icon(color),
+        SettingsTab::Notifications => bell_icon(color),
+        SettingsTab::Proxy => globe_icon(color),
+        SettingsTab::About => info_icon(color),
+    }
 }
 
 fn close_icon(color: Color) -> El {
     let s = Shape::new()
         .stroke_svg("M5.0 5.0 L15.0 15.0", 1.7, LineCap::Round, color)
         .stroke_svg("M15.0 5.0 L5.0 15.0", 1.7, LineCap::Round, color);
-    el().size(16.0, 16.0).shape(s)
+    el().size(14.0, 14.0).shape(s)
+}
+
+fn chevron_left(color: Color) -> El {
+    let s = Shape::new().stroke_svg("M12.0 4.0 L6.0 10.0 L12.0 16.0", 1.8, LineCap::Round, color);
+    el().size(14.0, 16.0).shape(s)
+}
+
+fn chevron_right(color: Color) -> El {
+    let s = Shape::new().stroke_svg("M8.0 4.0 L14.0 10.0 L8.0 16.0", 1.6, LineCap::Round, color);
+    el().size(12.0, 14.0).shape(s)
+}
+
+fn chat_pill_icon(color: Color) -> El {
+    let s = Shape::new().stroke_svg(
+        "M4.0 5.0 C4.0 4.2 4.7 3.5 5.5 3.5 L14.5 3.5 C15.3 3.5 16.0 4.2 16.0 5.0 L16.0 12.0 C16.0 12.8 15.3 13.5 14.5 13.5 L8.0 13.5 L4.5 16.0 L4.5 5.0 Z",
+        1.4,
+        LineCap::Round,
+        color,
+    );
+    el().size(15.0, 15.0).shape(s)
+}
+
+fn sliders_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg("M4.0 6.0 L16.0 6.0", 1.5, LineCap::Round, color)
+        .stroke_svg("M4.0 14.0 L16.0 14.0", 1.5, LineCap::Round, color)
+        .stroke_svg("M8.0 3.8 L8.0 8.2", 2.2, LineCap::Round, color)
+        .stroke_svg("M12.5 11.8 L12.5 16.2", 2.2, LineCap::Round, color);
+    el().size(15.0, 15.0).shape(s)
 }
 
 fn person_icon(color: Color) -> El {
@@ -888,16 +1016,7 @@ fn person_icon(color: Color) -> El {
             LineCap::Round,
             color,
         );
-    el().size(18.0, 18.0).shape(s)
-}
-
-fn sliders_icon(color: Color) -> El {
-    let s = Shape::new()
-        .stroke_svg("M4.0 6.0 L16.0 6.0", 1.5, LineCap::Round, color)
-        .stroke_svg("M4.0 14.0 L16.0 14.0", 1.5, LineCap::Round, color)
-        .stroke_svg("M8.0 3.8 L8.0 8.2", 2.2, LineCap::Round, color)
-        .stroke_svg("M12.5 11.8 L12.5 16.2", 2.2, LineCap::Round, color);
-    el().size(18.0, 18.0).shape(s)
+    el().size(20.0, 20.0).shape(s)
 }
 
 fn bell_icon(color: Color) -> El {
@@ -914,7 +1033,7 @@ fn bell_icon(color: Color) -> El {
             LineCap::Round,
             color,
         );
-    el().size(18.0, 18.0).shape(s)
+    el().size(20.0, 20.0).shape(s)
 }
 
 fn globe_icon(color: Color) -> El {
@@ -932,7 +1051,7 @@ fn globe_icon(color: Color) -> El {
             LineCap::Round,
             color,
         );
-    el().size(18.0, 18.0).shape(s)
+    el().size(20.0, 20.0).shape(s)
 }
 
 fn info_icon(color: Color) -> El {
@@ -945,5 +1064,5 @@ fn info_icon(color: Color) -> El {
         )
         .stroke_svg("M10.0 9.0 L10.0 13.8", 1.5, LineCap::Round, color)
         .stroke_svg("M10.0 6.2 L10.0 6.4", 1.8, LineCap::Round, color);
-    el().size(18.0, 18.0).shape(s)
+    el().size(20.0, 20.0).shape(s)
 }

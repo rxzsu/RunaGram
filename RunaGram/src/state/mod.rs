@@ -157,6 +157,7 @@ pub struct MediaState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsTab {
     #[default]
+    Root,
     Account,
     Appearance,
     Notifications,
@@ -167,6 +168,7 @@ pub enum SettingsTab {
 impl SettingsTab {
     pub fn label(self) -> &'static str {
         match self {
+            SettingsTab::Root => "Настройки",
             SettingsTab::Account => "Аккаунт",
             SettingsTab::Appearance => "Внешний вид",
             SettingsTab::Notifications => "Уведомления",
@@ -175,18 +177,9 @@ impl SettingsTab {
         }
     }
 
-    pub fn subtitle(self) -> &'static str {
-        match self {
-            SettingsTab::Account => "Профиль и данные вашего Telegram-аккаунта",
-            SettingsTab::Appearance => "Как интерфейс выглядит и ведёт себя",
-            SettingsTab::Notifications => "Уведомления по типам чатов из Telegram",
-            SettingsTab::Proxy => "Подключение к Telegram через SOCKS5, HTTP или MTProto",
-            SettingsTab::About => "Версия и информация о сборке",
-        }
-    }
-
     pub fn key(self) -> &'static str {
         match self {
+            SettingsTab::Root => "root",
             SettingsTab::Account => "account",
             SettingsTab::Appearance => "appearance",
             SettingsTab::Notifications => "notifications",
@@ -209,13 +202,14 @@ pub struct SettingsState {
     pub bio_loaded: bool,
     pub status: String,
     pub notifs: HashMap<String, ScopeNotif>,
+    pub query: TextEdit,
 }
 
 impl Default for SettingsState {
     fn default() -> Self {
         Self {
             open: false,
-            tab: SettingsTab::Account,
+            tab: SettingsTab::Root,
             me: None,
             first_input: TextEdit::new(""),
             last_input: TextEdit::new(""),
@@ -226,6 +220,7 @@ impl Default for SettingsState {
             bio_loaded: false,
             status: String::new(),
             notifs: HashMap::new(),
+            query: TextEdit::new(""),
         }
     }
 }
