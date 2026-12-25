@@ -19,7 +19,7 @@
 
 - **Язык:** Rust (edition 2024)
 - **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`)
-- **Telegram API:** TDLib `1.8.72` (`libtdjson.dll`)
+- **Telegram API:** TDLib `1.8.73` (`libtdjson.dll`)
 - **Lottie / `.tgs`:** `rune-deflate` + `rune::LottieCache`
 
 ## Структура проекта

@@ -1608,7 +1608,7 @@ fn about_detail(t: Theme) -> El {
         .child(list_card(vec![
             info_row("Версия", "0.1.0", t),
             info_row("Интерфейс", "Rune (Rust)", t),
-            info_row("Telegram API", "TDLib 1.8.72", t),
+            info_row("Telegram API", "TDLib 1.8.73", t),
         ]))
         .child(
             text("Нативный Telegram-клиент на Rust, Rune и TDLib.")
