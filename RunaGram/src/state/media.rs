@@ -2,6 +2,93 @@ use super::*;
 use rune::open_path;
 
 impl State {
+    pub fn toggle_voice_note(&mut self, chat_id: i64, msg_id: i64) {
+        let info = self
+            .chat
+            .messages
+            .get(&chat_id)
+            .and_then(|list| list.iter().find(|m| m.id == msg_id))
+            .map(|m| (m.voice_file_id, m.voice_path.clone()));
+        let Some((fid_opt, path_opt)) = info else {
+            return;
+        };
+        if let Some((cid, mid, p)) = &self.media.active_voice
+            && *cid == chat_id
+            && *mid == msg_id
+        {
+            if p.is_playing() {
+                p.pause();
+            } else {
+                p.play();
+            }
+            return;
+        }
+        if let Some((_, _, old)) = self.media.active_voice.take() {
+            old.pause();
+        }
+        if let Some(path) = path_opt
+            && path.exists()
+        {
+            let p = rune::Player::file(&path);
+            let rate = if self.media.voice_rate > 0.1 {
+                self.media.voice_rate
+            } else {
+                1.0
+            };
+            p.set_rate(rate);
+            p.set_muted(false);
+            if let Some(w) = self.td_waker.clone() {
+                p.set_waker(w);
+            }
+            p.play();
+            self.media.active_voice = Some((chat_id, msg_id, p));
+        } else if let Some(fid) = fid_opt
+            && fid != 0
+        {
+            self.request_file(fid, 28);
+        }
+    }
+
+    pub fn cycle_voice_speed(&mut self) {
+        let cur = if self.media.voice_rate > 0.1 {
+            self.media.voice_rate
+        } else {
+            1.0
+        };
+        let next = if (cur - 1.0).abs() < 0.05 {
+            1.5
+        } else if (cur - 1.5).abs() < 0.05 {
+            2.0
+        } else {
+            1.0
+        };
+        self.media.voice_rate = next;
+        if let Some((_, _, p)) = &self.media.active_voice {
+            p.set_rate(next);
+        }
+    }
+
+    pub fn ensure_inline_video(&mut self, msg_id: i64, path: &std::path::Path) {
+        if self.media.inline_videos.contains_key(&msg_id) || !path.exists() {
+            return;
+        }
+        const MAX_INLINE_VIDEOS: usize = 4;
+        if self.media.inline_videos.len() >= MAX_INLINE_VIDEOS
+            && let Some(&old_id) = self.media.inline_videos.keys().next()
+            && let Some(old_p) = self.media.inline_videos.remove(&old_id)
+        {
+            old_p.pause();
+        }
+        let p = rune::Player::file(path);
+        p.set_muted(true);
+        p.set_looping(true);
+        if let Some(w) = self.td_waker.clone() {
+            p.set_waker(w);
+        }
+        p.play();
+        self.media.inline_videos.insert(msg_id, p);
+    }
+
     pub fn open_document(&mut self, file_id: Option<i32>, path: Option<PathBuf>) {
         if let Some(p) = path
             && p.exists()

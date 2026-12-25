@@ -561,6 +561,100 @@ fn chat_extra_sections(
                     ),
             );
             if s.profile.group_edit_open {
+                let group_info = s.profile.group_full_profiles.get(&chat_id);
+                let is_channel_chat = s
+                    .sidebar
+                    .chats
+                    .get(&chat_id)
+                    .is_some_and(|c| c.is_channel);
+                let banned_count = group_info.map(|g| g.banned_count).unwrap_or(0);
+                let admin_count = group_info.map(|g| g.admin_count).unwrap_or(0);
+                let member_count = group_info.map(|g| g.member_count).unwrap_or(0);
+                let can_stats = group_info.is_some_and(|g| g.can_get_statistics);
+                let nav_row = |key: String, label: &'static str, right: String, danger: bool, on_press: Box<dyn Fn(&mut State)>| {
+                    row()
+                        .key(key)
+                        .role("button")
+                        .label(label)
+                        .w_full()
+                        .h(42.0)
+                        .px(14.0)
+                        .radius(10.0)
+                        .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+                        .press_scale(0.99)
+                        .motion(motion::SNAPPY)
+                        .center_y()
+                        .justify_between()
+                        .on_press(move |s: &mut State| on_press(s))
+                        .child(text(label).font(type_::BODY).color(if danger {
+                            Color::srgb_u8(0xFF, 0x62, 0x5A)
+                        } else {
+                            t.text
+                        }))
+                        .child(
+                            row()
+                                .gap(6.0)
+                                .center_y()
+                                .child(text(right).font(type_::LABEL).color(t.text_secondary))
+                                .child(text("›").font(type_::BODY).color(t.text_secondary)),
+                        )
+                };
+                let mut mgmt_rows = vec![
+                    nav_row(
+                        format!("ch-admins-{chat_id}"),
+                        "Администраторы",
+                        admin_count.to_string(),
+                        false,
+                        Box::new(move |s: &mut State| {
+                            s.profile.group_members_open = true;
+                        }),
+                    ),
+                    nav_row(
+                        format!("ch-subs-{chat_id}"),
+                        "Подписчики",
+                        member_count.to_string(),
+                        false,
+                        Box::new(move |s: &mut State| {
+                            s.profile.group_members_open = true;
+                        }),
+                    ),
+                    nav_row(
+                        format!("ch-banned-{chat_id}"),
+                        "Чёрный список",
+                        banned_count.to_string(),
+                        false,
+                        Box::new(|_s: &mut State| {}),
+                    ),
+                ];
+                if can_stats || is_channel_chat {
+                    mgmt_rows.push(nav_row(
+                        format!("ch-stats-{chat_id}"),
+                        "Статистика",
+                        String::new(),
+                        false,
+                        Box::new(move |s: &mut State| s.open_channel_stats(chat_id)),
+                    ));
+                }
+                mgmt_rows.push(nav_row(
+                    format!("ch-event-log-{chat_id}"),
+                    "Недавние действия",
+                    String::new(),
+                    false,
+                    Box::new(move |s: &mut State| s.open_channel_event_log(chat_id)),
+                ));
+                mgmt_rows.push(nav_row(
+                    format!("ch-delete-{chat_id}"),
+                    "Удалить канал",
+                    String::new(),
+                    true,
+                    Box::new(move |s: &mut State| s.delete_channel_chat(chat_id)),
+                ));
+                let mut mgmt_col = col().w_full().gap(6.0);
+                for r in mgmt_rows {
+                    mgmt_col = mgmt_col.child(r);
+                }
+                out.push(mgmt_col);
                 out.push(
                     col()
                         .key(format!("group-edit-fields-{chat_id}"))

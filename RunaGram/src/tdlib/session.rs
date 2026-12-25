@@ -39,24 +39,14 @@ fn runtime() -> Result<&'static Runtime, String> {
         .map_err(|e| e.clone())
 }
 
-fn account_dirs(cfg: &TdConfig, cfg_path: &std::path::Path, slot: u32) -> (String, String) {
+fn account_dirs(_cfg: &TdConfig, cfg_path: &std::path::Path, slot: u32) -> (String, String) {
     let base = cfg_path
         .parent()
         .unwrap_or_else(|| std::path::Path::new("."));
-    let (db_rel, files_rel) = if slot == 0 {
-        (
-            cfg.database_directory.clone(),
-            cfg.files_directory.clone(),
-        )
-    } else {
-        (
-            format!("{}_acc{}", cfg.database_directory, slot),
-            format!("{}_acc{}", cfg.files_directory, slot),
-        )
-    };
+    let acc_dir = base.join("data").join("accounts").join(format!("acc{slot}"));
     (
-        base.join(db_rel).to_string_lossy().replace('/', "\\"),
-        base.join(files_rel).to_string_lossy().replace('/', "\\"),
+        acc_dir.join("db").to_string_lossy().replace('/', "\\"),
+        acc_dir.join("files").to_string_lossy().replace('/', "\\"),
     )
 }
 

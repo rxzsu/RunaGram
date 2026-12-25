@@ -43,10 +43,13 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                         }
                     }
                     Some("updateDefaultBackground") => {
-                        if let Some((file_id, path)) = parse_background_file(val.get("background"))
-                        {
-                            eprintln!("[TDLib] default wallpaper: file_id={file_id}");
-                            events.push(TdEvent::DefaultBackground { file_id, path });
+                        if let Some(bg) = val.get("background") {
+                            if let Some((file_id, path)) = parse_background_file(Some(bg)) {
+                                eprintln!("[TDLib] default wallpaper: file_id={file_id}");
+                                events.push(TdEvent::DefaultBackground { file_id, path });
+                            } else if let Some(rgb) = parse_background_fill_rgb(Some(bg)) {
+                                events.push(TdEvent::DefaultBackgroundFill(rgb));
+                            }
                         }
                     }
                     Some("updateChatBackground") => {
@@ -767,8 +770,20 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                 .get("administrator_count")
                                 .and_then(|v| v.as_i64())
                                 .unwrap_or(0) as i32;
+                            let banned_count = val
+                                .get("banned_count")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0) as i32;
                             let can_get_members = val
                                 .get("can_get_members")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            let can_get_statistics = val
+                                .get("can_get_statistics")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            let can_get_revenue_statistics = val
+                                .get("can_get_revenue_statistics")
                                 .and_then(|v| v.as_bool())
                                 .unwrap_or(false);
                             events.push(TdEvent::GroupFullInfo {
@@ -780,7 +795,10 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                     linked_chat_id,
                                     slow_mode_delay,
                                     admin_count,
+                                    banned_count,
                                     can_get_members,
+                                    can_get_statistics,
+                                    can_get_revenue_statistics,
                                 },
                             });
                         }
@@ -814,13 +832,238 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                     linked_chat_id: None,
                                     slow_mode_delay: 0,
                                     admin_count: 0,
+                                    banned_count: 0,
                                     can_get_members: true,
+                                    can_get_statistics: false,
+                                    can_get_revenue_statistics: false,
                                 },
                             });
                             let members: Vec<GroupMemberItem> = member_arr
                                 .map(|a| a.iter().filter_map(parse_member_item).collect())
                                 .unwrap_or_default();
                             events.push(TdEvent::GroupMembers { chat_id, members });
+                        }
+                    }
+                    Some("chatEvents") => {
+                        if let Some(chat_id) = val
+                            .get("@extra")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.strip_prefix("event_log:"))
+                            .and_then(|s| s.parse::<i64>().ok())
+                        {
+                            let mut parsed = Vec::new();
+                            if let Some(arr) = val.get("events").and_then(|v| v.as_array()) {
+                                for ev in arr {
+                                    let id = ev
+                                        .get("id")
+                                        .and_then(|v| {
+                                            v.as_i64()
+                                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                                        })
+                                        .unwrap_or(0);
+                                    let date =
+                                        ev.get("date").and_then(|v| v.as_i64()).unwrap_or(0);
+                                    let actor = ev.get("member_id");
+                                    let actor_user_id = actor
+                                        .filter(|s| {
+                                            s.get("@type").and_then(|v| v.as_str())
+                                                == Some("messageSenderUser")
+                                        })
+                                        .and_then(|s| s.get("user_id"))
+                                        .and_then(|v| v.as_i64());
+                                    let actor_chat_id = actor
+                                        .filter(|s| {
+                                            s.get("@type").and_then(|v| v.as_str())
+                                                == Some("messageSenderChat")
+                                        })
+                                        .and_then(|s| s.get("chat_id"))
+                                        .and_then(|v| v.as_i64());
+                                    let act = ev.get("action");
+                                    let act_ty = act
+                                        .and_then(|a| a.get("@type"))
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("");
+                                    let (summary, detail, is_system) = match act_ty {
+                                        "chatEventMemberJoined"
+                                        | "chatEventMemberJoinedByInviteLink"
+                                        | "chatEventMemberJoinedByRequest" => (
+                                            "теперь подписан(а) на канал".to_string(),
+                                            String::new(),
+                                            true,
+                                        ),
+                                        "chatEventMemberLeft" => (
+                                            "покинул(а) канал".to_string(),
+                                            String::new(),
+                                            true,
+                                        ),
+                                        "chatEventMemberRestricted" => (
+                                            "ограничил(а) / заблокировал(а) участника".to_string(),
+                                            String::new(),
+                                            false,
+                                        ),
+                                        "chatEventMemberPromoted" => (
+                                            "изменил(а) права администратора".to_string(),
+                                            String::new(),
+                                            false,
+                                        ),
+                                        "chatEventMessageDeleted" => {
+                                            let txt = act
+                                                .and_then(|a| a.get("message"))
+                                                .map(extract_message_preview)
+                                                .unwrap_or_default();
+                                            ("удалил(а) сообщение:".to_string(), txt, true)
+                                        }
+                                        "chatEventMessageEdited" => {
+                                            let txt = act
+                                                .and_then(|a| a.get("new_message"))
+                                                .map(extract_message_preview)
+                                                .unwrap_or_default();
+                                            ("изменил(а) сообщение:".to_string(), txt, false)
+                                        }
+                                        "chatEventMessagePinned" => {
+                                            let txt = act
+                                                .and_then(|a| a.get("message"))
+                                                .map(extract_message_preview)
+                                                .unwrap_or_default();
+                                            ("закрепил(а) сообщение:".to_string(), txt, true)
+                                        }
+                                        "chatEventMessageUnpinned" => (
+                                            "открепил(а) сообщение".to_string(),
+                                            String::new(),
+                                            true,
+                                        ),
+                                        "chatEventTitleChanged" => {
+                                            let t = act
+                                                .and_then(|a| a.get("new_title"))
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or("")
+                                                .to_string();
+                                            ("изменил(а) название:".to_string(), t, true)
+                                        }
+                                        "chatEventDescriptionChanged" => {
+                                            let d = act
+                                                .and_then(|a| a.get("new_description"))
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or("")
+                                                .to_string();
+                                            ("изменил(а) описание:".to_string(), d, true)
+                                        }
+                                        other => (
+                                            other.trim_start_matches("chatEvent").to_string(),
+                                            String::new(),
+                                            true,
+                                        ),
+                                    };
+                                    parsed.push(ChatEventItem {
+                                        id,
+                                        date,
+                                        actor_user_id,
+                                        actor_chat_id,
+                                        summary,
+                                        detail,
+                                        is_system,
+                                    });
+                                }
+                            }
+                            events.push(TdEvent::ChatEventLogLoaded {
+                                chat_id,
+                                events: parsed,
+                            });
+                        }
+                    }
+                    Some("chatStatisticsChannel") => {
+                        if let Some(chat_id) = val
+                            .get("@extra")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.strip_prefix("chat_stats:"))
+                            .and_then(|s| s.parse::<i64>().ok())
+                        {
+                            let metric = |key: &str| -> StatMetric {
+                                let m = val.get(key);
+                                StatMetric {
+                                    value: m
+                                        .and_then(|o| o.get("value"))
+                                        .and_then(|v| v.as_f64())
+                                        .unwrap_or(0.0),
+                                    prev: m
+                                        .and_then(|o| o.get("previous_value"))
+                                        .and_then(|v| v.as_f64())
+                                        .unwrap_or(0.0),
+                                    growth_pct: m
+                                        .and_then(|o| o.get("growth_rate_percentage"))
+                                        .and_then(|v| v.as_f64())
+                                        .unwrap_or(0.0),
+                                }
+                            };
+                            let period_start = val
+                                .get("period")
+                                .and_then(|p| p.get("start_date"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0);
+                            let period_end = val
+                                .get("period")
+                                .and_then(|p| p.get("end_date"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0);
+                            let stats = ChannelStats {
+                                period_start,
+                                period_end,
+                                member_count: metric("member_count"),
+                                mean_view_count: metric("mean_message_view_count"),
+                                mean_share_count: metric("mean_message_share_count"),
+                                mean_reaction_count: metric("mean_message_reaction_count"),
+                                enabled_notifications_pct: val
+                                    .get("enabled_notifications_percentage")
+                                    .and_then(|v| v.as_f64())
+                                    .unwrap_or(0.0),
+                                member_graph: parse_stat_graph(
+                                    val.get("member_count_graph"),
+                                    false,
+                                    false,
+                                ),
+                                join_graph: parse_stat_graph(val.get("join_graph"), false, false),
+                                view_by_hour_graph: parse_stat_graph(
+                                    val.get("view_count_by_hour_graph"),
+                                    false,
+                                    true,
+                                ),
+                                view_by_source_graph: parse_stat_graph(
+                                    val.get("view_count_by_source_graph"),
+                                    true,
+                                    false,
+                                ),
+                            };
+                            events.push(TdEvent::ChannelStatsLoaded { chat_id, stats });
+                        }
+                    }
+                    Some("messageThreadInfo") => {
+                        if let Some(rest) = val
+                            .get("@extra")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.strip_prefix("thread:"))
+                            && let Some((c_s, m_s)) = rest.split_once(':')
+                            && let (Ok(chat_id), Ok(message_id)) =
+                                (c_s.parse::<i64>(), m_s.parse::<i64>())
+                        {
+                            let thread_id = val
+                                .get("message_thread_id")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(message_id);
+                            let thread_chat_id = val
+                                .get("chat_id")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(chat_id);
+                            let messages = val
+                                .get("messages")
+                                .and_then(|v| v.as_array())
+                                .map(|arr| arr.iter().filter_map(parse_message).collect())
+                                .unwrap_or_default();
+                            events.push(TdEvent::MessageThreadLoaded {
+                                chat_id: thread_chat_id,
+                                message_id,
+                                thread_id,
+                                messages,
+                            });
                         }
                     }
                     Some("receivedGifts") => {
@@ -1301,6 +1544,85 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             events.push(TdEvent::ProxyActive(active));
                         }
                     }
+                    Some("backgrounds")
+                        if val.get("@extra").and_then(|v| v.as_str())
+                            == Some("installed_backgrounds") =>
+                    {
+                        if let Some(arr) = val.get("backgrounds").and_then(|v| v.as_array()) {
+                            let list: Vec<InstalledBackground> = arr
+                                .iter()
+                                .filter_map(|bg| {
+                                    let id = bg
+                                        .get("id")
+                                        .and_then(|v| v.as_str())
+                                        .and_then(|s| s.parse::<i64>().ok())
+                                        .or_else(|| bg.get("id").and_then(|v| v.as_i64()))?;
+                                    let name = bg
+                                        .get("name")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string();
+                                    let ty_name = bg
+                                        .get("type")
+                                        .and_then(|t| t.get("@type"))
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("");
+                                    let is_pattern = ty_name == "backgroundTypePattern";
+                                    let (file_id, path) = parse_background_file(Some(bg))
+                                        .map(|(f, p)| (Some(f), p))
+                                        .unwrap_or((None, None));
+                                    let fill_rgb = parse_background_fill_rgb(Some(bg));
+                                    Some(InstalledBackground {
+                                        id,
+                                        name,
+                                        file_id,
+                                        path,
+                                        fill_rgb,
+                                        is_pattern,
+                                    })
+                                })
+                                .collect();
+                            events.push(TdEvent::InstalledBackgrounds(list));
+                        }
+                    }
+                    Some("stickers")
+                        if val.get("@extra").and_then(|v| v.as_str())
+                            == Some("custom_emoji_stickers") =>
+                    {
+                        if let Some(arr) = val.get("stickers").and_then(|v| v.as_array()) {
+                            let mut out = Vec::new();
+                            for st in arr {
+                                let cid = st
+                                    .get("full_type")
+                                    .and_then(|ft| ft.get("custom_emoji_id"))
+                                    .and_then(|v| v.as_str())
+                                    .and_then(|s| s.parse::<i64>().ok())
+                                    .unwrap_or(0);
+                                let is_tgs = st
+                                    .get("format")
+                                    .and_then(|f| f.get("@type"))
+                                    .and_then(|v| v.as_str())
+                                    == Some("stickerFormatTgs");
+                                let file = st.get("sticker");
+                                let fid = file
+                                    .and_then(|f| f.get("id"))
+                                    .and_then(|v| v.as_i64())
+                                    .unwrap_or(0) as i32;
+                                let path = file
+                                    .and_then(|f| f.get("local"))
+                                    .and_then(|l| l.get("path"))
+                                    .and_then(|v| v.as_str())
+                                    .filter(|s| !s.is_empty())
+                                    .map(PathBuf::from);
+                                if is_tgs && cid != 0 && fid != 0 {
+                                    out.push((cid, fid, path));
+                                }
+                            }
+                            if !out.is_empty() {
+                                events.push(TdEvent::CustomEmojiStickers(out));
+                            }
+                        }
+                    }
                     Some("animatedEmoji") => {
                         if let Some(emoji) = val
                             .get("@extra")
@@ -1403,13 +1725,32 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
     events
 }
 
+fn parse_background_fill_rgb(bg: Option<&Value>) -> Option<u32> {
+    let ty = bg?.get("type")?;
+    let fill = match ty.get("@type").and_then(|v| v.as_str())? {
+        "backgroundTypeFill" | "backgroundTypePattern" => ty.get("fill")?,
+        _ => return None,
+    };
+    match fill.get("@type").and_then(|v| v.as_str())? {
+        "backgroundFillSolid" => fill.get("color").and_then(|v| v.as_i64()).map(|c| (c as u32) & 0x00FF_FFFF),
+        "backgroundFillGradient" => fill.get("top_color").and_then(|v| v.as_i64()).map(|c| (c as u32) & 0x00FF_FFFF),
+        "backgroundFillFreeformGradient" => fill
+            .get("colors")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|v| v.as_i64())
+            .map(|c| (c as u32) & 0x00FF_FFFF),
+        _ => None,
+    }
+}
+
 fn parse_background_file(bg: Option<&Value>) -> Option<(i32, Option<PathBuf>)> {
     let bg = bg?;
     let bg_type = bg
         .get("type")
         .and_then(|t| t.get("@type"))
         .and_then(|v| v.as_str());
-    if bg_type != Some("backgroundTypeWallpaper") {
+    if !matches!(bg_type, Some("backgroundTypeWallpaper" | "backgroundTypePattern")) {
         return None;
     }
     let file = bg.get("document")?.get("document")?;
@@ -1662,5 +2003,76 @@ fn parse_member_item(m: &Value) -> Option<GroupMemberItem> {
     Some(GroupMemberItem {
         user_id: uid,
         role: role.to_string(),
+    })
+}
+
+fn parse_stat_graph(v: Option<&Value>, is_stacked_bar: bool, is_step: bool) -> Option<StatGraph> {
+    let obj = v?;
+    if obj.get("@type").and_then(|t| t.as_str()) != Some("statisticalGraphData") {
+        return None;
+    }
+    let json_str = obj.get("json_data").and_then(|s| s.as_str())?;
+    let parsed: Value = serde_json::from_str(json_str).ok()?;
+    let cols = parsed.get("columns")?.as_array()?;
+    let names = parsed.get("names").and_then(|n| n.as_object());
+    let colors = parsed.get("colors").and_then(|c| c.as_object());
+
+    let mut labels = Vec::new();
+    let mut series = Vec::new();
+
+    for col in cols {
+        let Some(arr) = col.as_array() else {
+            continue;
+        };
+        let Some(key) = arr.first().and_then(|k| k.as_str()) else {
+            continue;
+        };
+        if key == "x" {
+            for item in arr.iter().skip(1) {
+                let raw = item.as_i64().unwrap_or(0);
+                let s = if raw > 1_000_000_000_000 {
+                    // Milliseconds timestamp
+                    crate::format::format_date_label(raw / 1000)
+                } else if raw > 1_000_000_000 {
+                    crate::format::format_date_label(raw)
+                } else {
+                    format!("{raw:02}:00")
+                };
+                labels.push(s);
+            }
+        } else {
+            let label = names
+                .and_then(|n| n.get(key))
+                .and_then(|s| s.as_str())
+                .unwrap_or(key)
+                .to_string();
+            let color_hex = colors
+                .and_then(|c| c.get(key))
+                .and_then(|s| s.as_str())
+                .unwrap_or("#2AABEE")
+                .to_string();
+            let values = arr
+                .iter()
+                .skip(1)
+                .map(|x| x.as_f64().unwrap_or(0.0))
+                .collect::<Vec<f64>>();
+            if !values.is_empty() {
+                series.push(StatGraphSeries {
+                    label,
+                    color_hex,
+                    values,
+                });
+            }
+        }
+    }
+
+    if series.is_empty() {
+        return None;
+    }
+    Some(StatGraph {
+        labels,
+        series,
+        is_stacked_bar,
+        is_step,
     })
 }

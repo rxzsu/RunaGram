@@ -217,6 +217,25 @@ impl State {
         tx.scroll_center_in("messages", format!("msg-{render_key}"));
     }
 
+    pub fn forward_to_chat(&mut self, target_chat_id: i64) {
+        let Some((from_chat_id, message_ids)) = self.chat.forward_draft.take() else {
+            return;
+        };
+        if message_ids.is_empty() {
+            return;
+        }
+        if let Some(td) = &self.td {
+            td.forward_messages(target_chat_id, from_chat_id, message_ids);
+        }
+    }
+
+    pub fn insert_emoji_in_composer(&mut self, emoji: &str) {
+        self.chat.composer.text.push_str(emoji);
+        let end = self.chat.composer.text.len();
+        self.chat.composer.focus = end;
+        self.chat.composer.anchor = end;
+    }
+
     pub fn stage_attachments(&mut self, paths: Vec<PathBuf>) {
         for p in paths {
             let lower = p.to_string_lossy().to_lowercase();
@@ -301,6 +320,18 @@ impl State {
                 duration: None,
                 reply_to_message_id: None,
                 reactions: Vec::new(),
+                entities: Vec::new(),
+                link_preview: None,
+                voice_file_id: None,
+                voice_path: None,
+                waveform: Vec::new(),
+                sticker_file_id: None,
+                sticker_path: None,
+                sticker_is_tgs: false,
+                view_count: 0,
+                forward_count: 0,
+                reply_count: 0,
+                author_signature: String::new(),
             });
             if let Some(td) = &self.td {
                 td.send_file_message(chat_id, &path_str, cap);
@@ -344,6 +375,7 @@ impl State {
             let temp_id = self.chat.next_temp_id;
             self.chat.next_temp_id -= 1;
 
+            let (plain, entities) = crate::markdown::parse_markdown(&body);
             self.chat.messages.entry(chat_id).or_default().push(ChatMessage {
                 video_file_id: None,
                 video_path: None,
@@ -351,7 +383,7 @@ impl State {
                 chat_id,
                 sender_user_id: None,
                 sender_chat_id: None,
-                text: body.clone(),
+                text: plain,
                 date: now,
                 is_outgoing: true,
                 photo_file_id: None,
@@ -362,6 +394,18 @@ impl State {
                 duration: None,
                 reply_to_message_id: reply_id,
                 reactions: Vec::new(),
+                entities,
+                link_preview: None,
+                voice_file_id: None,
+                voice_path: None,
+                waveform: Vec::new(),
+                sticker_file_id: None,
+                sticker_path: None,
+                sticker_is_tgs: false,
+                view_count: 0,
+                forward_count: 0,
+                reply_count: 0,
+                author_signature: String::new(),
             });
             if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
                 chat.last_message = body.clone();
@@ -373,9 +417,41 @@ impl State {
             tx.launch_rising("composer-input", format!("msg-{temp_id}"), 18.0);
 
             if let Some(td) = &self.td {
-                td.send_text_message_reply(chat_id, &body, reply_id);
+                td.send_text_message_with_options(chat_id, &body, reply_id, self.chat.silent_send);
             }
         }
         self.chat.composer = TextEdit::new("");
+    }
+
+    pub fn open_channel_comments(&mut self, chat_id: i64, post_message_id: i64) {
+        self.chat.comments_thread = Some((chat_id, post_message_id, 0, Vec::new()));
+        if let Some(td) = &self.td {
+            td.get_message_thread(chat_id, post_message_id);
+        }
+    }
+
+    pub fn open_channel_event_log(&mut self, chat_id: i64) {
+        self.profile.event_log_open = true;
+        if let Some(td) = &self.td {
+            td.get_chat_event_log(chat_id, 100);
+        }
+    }
+
+    pub fn open_channel_stats(&mut self, chat_id: i64) {
+        self.profile.stats_open = true;
+        self.profile.stats_tab = 0;
+        if let Some(td) = &self.td {
+            td.get_chat_statistics(chat_id, true);
+        }
+    }
+
+    pub fn delete_channel_chat(&mut self, chat_id: i64) {
+        if let Some(td) = &self.td {
+            td.delete_chat(chat_id);
+        }
+        self.profile.open = false;
+        self.chat.selected_chat = None;
+        self.sidebar.chats.remove(&chat_id);
+        self.rebuild_chat_order();
     }
 }

@@ -354,15 +354,52 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
     let text = extract_message_text(msg);
     let (photo_file_id, photo_path, media_kind, file_name, file_size, duration) =
         extract_message_media(msg);
-    let (video_file_id, video_path, _) = if media_kind.as_deref() == Some("video") {
-        msg.get("content")
+    let (video_file_id, video_path, _) = match media_kind.as_deref() {
+        Some("video") => msg
+            .get("content")
             .and_then(|c| c.get("video"))
             .and_then(|v| v.get("video"))
             .map(extract_td_file)
-            .unwrap_or((None, None, None))
-    } else {
-        (None, None, None)
+            .unwrap_or((None, None, None)),
+        Some("video_note") => msg
+            .get("content")
+            .and_then(|c| c.get("video_note"))
+            .and_then(|v| v.get("video"))
+            .map(extract_td_file)
+            .unwrap_or((None, None, None)),
+        _ => (None, None, None),
     };
+    let (voice_file_id, voice_path, waveform) = if media_kind.as_deref() == Some("voice") {
+        let vn = msg.get("content").and_then(|c| c.get("voice_note"));
+        let (fid, path, _) = vn
+            .and_then(|v| v.get("voice"))
+            .map(extract_td_file)
+            .unwrap_or((None, None, None));
+        let wf = vn
+            .and_then(|v| v.get("waveform"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.as_bytes().to_vec())
+            .unwrap_or_default();
+        (fid, path, wf)
+    } else {
+        (None, None, Vec::new())
+    };
+    let (sticker_file_id, sticker_path, sticker_is_tgs) =
+        if media_kind.as_deref() == Some("sticker") {
+            let st = msg.get("content").and_then(|c| c.get("sticker"));
+            let is_tgs = st
+                .and_then(|s| s.get("format"))
+                .and_then(|f| f.get("@type"))
+                .and_then(|v| v.as_str())
+                == Some("stickerFormatTgs");
+            let (fid, path, _) = st
+                .and_then(|s| s.get("sticker"))
+                .map(extract_td_file)
+                .unwrap_or((None, None, None));
+            (fid, path, is_tgs)
+        } else {
+            (None, None, false)
+        };
     let reply_to_message_id = msg
         .get("reply_to")
         .filter(|r| r.get("@type").and_then(|v| v.as_str()) == Some("messageReplyToMessage"))
@@ -378,10 +415,30 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         .filter(|s| s.get("@type").and_then(|v| v.as_str()) == Some("messageSenderChat"))
         .and_then(|s| s.get("chat_id"))
         .and_then(|v| v.as_i64());
-    let reactions = msg
-        .get("interaction_info")
+    let interaction = msg.get("interaction_info");
+    let reactions = interaction
         .map(extract_reactions)
         .unwrap_or_default();
+    let view_count = interaction
+        .and_then(|i| i.get("view_count"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0) as i32;
+    let forward_count = interaction
+        .and_then(|i| i.get("forward_count"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0) as i32;
+    let reply_count = interaction
+        .and_then(|i| i.get("reply_info"))
+        .and_then(|r| r.get("reply_count"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0) as i32;
+    let author_signature = msg
+        .get("author_signature")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let entities = extract_message_entities(msg);
+    let link_preview = extract_link_preview(msg);
     Some(ChatMessage {
         video_file_id,
         video_path,
@@ -400,7 +457,121 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         duration,
         reply_to_message_id,
         reactions,
+        entities,
+        link_preview,
+        voice_file_id,
+        voice_path,
+        waveform,
+        sticker_file_id,
+        sticker_path,
+        sticker_is_tgs,
+        view_count,
+        forward_count,
+        reply_count,
+        author_signature,
     })
+}
+
+fn extract_link_preview(msg: &Value) -> Option<LinkPreviewInfo> {
+    let lp = msg.get("content")?.get("link_preview")?;
+    let url = lp.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let site_name = lp
+        .get("site_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let title = lp
+        .get("title")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let description = lp
+        .get("description")
+        .and_then(|d| d.get("text"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if url.is_empty() && title.is_empty() && description.is_empty() {
+        return None;
+    }
+    let photo_obj = lp.get("type").and_then(|t| t.get("photo"));
+    let (photo_file_id, photo_path) = photo_obj
+        .and_then(|p| p.get("sizes"))
+        .and_then(|v| v.as_array())
+        .and_then(|sizes| sizes.last())
+        .and_then(|sz| sz.get("photo"))
+        .map(|f| {
+            let (fid, path, _) = extract_td_file(f);
+            (fid, path)
+        })
+        .unwrap_or((None, None));
+    Some(LinkPreviewInfo {
+        url,
+        site_name,
+        title,
+        description,
+        photo_file_id,
+        photo_path,
+    })
+}
+
+fn extract_message_entities(msg: &Value) -> Vec<TextEntity> {
+    let Some(content) = msg.get("content") else {
+        return Vec::new();
+    };
+    let formatted = content.get("text").or_else(|| content.get("caption"));
+    let Some(arr) = formatted
+        .and_then(|f| f.get("entities"))
+        .and_then(|v| v.as_array())
+    else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|e| {
+            let offset = e.get("offset").and_then(|v| v.as_u64())? as usize;
+            let length = e.get("length").and_then(|v| v.as_u64())? as usize;
+            let ty = e.get("type")?;
+            let kind = match ty.get("@type").and_then(|v| v.as_str())? {
+                "textEntityTypeBold" => EntityKind::Bold,
+                "textEntityTypeItalic" => EntityKind::Italic,
+                "textEntityTypeUnderline" => EntityKind::Underline,
+                "textEntityTypeStrikethrough" => EntityKind::Strikethrough,
+                "textEntityTypeSpoiler" => EntityKind::Spoiler,
+                "textEntityTypeCode" => EntityKind::Code,
+                "textEntityTypePre" | "textEntityTypePreCode" => EntityKind::Pre,
+                "textEntityTypeUrl" => EntityKind::Url,
+                "textEntityTypeTextUrl" => EntityKind::TextUrl(
+                    ty.get("url")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                ),
+                "textEntityTypeMention" | "textEntityTypeMentionName" => EntityKind::Mention,
+                "textEntityTypeHashtag" => EntityKind::Hashtag,
+                "textEntityTypeBlockQuote" | "textEntityTypeExpandableBlockQuote" => {
+                    EntityKind::BlockQuote
+                }
+                "textEntityTypeCustomEmoji" => {
+                    let cid = ty
+                        .get("custom_emoji_id")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .or_else(|| ty.get("custom_emoji_id").and_then(|v| v.as_i64()))
+                        .unwrap_or(0);
+                    if cid == 0 {
+                        return None;
+                    }
+                    EntityKind::CustomEmoji(cid)
+                }
+                _ => return None,
+            };
+            Some(TextEntity {
+                offset,
+                length,
+                kind,
+            })
+        })
+        .collect()
 }
 
 pub(super) fn parse_me(user: &Value) -> Option<MeProfile> {

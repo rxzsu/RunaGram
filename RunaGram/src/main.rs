@@ -5,6 +5,7 @@ mod chat_pane;
 mod clipboard;
 mod demo;
 mod format;
+mod markdown;
 mod media;
 mod overlays;
 mod paths;
@@ -88,6 +89,18 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.chat.context_menu.is_some() {
         body_stack = body_stack.child(overlays::message_context_menu(s, t));
     }
+    if s.chat.forward_draft.is_some() {
+        body_stack = body_stack.child(overlays::forward_modal(s, t));
+    }
+    if s.chat.comments_thread.is_some() {
+        body_stack = body_stack.child(overlays::comments_modal(s, t));
+    }
+    if s.profile.event_log_open {
+        body_stack = body_stack.child(overlays::event_log_modal(s, t));
+    }
+    if s.profile.stats_open {
+        body_stack = body_stack.child(overlays::channel_stats_modal(s, t));
+    }
     if s.video_overlay.is_some() {
         body_stack = body_stack.child(overlays::video_player_modal(s, t));
     }
@@ -147,6 +160,24 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     return true;
                 }
                 if s.chat.context_menu.take().is_some() {
+                    return true;
+                }
+                if s.chat.forward_draft.take().is_some() {
+                    return true;
+                }
+                if s.chat.comments_thread.take().is_some() {
+                    return true;
+                }
+                if s.profile.event_log_open {
+                    s.profile.event_log_open = false;
+                    return true;
+                }
+                if s.profile.stats_open {
+                    s.profile.stats_open = false;
+                    return true;
+                }
+                if s.chat.emoji_picker_open {
+                    s.chat.emoji_picker_open = false;
                     return true;
                 }
                 if s.accounts_open {

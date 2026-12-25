@@ -115,10 +115,15 @@ pub struct ChatState {
     pub preloaded_chats: HashSet<i64>,
     pub composer: TextEdit,
     pub pending_attachments: Vec<PathBuf>,
+    pub forward_draft: Option<(i64, Vec<i64>)>,
+    pub emoji_picker_open: bool,
+    pub silent_send: bool,
+    pub comments_thread: Option<(i64, i64, i64, Vec<ChatMessage>)>, // (origin_chat_id, post_id, thread_id, messages)
     pub reply_to: Option<(i64, String)>,
     pub editing: Option<(i64, String)>,
     pub selected_msg: Option<i64>,
     pub context_menu: Option<(i64, i64, f32, f32)>, // (chat_id, msg_id, win_x, win_y)
+    pub revealed_spoilers: HashSet<(i64, usize)>,
     pub reply_highlight_msg: Option<(i64, std::time::Instant)>,
     pub chat_search_open: bool,
     pub chat_search_input: TextEdit,
@@ -144,10 +149,15 @@ impl Default for ChatState {
             preloaded_chats: HashSet::new(),
             composer: TextEdit::new(""),
             pending_attachments: Vec::new(),
+            forward_draft: None,
+            emoji_picker_open: false,
+            silent_send: false,
+            comments_thread: None,
             reply_to: None,
             editing: None,
             selected_msg: None,
             context_menu: None,
+            revealed_spoilers: HashSet::new(),
             reply_highlight_msg: None,
             chat_search_open: false,
             chat_search_input: TextEdit::new(""),
@@ -188,6 +198,11 @@ pub struct ProfileState {
     pub chat_status: String,
     pub gifts: HashMap<i64, (i32, Vec<GiftItem>)>,
     pub profile_tab_items: HashMap<(i64, ProfileTab), Vec<ChatMessage>>,
+    pub event_log_open: bool,
+    pub event_log: HashMap<i64, Vec<crate::tdlib::ChatEventItem>>,
+    pub stats_open: bool,
+    pub stats_tab: u8,
+    pub channel_stats: HashMap<i64, crate::tdlib::ChannelStats>,
 }
 
 /// Кэши медиа и файлов, лайтбокс.
@@ -206,7 +221,15 @@ pub struct MediaState {
     pub default_wallpaper_path: Option<PathBuf>,
     pub chat_wallpaper_files: HashMap<i64, i32>,
     pub chat_wallpaper_paths: HashMap<i64, PathBuf>,
+    pub default_wallpaper_rgb: Option<u32>,
+    pub installed_backgrounds: Vec<crate::tdlib::InstalledBackground>,
     pub upload_progress: HashMap<i32, f32>,
+    pub inline_videos: HashMap<i64, rune::Player>,
+    pub active_voice: Option<(i64, i64, rune::Player)>,
+    pub voice_rate: f32,
+    pub custom_emoji_files: HashMap<i64, i32>,
+    pub custom_emoji_paths: HashMap<i64, PathBuf>,
+    pub custom_emoji_requested: HashSet<i64>,
 }
 
 /// Returns `true` if `s` (trimmed) looks like a single emoji or flag sequence (no ASCII/letters/digits).
@@ -685,6 +708,41 @@ impl State {
             if !r.emoji.is_empty() {
                 self.request_animated_emoji(&r.emoji);
             }
+        }
+        if let Some(lp) = &msg.link_preview {
+            if let Some(p) = &lp.photo_path {
+                self.media.images.request(p.clone(), false);
+            } else if let Some(fid) = lp.photo_file_id {
+                self.request_file(fid, 8);
+            }
+        }
+        if let Some(p) = &msg.sticker_path
+            && p.exists()
+        {
+            if msg.sticker_is_tgs {
+                self.media.emoji_anims.ensure_playing(p);
+            } else {
+                self.media.images.request(p.clone(), false);
+            }
+        } else if let Some(fid) = msg.sticker_file_id {
+            self.request_file(fid, 8);
+        }
+        let custom_ids: Vec<i64> = msg
+            .entities
+            .iter()
+            .filter_map(|e| match e.kind {
+                crate::tdlib::EntityKind::CustomEmoji(id)
+                    if self.media.custom_emoji_requested.insert(id) =>
+                {
+                    Some(id)
+                }
+                _ => None,
+            })
+            .collect();
+        if !custom_ids.is_empty()
+            && let Some(td) = &self.td
+        {
+            td.get_custom_emoji_stickers(custom_ids);
         }
     }
 

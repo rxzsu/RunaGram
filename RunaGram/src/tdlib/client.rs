@@ -391,6 +391,86 @@ impl TdClient {
         }));
     }
 
+    pub fn forward_messages(&self, chat_id: i64, from_chat_id: i64, message_ids: Vec<i64>) {
+        self.send_json(json!({
+            "@type": "forwardMessages",
+            "chat_id": chat_id,
+            "from_chat_id": from_chat_id,
+            "message_ids": message_ids,
+            "send_copy": false,
+            "remove_caption": false
+        }));
+    }
+
+    pub fn get_custom_emoji_stickers(&self, ids: Vec<i64>) {
+        if ids.is_empty() {
+            return;
+        }
+        let str_ids: Vec<String> = ids.into_iter().take(200).map(|id| id.to_string()).collect();
+        self.send_json(json!({
+            "@type": "getCustomEmojiStickers",
+            "custom_emoji_ids": str_ids,
+            "@extra": "custom_emoji_stickers"
+        }));
+    }
+
+    pub fn get_installed_backgrounds(&self, for_dark_theme: bool) {
+        self.send_json(json!({
+            "@type": "getInstalledBackgrounds",
+            "for_dark_theme": for_dark_theme,
+            "@extra": "installed_backgrounds"
+        }));
+    }
+
+    pub fn get_chat_event_log(&self, chat_id: i64, limit: i32) {
+        self.send_json(json!({
+            "@type": "getChatEventLog",
+            "chat_id": chat_id,
+            "query": "",
+            "from_event_id": "0",
+            "limit": limit,
+            "user_ids": [],
+            "@extra": format!("event_log:{chat_id}")
+        }));
+    }
+
+    pub fn get_chat_statistics(&self, chat_id: i64, is_dark: bool) {
+        self.send_json(json!({
+            "@type": "getChatStatistics",
+            "chat_id": chat_id,
+            "is_dark": is_dark,
+            "@extra": format!("chat_stats:{chat_id}")
+        }));
+    }
+
+    pub fn get_message_thread(&self, chat_id: i64, message_id: i64) {
+        self.send_json(json!({
+            "@type": "getMessageThread",
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "@extra": format!("thread:{chat_id}:{message_id}")
+        }));
+    }
+
+    pub fn get_message_thread_history(&self, chat_id: i64, message_id: i64, limit: i32) {
+        self.send_json(json!({
+            "@type": "getMessageThreadHistory",
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "from_message_id": 0,
+            "offset": 0,
+            "limit": limit,
+            "@extra": format!("thread_hist:{chat_id}:{message_id}")
+        }));
+    }
+
+    pub fn delete_chat(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "deleteChat",
+            "chat_id": chat_id
+        }));
+    }
+
     pub fn get_proxies(&self) {
         self.send_json(json!({
             "@type": "getProxies",
@@ -488,6 +568,17 @@ impl TdClient {
     }
 
     pub fn send_text_message_reply(&self, chat_id: i64, text: &str, reply_to_message_id: Option<i64>) {
+        self.send_text_message_with_options(chat_id, text, reply_to_message_id, false);
+    }
+
+    pub fn send_text_message_with_options(
+        &self,
+        chat_id: i64,
+        text: &str,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+    ) {
+        let (plain, entities) = crate::markdown::parse_markdown(text);
         let mut req = json!({
             "@type": "sendMessage",
             "chat_id": chat_id,
@@ -495,10 +586,17 @@ impl TdClient {
                 "@type": "inputMessageText",
                 "text": {
                     "@type": "formattedText",
-                    "text": text
+                    "text": plain,
+                    "entities": crate::markdown::entities_to_td_json(&entities)
                 }
             }
         });
+        if disable_notification {
+            req["options"] = json!({
+                "@type": "messageSendOptions",
+                "disable_notification": true
+            });
+        }
         if let Some(reply_id) = reply_to_message_id {
             req["reply_to"] = json!({
                 "@type": "inputMessageReplyToMessage",
@@ -509,6 +607,7 @@ impl TdClient {
     }
 
     pub fn edit_message_text(&self, chat_id: i64, message_id: i64, text: &str) {
+        let (plain, entities) = crate::markdown::parse_markdown(text);
         self.send_json(json!({
             "@type": "editMessageText",
             "chat_id": chat_id,
@@ -517,7 +616,8 @@ impl TdClient {
                 "@type": "inputMessageText",
                 "text": {
                     "@type": "formattedText",
-                    "text": text
+                    "text": plain,
+                    "entities": crate::markdown::entities_to_td_json(&entities)
                 }
             }
         }));

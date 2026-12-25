@@ -97,7 +97,58 @@ pub struct GroupFullProfile {
     pub linked_chat_id: Option<i64>,
     pub slow_mode_delay: i32,
     pub admin_count: i32,
+    pub banned_count: i32,
     pub can_get_members: bool,
+    pub can_get_statistics: bool,
+    pub can_get_revenue_statistics: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatEventItem {
+    pub id: i64,
+    pub date: i64,
+    pub actor_user_id: Option<i64>,
+    pub actor_chat_id: Option<i64>,
+    pub summary: String,
+    pub detail: String,
+    pub is_system: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct StatMetric {
+    pub value: f64,
+    pub prev: f64,
+    pub growth_pct: f64,
+}
+
+#[derive(Debug, Clone)]
+pub struct StatGraphSeries {
+    pub label: String,
+    pub color_hex: String,
+    pub values: Vec<f64>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct StatGraph {
+    pub labels: Vec<String>,
+    pub series: Vec<StatGraphSeries>,
+    pub is_stacked_bar: bool,
+    pub is_step: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ChannelStats {
+    pub period_start: i64,
+    pub period_end: i64,
+    pub member_count: StatMetric,
+    pub mean_view_count: StatMetric,
+    pub mean_share_count: StatMetric,
+    pub mean_reaction_count: StatMetric,
+    pub enabled_notifications_pct: f64,
+    pub member_graph: Option<StatGraph>,
+    pub join_graph: Option<StatGraph>,
+    pub view_by_hour_graph: Option<StatGraph>,
+    pub view_by_source_graph: Option<StatGraph>,
 }
 
 #[derive(Debug, Clone)]
@@ -411,6 +462,50 @@ pub struct ReactionInfo {
     pub is_chosen: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntityKind {
+    Bold,
+    Italic,
+    Underline,
+    Strikethrough,
+    Spoiler,
+    Code,
+    Pre,
+    Url,
+    TextUrl(String),
+    Mention,
+    Hashtag,
+    BlockQuote,
+    CustomEmoji(i64),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextEntity {
+    pub offset: usize,
+    pub length: usize,
+    pub kind: EntityKind,
+}
+
+#[derive(Debug, Clone)]
+pub struct InstalledBackground {
+    pub id: i64,
+    pub name: String,
+    pub file_id: Option<i32>,
+    pub path: Option<PathBuf>,
+    pub fill_rgb: Option<u32>,
+    pub is_pattern: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct LinkPreviewInfo {
+    pub url: String,
+    pub site_name: String,
+    pub title: String,
+    pub description: String,
+    pub photo_file_id: Option<i32>,
+    pub photo_path: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ChatMessage {
     pub id: i64,
@@ -430,6 +525,18 @@ pub struct ChatMessage {
     pub duration: Option<i32>,
     pub reply_to_message_id: Option<i64>,
     pub reactions: Vec<ReactionInfo>,
+    pub entities: Vec<TextEntity>,
+    pub link_preview: Option<LinkPreviewInfo>,
+    pub voice_file_id: Option<i32>,
+    pub voice_path: Option<PathBuf>,
+    pub waveform: Vec<u8>,
+    pub sticker_file_id: Option<i32>,
+    pub sticker_path: Option<PathBuf>,
+    pub sticker_is_tgs: bool,
+    pub view_count: i32,
+    pub forward_count: i32,
+    pub reply_count: i32,
+    pub author_signature: String,
 }
 
 #[derive(Debug, Clone)]
@@ -603,6 +710,23 @@ pub enum TdEvent {
     FileUploadProgress {
         file_id: i32,
         progress: f32,
+    },
+    DefaultBackgroundFill(u32),
+    InstalledBackgrounds(Vec<InstalledBackground>),
+    CustomEmojiStickers(Vec<(i64, i32, Option<PathBuf>)>),
+    ChatEventLogLoaded {
+        chat_id: i64,
+        events: Vec<ChatEventItem>,
+    },
+    ChannelStatsLoaded {
+        chat_id: i64,
+        stats: ChannelStats,
+    },
+    MessageThreadLoaded {
+        chat_id: i64,
+        message_id: i64,
+        thread_id: i64,
+        messages: Vec<ChatMessage>,
     },
     BoolOption {
         name: String,

@@ -17,15 +17,34 @@ pub fn message_bubble_block(
 ) -> El {
     let msg_id = msg.id;
     let render_key = s.chat.stable_msg_keys.get(&msg_id).copied().unwrap_or(msg_id);
-    let is_out = msg.is_outgoing;
-    let is_video = msg.media_kind.as_deref() == Some("video");
-    let is_doc =
-        !is_video && (msg.media_kind.as_deref() == Some("document") || msg.file_name.is_some());
-    let has_photo =
-        !is_doc && !is_video && (msg.photo_file_id.is_some() || msg.photo_path.is_some());
+    let is_channel_post = s.sidebar.chats.get(&chat_id).is_some_and(|c| c.is_channel);
+    let channel_title = if is_channel_post {
+        s.sidebar.chats.get(&chat_id).map(|c| c.title.clone()).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let is_out = msg.is_outgoing && !is_channel_post;
+    let is_video_note = msg.media_kind.as_deref() == Some("video_note");
+    let is_video = !is_video_note && msg.media_kind.as_deref() == Some("video");
+    let is_voice = msg.media_kind.as_deref() == Some("voice");
+    let is_sticker = msg.media_kind.as_deref() == Some("sticker");
+    let is_doc = !is_video
+        && !is_video_note
+        && !is_voice
+        && !is_sticker
+        && (msg.media_kind.as_deref() == Some("document") || msg.file_name.is_some());
+    let has_photo = !is_doc
+        && !is_video
+        && !is_video_note
+        && !is_voice
+        && !is_sticker
+        && (msg.photo_file_id.is_some() || msg.photo_path.is_some());
     let single_emoji = !has_photo
         && !is_doc
         && !is_video
+        && !is_video_note
+        && !is_voice
+        && !is_sticker
         && msg.reply_to_message_id.is_none()
         && is_single_emoji(&msg.text);
     let animated_emoji_px = if single_emoji {
@@ -44,7 +63,7 @@ pub fn message_bubble_block(
     let video_only = is_video
         && msg.text.is_empty()
         && msg.reply_to_message_id.is_none();
-    let media_only = photo_only || video_only;
+    let media_only = photo_only || video_only || is_video_note || is_sticker;
     let photo_with_caption = has_photo && !photo_only;
     let bubble_fill = if is_out {
         Color::srgb_u8(0x1E, 0x5A, 0x8A)
@@ -75,7 +94,11 @@ pub fn message_bubble_block(
         );
     }
     if media_only {
-        bubble = bubble.clip_rounded(12.0);
+        if is_video_note {
+            bubble = bubble.radius(100.0);
+        } else if !is_sticker {
+            bubble = bubble.clip_rounded(12.0);
+        }
     } else if emoji_only_animated {
         bubble = bubble.px(4.0).py(2.0).gap(4.0);
     } else if photo_with_caption {
@@ -104,13 +127,28 @@ pub fn message_bubble_block(
     let ts = format::format_time(msg.date);
     let meta_font = rune::TextStyle::new(11.0, 400.0);
     let build_meta = || {
-        let mut meta_row = row().gap(4.0).center_y();
+        let mut meta_row = row().gap(5.0).center_y();
+        let meta_color = if photo_only {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xE6)
+        } else {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x7A)
+        };
+        if is_channel_post && msg.view_count > 0 {
+            meta_row = meta_row.child(
+                text(format!("👁 {}", msg.view_count))
+                    .font(meta_font)
+                    .color(meta_color),
+            );
+        }
+        if is_channel_post && !msg.author_signature.is_empty() {
+            meta_row = meta_row.child(
+                text(format!("{},", msg.author_signature))
+                    .font(meta_font)
+                    .color(meta_color),
+            );
+        }
         if !ts.is_empty() {
-            meta_row = meta_row.child(text(ts.clone()).font(meta_font).color(if photo_only {
-                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xE6)
-            } else {
-                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x7A)
-            }));
+            meta_row = meta_row.child(text(ts.clone()).font(meta_font).color(meta_color));
         }
         if is_out {
             let sending = msg_id < 0;
@@ -247,11 +285,87 @@ pub fn message_bubble_block(
         bubble = bubble.child(frame);
     }
 
+    if is_video_note {
+        let size = 200.0;
+        let inner = if let Some(p) = s.media.inline_videos.get(&msg_id) {
+            el().size(size, size).video(p, SurfaceFit::Fill)
+        } else if let Some(path) = &msg.photo_path
+            && let Some(decoded) = s.media.images.get(path, false)
+        {
+            el().size(size, size).pixels_fit(&decoded.pixels, SurfaceFit::Fill)
+        } else {
+            el().size(size, size)
+                .fill(Color::srgb_u8(0x16, 0x19, 0x21))
+                .center()
+                .child(text("Кружок").font(type_::LABEL).color(t.text_secondary))
+        };
+        let dur_lbl = msg
+            .duration
+            .filter(|d| *d > 0)
+            .map(|d| format!("{:02}:{:02}", d / 60, d % 60))
+            .unwrap_or_else(|| "0:00".into());
+        let note_el = el()
+            .key(format!("video-note-{msg_id}"))
+            .size(size, size)
+            .radius(size / 2.0)
+            .clip_rounded(size / 2.0)
+            .border(2.0, if is_out { tg_blue().alpha(0.6) } else { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A) })
+            .role("button")
+            .label("Смотреть видеосообщение")
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                s.open_video_for_message(chat_id, msg_id, tx);
+            })
+            .child(inner)
+            .child(
+                el().absolute(10.0, size - 28.0)
+                    .px(7.0)
+                    .h(18.0)
+                    .radius(9.0)
+                    .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x8A))
+                    .center()
+                    .child(text(dur_lbl).font(TextStyle::new(10.5, 600.0)).color(Color::WHITE)),
+            );
+        bubble = bubble.child(note_el);
+    }
+
+    if is_sticker {
+        let sticker_size = 156.0;
+        let sticker_el = if msg.sticker_is_tgs
+            && let Some(p) = &msg.sticker_path
+            && let Some(px) = s.media.emoji_anims.pixels(p)
+        {
+            el().size(sticker_size, sticker_size).pixels_fit(px, SurfaceFit::Fit)
+        } else if let Some(p) = &msg.sticker_path
+            && let Some(decoded) = s.media.images.get(p, false)
+        {
+            el().size(sticker_size, sticker_size).pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+        } else if let Some(p) = &msg.photo_path
+            && let Some(decoded) = s.media.images.get(p, false)
+        {
+            el().size(sticker_size, sticker_size).pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+        } else {
+            let em = if msg.text.is_empty() { "🙂" } else { msg.text.as_str() };
+            el().size(96.0, 96.0)
+                .center()
+                .child(text(em.to_string()).font(TextStyle::new(48.0, 400.0)).color(t.text))
+        };
+        bubble = bubble.child(sticker_el);
+    }
+
     let mut body = if photo_with_caption {
         col().w_full().px(12.0).py(8.0).gap(4.0)
     } else {
         col().gap(4.0)
     };
+
+    if is_channel_post && !media_only && !channel_title.is_empty() {
+        body = body.child(
+            text(channel_title.clone())
+                .font(TextStyle::new(12.5, 600.0))
+                .color(tg_blue())
+                .truncate(),
+        );
+    }
 
     if let Some(rid) = msg.reply_to_message_id {
         let target = list.iter().find(|m| m.id == rid);
@@ -331,7 +445,139 @@ pub fn message_bubble_block(
         );
     }
 
-    if !is_video && let Some(fname) = &msg.file_name {
+    if is_voice {
+        let is_active = s
+            .media
+            .active_voice
+            .as_ref()
+            .is_some_and(|(cid, mid, _)| *cid == chat_id && *mid == msg_id);
+        let is_playing = s
+            .media
+            .active_voice
+            .as_ref()
+            .is_some_and(|(cid, mid, p)| *cid == chat_id && *mid == msg_id && p.is_playing());
+        let dur_s = msg.duration.unwrap_or(0).max(0);
+        let cur_s = if is_active {
+            s.media
+                .active_voice
+                .as_ref()
+                .map(|(_, _, p)| p.time() as i32)
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let shown_s = if is_active { cur_s } else { dur_s };
+        let dur_lbl = format!("{:02}:{:02}", shown_s / 60, shown_s % 60);
+        let progress = if is_active && dur_s > 0 {
+            (cur_s as f32 / dur_s as f32).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let rate = if s.media.voice_rate > 0.1 {
+            s.media.voice_rate
+        } else {
+            1.0
+        };
+        let rate_lbl = if (rate - 1.5).abs() < 0.05 {
+            "1.5×"
+        } else if (rate - 2.0).abs() < 0.05 {
+            "2×"
+        } else {
+            "1×"
+        };
+        let bar_count = 24usize;
+        let mut bars = row().gap(2.0).h(22.0).center_y();
+        for i in 0..bar_count {
+            let frac = i as f32 / bar_count as f32;
+            let amp = if !msg.waveform.is_empty() {
+                let idx = (i * msg.waveform.len()) / bar_count;
+                (msg.waveform[idx] as f32 / 31.0).clamp(0.18, 1.0)
+            } else {
+                0.35 + ((i * 7 % 5) as f32) * 0.12
+            };
+            let h = (amp * 20.0).max(4.0);
+            let bar_color = if frac <= progress && is_active {
+                Color::WHITE
+            } else if is_out {
+                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x55)
+            } else {
+                tg_blue().alpha(0.55)
+            };
+            bars = bars.child(el().w(2.5).h(h).radius(1.25).fill(bar_color));
+        }
+        let play_btn = el()
+            .key(format!("voice-play-{msg_id}"))
+            .role("button")
+            .label(if is_playing { "Пауза" } else { "Воспроизвести голосовое" })
+            .size(38.0, 38.0)
+            .radius(19.0)
+            .fill(if is_out {
+                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x26)
+            } else {
+                tg_blue()
+            })
+            .press_scale(0.92)
+            .motion(motion::SNAPPY)
+            .center()
+            .on_press(move |s: &mut State| s.toggle_voice_note(chat_id, msg_id))
+            .child(if is_playing {
+                row()
+                    .gap(3.0)
+                    .center()
+                    .child(el().w(2.5).h(12.0).radius(1.25).fill(Color::WHITE))
+                    .child(el().w(2.5).h(12.0).radius(1.25).fill(Color::WHITE))
+            } else {
+                el().size(13.0, 13.0).shape(Shape::new().stroke_svg(
+                    "M3.0 1.5 L11.5 6.5 L3.0 11.5 Z",
+                    1.6,
+                    LineCap::Round,
+                    Color::WHITE,
+                ))
+            });
+        let speed_pill = el()
+            .key(format!("voice-speed-{msg_id}"))
+            .role("button")
+            .label("Скорость голосового")
+            .px(6.0)
+            .h(18.0)
+            .radius(9.0)
+            .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x26))
+            .center()
+            .on_press(|s: &mut State| s.cycle_voice_speed())
+            .child(
+                text(rate_lbl)
+                    .font(TextStyle::new(10.0, 600.0))
+                    .color(Color::WHITE),
+            );
+        body = body.child(
+            row()
+                .key(format!("voice-{render_key}"))
+                .gap(10.0)
+                .pr(4.0)
+                .py(2.0)
+                .center_y()
+                .child(play_btn)
+                .child(
+                    col()
+                        .gap(4.0)
+                        .child(bars)
+                        .child(
+                            row()
+                                .gap(6.0)
+                                .center_y()
+                                .child(
+                                    text(dur_lbl)
+                                        .font(TextStyle::new(11.0, 500.0))
+                                        .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xB8)),
+                                )
+                                .child(speed_pill),
+                        ),
+                ),
+        );
+    }
+
+    if !is_video && !is_video_note && !is_voice && !is_sticker && let Some(fname) = &msg.file_name {
         let fsize = msg
             .file_size
             .map(format::format_size)
@@ -400,6 +646,9 @@ pub fn message_bubble_block(
     let inline_meta = !photo_only
         && !has_photo
         && !is_video
+        && !is_video_note
+        && !is_voice
+        && !is_sticker
         && !is_doc
         && !single_emoji
         && !emoji_only_animated
@@ -407,6 +656,42 @@ pub fn message_bubble_block(
         && !msg.text.contains('\n')
         && msg.text.chars().count() <= 46
         && (!ts.is_empty() || is_out);
+
+    let msg_text_el = |fg: Color| {
+        if !msg.entities.is_empty() {
+            let (display_text, spans, links) = crate::markdown::entities_to_rich(
+                msg_id,
+                &msg.text,
+                &msg.entities,
+                tg_blue(),
+                fg,
+                &s.chat.revealed_spoilers,
+            );
+            let mut r = rune::rich(display_text, spans)
+                .font(TextStyle::new(13.5, 400.0))
+                .color(fg);
+            if !links.is_empty() {
+                for lk in links {
+                    r = r.link(lk);
+                }
+                r = r.on_link(|s: &mut State, id: &str, tx: &mut rune::Tx| {
+                    if let Some(url) = id.strip_prefix("url:") {
+                        let _ = tx.open_url(url);
+                    } else if let Some(rest) = id.strip_prefix("spoiler:")
+                        && let Some((mid, off)) = rest.split_once(':')
+                        && let (Ok(mid), Ok(off)) = (mid.parse::<i64>(), off.parse::<usize>())
+                    {
+                        s.chat.revealed_spoilers.insert((mid, off));
+                    }
+                });
+            }
+            r
+        } else {
+            text(msg.text.clone())
+                .font(TextStyle::new(13.5, 400.0))
+                .color(fg)
+        }
+    };
 
     if let Some(px) = animated_emoji_px {
         body = body.child(
@@ -421,20 +706,12 @@ pub fn message_bubble_block(
             row()
                 .gap(8.0)
                 .items_end()
-                .child(
-                    text(msg.text.clone())
-                        .font(TextStyle::new(13.5, 400.0))
-                        .color(t.text),
-                )
+                .child(msg_text_el(t.text))
                 .child(build_meta()),
         );
-    } else if !msg.text.is_empty() {
-        body = body.child(
-            text(msg.text.clone())
-                .font(TextStyle::new(13.5, 400.0))
-                .color(t.text),
-        );
-    } else if !has_photo && !is_video && msg.file_name.is_none() {
+    } else if !msg.text.is_empty() && !is_sticker {
+        body = body.child(msg_text_el(t.text));
+    } else if !has_photo && !is_video && !is_video_note && !is_voice && !is_sticker && msg.file_name.is_none() {
         let fallback = msg
             .media_kind
             .clone()
@@ -446,8 +723,113 @@ pub fn message_bubble_block(
         );
     }
 
+    if let Some(lp) = &msg.link_preview {
+        let accent = if is_out {
+            Color::srgb_u8(0xA8, 0xE0, 0xFF)
+        } else {
+            tg_blue()
+        };
+        let lp_bg = if is_out {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12)
+        } else {
+            Color::srgba_u8(0x2A, 0xAB, 0xEE, 0x10)
+        };
+        let mut lp_col = col().gap(3.0).grow(1.0).shrink();
+        if !lp.site_name.is_empty() {
+            lp_col = lp_col.child(
+                text(lp.site_name.clone())
+                    .font(TextStyle::new(11.5, 600.0))
+                    .color(accent)
+                    .truncate(),
+            );
+        }
+        if !lp.title.is_empty() {
+            lp_col = lp_col.child(
+                text(lp.title.clone())
+                    .font(TextStyle::new(12.5, 600.0))
+                    .color(t.text)
+                    .truncate(),
+            );
+        }
+        if !lp.description.is_empty() {
+            lp_col = lp_col.child(
+                text(lp.description.clone())
+                    .font(TextStyle::new(12.0, 400.0))
+                    .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xCC))
+                    .wrap(),
+            );
+        }
+        if let Some(p) = &lp.photo_path
+            && let Some(decoded) = s.media.images.get(p, false)
+        {
+            let (lw, lh) = s.media.images.fit_size(p, 380.0, 210.0);
+            lp_col = lp_col.child(
+                el().mt(3.0)
+                    .size(lw, lh)
+                    .radius(8.0)
+                    .clip_rounded(8.0)
+                    .pixels_fit(&decoded.pixels, SurfaceFit::Fill),
+            );
+        }
+        let open_url = lp.url.clone();
+        body = body.child(
+            row()
+                .key(format!("link-preview-{render_key}"))
+                .role("button")
+                .label(format!("Открыть {}", lp.site_name))
+                .max_w(400.0)
+                .mt(2.0)
+                .gap(8.0)
+                .px(8.0)
+                .py(6.0)
+                .radius(8.0)
+                .fill(lp_bg)
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A))
+                .motion(motion::SNAPPY)
+                .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
+                    let _ = tx.open_url(&open_url);
+                })
+                .child(el().w(2.5).h_full().min_h(32.0).radius(1.25).fill(accent))
+                .child(lp_col),
+        );
+    }
+
     if !media_only && !inline_meta && (!ts.is_empty() || is_out) {
         body = body.child(row().w_full().justify_end().child(build_meta()));
+    }
+    if is_channel_post {
+        let comment_lbl = if msg.reply_count > 0 {
+            format!("{} коммент.", msg.reply_count)
+        } else {
+            "Прокомментировать".into()
+        };
+        let comment_bar = row()
+            .key(format!("ch-comment-{render_key}"))
+            .role("button")
+            .label("Прокомментировать публикацию")
+            .w_full()
+            .h(32.0)
+            .px(4.0)
+            .pt(4.0)
+            .gap(6.0)
+            .center_y()
+            .justify_between()
+            .border_sides([1.0, 0.0, 0.0, 0.0], Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
+            .on_press(move |s: &mut State| s.open_channel_comments(chat_id, msg_id))
+            .child(
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .child(text("💬").font(TextStyle::new(12.0, 400.0)).color(tg_blue()))
+                    .child(
+                        text(comment_lbl)
+                            .font(TextStyle::new(12.5, 500.0))
+                            .color(tg_blue()),
+                    ),
+            )
+            .child(text("›").font(TextStyle::new(15.0, 500.0)).color(tg_blue().alpha(0.7)));
+        body = body.child(comment_bar);
     }
     if !media_only {
         bubble = bubble.child(body);
@@ -463,7 +845,37 @@ pub fn message_bubble_block(
             .transition(Transition::opacity())
             .motion(motion::SNAPPY);
     }
-    block = block.child(bubble);
+    block = block.child(if is_channel_post {
+        row()
+            .gap(6.0)
+            .items_end()
+            .child(bubble)
+            .child(
+                el().key(format!("ch-fwd-{render_key}"))
+                    .role("button")
+                    .label("Переслать пост")
+                    .size(28.0, 28.0)
+                    .radius(14.0)
+                    .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xB8))
+                    .hover(Color::srgba_u8(0x2A, 0xAB, 0xEE, 0x35))
+                    .press_scale(0.9)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        s.chat.forward_draft = Some((chat_id, vec![msg_id]));
+                    })
+                    .child(
+                        el().size(13.0, 13.0).shape(Shape::new().stroke_svg(
+                            "M3.0 9.5 Q4.0 4.5 10.5 4.5 L8.0 2.0 M10.5 4.5 L8.0 7.0",
+                            1.5,
+                            LineCap::Round,
+                            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xCC),
+                        )),
+                    ),
+            )
+    } else {
+        bubble
+    });
 
     if !msg.reactions.is_empty() {
         let mut rrow = row()
@@ -558,7 +970,14 @@ fn video_preview_block(s: &State, chat_id: i64, msg: &ChatMessage) -> El {
         (None, Some(sz)) => sz,
         (None, None) => "Видео".into(),
     };
-    let (pw, ph, inner) = if let Some(path) = &msg.photo_path
+    let (pw, ph, inner) = if let Some(p) = s.media.inline_videos.get(&msg_id) {
+        let (pw, ph) = if let Some(path) = &msg.photo_path {
+            s.media.images.fit_size(path, 440.0, 300.0)
+        } else {
+            (400.0, 225.0)
+        };
+        (pw, ph, el().size(pw, ph).video(p, SurfaceFit::Fill))
+    } else if let Some(path) = &msg.photo_path
         && let Some(decoded) = s.media.images.get(path, false)
     {
         let (pw, ph) = s.media.images.fit_size(path, 440.0, 300.0);

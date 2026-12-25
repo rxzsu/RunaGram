@@ -34,6 +34,23 @@ impl State {
                         need_photo = true;
                     }
                 }
+                if let Some(lp) = msg.link_preview.as_mut()
+                    && lp.photo_file_id == Some(file_id)
+                {
+                    lp.photo_path = Some(path.clone());
+                    need_photo = true;
+                }
+                if msg.voice_file_id == Some(file_id) {
+                    msg.voice_path = Some(path.clone());
+                }
+                if msg.sticker_file_id == Some(file_id) {
+                    msg.sticker_path = Some(path.clone());
+                    if msg.sticker_is_tgs {
+                        self.media.emoji_anims.ensure_playing(path);
+                    } else {
+                        self.media.images.request(path.clone(), false);
+                    }
+                }
             }
         }
         if need_photo {
@@ -90,6 +107,30 @@ impl State {
         for cid in matched_wp_chats {
             self.media.chat_wallpaper_paths.insert(cid, path.clone());
             self.media.images.request(path.clone(), false);
+        }
+        let matched_custom: Vec<i64> = self
+            .media
+            .custom_emoji_files
+            .iter()
+            .filter(|(_, fid)| **fid == file_id)
+            .map(|(cid, _)| *cid)
+            .collect();
+        for cid in matched_custom {
+            self.media.custom_emoji_paths.insert(cid, path.clone());
+            self.media.emoji_anims.ensure_playing(path);
+        }
+        let mut ready_inline_vids: Vec<(i64, PathBuf)> = Vec::new();
+        for msgs in self.chat.messages.values() {
+            for m in msgs {
+                if m.video_file_id == Some(file_id)
+                    && matches!(m.media_kind.as_deref(), Some("video" | "video_note"))
+                {
+                    ready_inline_vids.push((m.id, path.clone()));
+                }
+            }
+        }
+        for (mid, vp) in ready_inline_vids {
+            self.ensure_inline_video(mid, &vp);
         }
         if self.media.pending_open_files.remove(&file_id) {
             let _ = open_path(path);
@@ -151,6 +192,7 @@ impl State {
                     if let Some(td) = &self.td {
                         td.load_chats(50);
                         td.get_me();
+                        td.get_installed_backgrounds(true);
                     }
                 }
                 AuthStateEvent::Closed => {
@@ -471,6 +513,13 @@ impl State {
                         self.request_file(fid, 12);
                     }
                 }
+                if let Some(lp) = &msg.link_preview {
+                    if let Some(p) = &lp.photo_path {
+                        self.media.images.request(p.clone(), false);
+                    } else if let Some(fid) = lp.photo_file_id {
+                        self.request_file(fid, 8);
+                    }
+                }
                 let entry = self.chat.messages.entry(chat_id).or_default();
                 if let Some(existing) = entry.iter_mut().find(|m| m.id == msg.id) {
                     *existing = msg;
@@ -683,6 +732,34 @@ impl State {
                     self.media.upload_progress.insert(file_id, progress);
                 }
             }
+            TdEvent::DefaultBackgroundFill(rgb) => {
+                self.media.default_wallpaper_rgb = Some(rgb);
+            }
+            TdEvent::InstalledBackgrounds(list) => {
+                for bg in &list {
+                    if let Some(fid) = bg.file_id
+                        && bg.path.as_ref().is_none_or(|p| !p.exists())
+                    {
+                        self.request_file(fid, 4);
+                    } else if let Some(p) = &bg.path {
+                        self.media.images.request(p.clone(), false);
+                    }
+                }
+                self.media.installed_backgrounds = list;
+            }
+            TdEvent::CustomEmojiStickers(items) => {
+                for (cid, fid, path) in items {
+                    self.media.custom_emoji_files.insert(cid, fid);
+                    if let Some(p) = path
+                        && p.exists()
+                    {
+                        self.media.custom_emoji_paths.insert(cid, p.clone());
+                        self.media.emoji_anims.ensure_playing(&p);
+                    } else {
+                        self.request_file(fid, 8);
+                    }
+                }
+            }
             TdEvent::ChatBackground {
                 chat_id,
                 file_id,
@@ -718,6 +795,26 @@ impl State {
             TdEvent::ProxyActive(active) => {
                 self.proxy.active = active;
                 self.proxy.loaded = true;
+            }
+            TdEvent::ChatEventLogLoaded { chat_id, events } => {
+                self.profile.event_log.insert(chat_id, events);
+            }
+            TdEvent::ChannelStatsLoaded { chat_id, stats } => {
+                self.profile.channel_stats.insert(chat_id, stats);
+            }
+            TdEvent::MessageThreadLoaded {
+                chat_id,
+                message_id,
+                thread_id,
+                messages,
+            } => {
+                if let Some((orig_c, orig_m, tid, list)) = self.chat.comments_thread.as_mut()
+                    && *orig_m == message_id
+                {
+                    *orig_c = chat_id;
+                    *tid = thread_id;
+                    *list = messages;
+                }
             }
             TdEvent::Error(err) => {
                 self.status_hint = err;

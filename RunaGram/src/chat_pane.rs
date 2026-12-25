@@ -48,17 +48,32 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
     } else {
         el().size(0.0, 0.0)
     };
+    let is_channel = s.sidebar.chats.get(&chat_id).is_some_and(|c| c.is_channel);
     let status_info = s
         .chat
         .chat_actions
         .get(&chat_id)
         .map(|a| (a.clone(), true))
         .or_else(|| {
-            s.sidebar.chats
-                .get(&chat_id)
-                .and_then(|c| c.user_id)
-                .and_then(|uid| s.profile.user_statuses.get(&uid))
-                .map(|st| (st.clone(), st == "в сети"))
+            if is_channel {
+                let count = s
+                    .profile
+                    .group_full_profiles
+                    .get(&chat_id)
+                    .map(|g| g.member_count)
+                    .unwrap_or(0);
+                if count > 0 {
+                    Some((format!("{count} подписчиков"), false))
+                } else {
+                    Some(("Канал".into(), false))
+                }
+            } else {
+                s.sidebar.chats
+                    .get(&chat_id)
+                    .and_then(|c| c.user_id)
+                    .and_then(|uid| s.profile.user_statuses.get(&uid))
+                    .map(|st| (st.clone(), st == "в сети"))
+            }
         });
     let header_meta = if let Some((sub, accent)) = status_info {
         col()
@@ -413,8 +428,15 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
 
     let composer_field = text_input(&s.chat.composer, type_::BODY)
         .key("composer-input")
-        .label("Сообщение")
-        .placeholder("Написать сообщение…", t.text_secondary)
+        .label(if is_channel { "Публикация" } else { "Сообщение" })
+        .placeholder(
+            if is_channel {
+                "Публикация"
+            } else {
+                "Написать сообщение…"
+            },
+            t.text_secondary,
+        )
         .color(t.text)
         .w_full()
         .on_edit(|s: &mut State| {
@@ -479,19 +501,112 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 }
             });
         });
-    let composer = row()
+    let emoji_btn = el()
+        .key("emoji-btn")
+        .role("button")
+        .label("Эмодзи")
+        .size(42.0, 42.0)
+        .radius(21.0)
+        .continuous_corners()
+        .backdrop_blur(glass_bar)
+        .fill(if s.chat.emoji_picker_open {
+            tg_blue().alpha(0.32)
+        } else {
+            glass_fill
+        })
+        .border(1.0, glass_border)
+        .shadow(10.0, 24.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
+        .hover(Color::srgba_u8(0x1F, 0x22, 0x2D, 0x8C))
+        .press_scale(0.92)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(text("☺").font(rune::TextStyle::new(19.0, 500.0)).color(t.text_secondary))
+        .on_press(|s: &mut State| s.chat.emoji_picker_open = !s.chat.emoji_picker_open);
+    let mut composer = row()
         .key("composer-row")
         .w_full()
         .gap(8.0)
         .items_end()
         .child(attach_btn)
-        .child(composer_box)
-        .child(send_btn);
+        .child(emoji_btn)
+        .child(composer_box);
+    if is_channel {
+        let silent = s.chat.silent_send;
+        composer = composer.child(
+            el().key("channel-silent-btn")
+                .role("button")
+                .label(if silent {
+                    "Отправка без звука"
+                } else {
+                    "Отправка со звуком"
+                })
+                .size(42.0, 42.0)
+                .radius(21.0)
+                .continuous_corners()
+                .backdrop_blur(glass_bar)
+                .fill(if silent {
+                    tg_blue().alpha(0.26)
+                } else {
+                    glass_fill
+                })
+                .border(1.0, glass_border)
+                .shadow(10.0, 24.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
+                .hover(Color::srgba_u8(0x1F, 0x22, 0x2D, 0x8C))
+                .press_scale(0.92)
+                .motion(motion::SNAPPY)
+                .center()
+                .on_press(|s: &mut State| s.chat.silent_send = !s.chat.silent_send)
+                .child(
+                    text(if silent { "🔕" } else { "🔔" })
+                        .font(rune::TextStyle::new(16.0, 400.0))
+                        .color(if silent { tg_blue() } else { t.text_secondary }),
+                ),
+        );
+    }
+    let composer = composer.child(send_btn);
 
     let mut bottom_overlay = col()
         .key("bottom-glass-overlay")
         .pin(Some(14.0), None, Some(14.0), Some(12.0))
         .gap(8.0);
+    if s.chat.emoji_picker_open {
+        let emojis = [
+            "👍", "❤️", "🔥", "😂", "😮", "😢", "👏", "🎉",
+            "😍", "😎", "🤔", "🙏", "💯", "✨", "🚀", "👀",
+            "😄", "😉", "🥳", "😅", "😇", "🤝", "💪", "⚡",
+        ];
+        let mut grid = row()
+            .key("emoji-picker-grid")
+            .w(284.0)
+            .gap(4.0)
+            .wrap()
+            .padding(8.0)
+            .radius(16.0)
+            .continuous_corners()
+            .backdrop_blur(glass_bar)
+            .fill(glass_fill)
+            .border(1.0, glass_border)
+            .shadow(10.0, 26.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x4E));
+        for em in emojis {
+            grid = grid.child(
+                el().key(format!("ep-{em}"))
+                    .role("button")
+                    .label(format!("Вставить {em}"))
+                    .size(30.0, 30.0)
+                    .radius(8.0)
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                    .press_scale(0.86)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        s.insert_emoji_in_composer(em);
+                        s.chat.emoji_picker_open = false;
+                    })
+                    .child(text(em).font(rune::TextStyle::new(16.0, 400.0)).color(Color::WHITE)),
+            );
+        }
+        bottom_overlay = bottom_overlay.child(grid);
+    }
     if !s.chat.pending_attachments.is_empty() {
         let mut att_row = row()
             .key("pending-attachments-row")
@@ -627,12 +742,24 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 .pixels_fit(&decoded.pixels, SurfaceFit::Fill)
         });
 
+    let base_bg = s
+        .media
+        .default_wallpaper_rgb
+        .map(|rgb| {
+            Color::srgb_u8(
+                ((rgb >> 16) & 0xFF) as u8,
+                ((rgb >> 8) & 0xFF) as u8,
+                (rgb & 0xFF) as u8,
+            )
+        })
+        .unwrap_or_else(|| Color::srgb_u8(0x0D, 0x0D, 0x11));
+
     let mut pane_el = el()
         .key(format!("pane-{chat_id}"))
         .grow(1.0)
         .h_full()
         .min_h(0.0)
-        .fill(Color::srgb_u8(0x0D, 0x0D, 0x11))
+        .fill(base_bg)
         .transition(Transition::opacity())
         .motion(motion::SNAPPY);
     if let Some(wp) = wallpaper_layer {
