@@ -68,7 +68,9 @@ jobs:
             cargo-windows-
 
       - name: Cargo check
-        run: cargo check --manifest-path RunaGram/Cargo.toml
+        env:
+          RUSTFLAGS: "-Awarnings"
+        run: cargo check --manifest-path RunaGram/Cargo.toml --quiet
 
   release:
     name: Release Windows x64
@@ -115,7 +117,9 @@ jobs:
             cargo-release-windows-
 
       - name: Build release binary
-        run: cargo build --manifest-path RunaGram/Cargo.toml --release
+        env:
+          RUSTFLAGS: "-Awarnings"
+        run: cargo build --manifest-path RunaGram/Cargo.toml --release --quiet
 
       - name: Download latest prebuilt TDLib (with SHA256 check)
         shell: pwsh
