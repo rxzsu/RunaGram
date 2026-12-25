@@ -1,12 +1,10 @@
 use crate::format;
-use crate::state::{State, tg_blue};
+use crate::state::{State, is_single_emoji, tg_blue};
 use crate::tdlib::ChatMessage;
 use rune::tok::{Theme, motion, type_};
 use rune::{
-    Color, El, LineCap, Shape, SurfaceFit, TextEdit, TextStyle, Transition, col, el, row, text,
+    Color, El, LineCap, Shape, SurfaceFit, TextStyle, Transition, col, el, row, text,
 };
-
-const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "🔥", "😂", "😮", "😢"];
 
 pub fn message_bubble_block(
     s: &State,
@@ -19,18 +17,34 @@ pub fn message_bubble_block(
 ) -> El {
     let msg_id = msg.id;
     let render_key = s.chat.stable_msg_keys.get(&msg_id).copied().unwrap_or(msg_id);
-    let msg_text_copy = msg.text.clone();
     let is_out = msg.is_outgoing;
-    let is_selected = s.chat.selected_msg == Some(msg_id);
     let is_video = msg.media_kind.as_deref() == Some("video");
     let is_doc =
         !is_video && (msg.media_kind.as_deref() == Some("document") || msg.file_name.is_some());
     let has_photo =
         !is_doc && !is_video && (msg.photo_file_id.is_some() || msg.photo_path.is_some());
+    let single_emoji = !has_photo
+        && !is_doc
+        && !is_video
+        && msg.reply_to_message_id.is_none()
+        && is_single_emoji(&msg.text);
+    let animated_emoji_px = if single_emoji {
+        s.media
+            .animated_emoji_paths
+            .get(msg.text.trim())
+            .and_then(|p| s.media.emoji_anims.pixels(p))
+    } else {
+        None
+    };
+    let emoji_only_animated = animated_emoji_px.is_some();
     let photo_only = has_photo
         && msg.text.is_empty()
         && msg.reply_to_message_id.is_none()
         && msg.file_name.is_none();
+    let video_only = is_video
+        && msg.text.is_empty()
+        && msg.reply_to_message_id.is_none();
+    let media_only = photo_only || video_only;
     let photo_with_caption = has_photo && !photo_only;
     let bubble_fill = if is_out {
         Color::srgb_u8(0x1E, 0x5A, 0x8A)
@@ -39,16 +53,12 @@ pub fn message_bubble_block(
     };
     let mut bubble = col()
         .key(format!("msg-{render_key}"))
-        .max_w(520.0)
-        .radius(14.0)
+        .max_w(480.0)
+        .radius(12.0)
         .press_scale(0.985)
         .motion(motion::SNAPPY)
-        .on_press(move |s: &mut State| {
-            s.chat.selected_msg = if s.chat.selected_msg == Some(msg_id) {
-                None
-            } else {
-                Some(msg_id)
-            };
+        .on_secondary_press(move |s: &mut State, pt: rune::PointerPress, _tx: &mut rune::Tx| {
+            s.chat.context_menu = Some((chat_id, msg_id, pt.x, pt.y));
         });
     let is_reply_hl = s
         .chat
@@ -64,8 +74,10 @@ pub fn message_bubble_block(
             },
         );
     }
-    if photo_only {
-        bubble = bubble.clip_rounded(14.0);
+    if media_only {
+        bubble = bubble.clip_rounded(12.0);
+    } else if emoji_only_animated {
+        bubble = bubble.px(4.0).py(2.0).gap(4.0);
     } else if photo_with_caption {
         bubble = bubble
             .clip_rounded(14.0)
@@ -78,9 +90,9 @@ pub fn message_bubble_block(
             });
     } else {
         bubble = bubble
-            .px(10.0)
-            .py(8.0)
-            .gap(4.0)
+            .px(9.0)
+            .py(5.0)
+            .gap(3.0)
             .fill(bubble_fill)
             .hover(if is_out {
                 Color::srgb_u8(0x23, 0x67, 0x9C)
@@ -90,18 +102,22 @@ pub fn message_bubble_block(
     }
 
     let ts = format::format_time(msg.date);
+    let meta_font = rune::TextStyle::new(11.0, 400.0);
     let build_meta = || {
-        let mut meta_row = row().gap(5.0).center_y();
+        let mut meta_row = row().gap(4.0).center_y();
         if !ts.is_empty() {
-            meta_row = meta_row.child(text(ts.clone()).font(type_::LABEL).color(if photo_only {
+            meta_row = meta_row.child(text(ts.clone()).font(meta_font).color(if photo_only {
                 Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xE6)
             } else {
-                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x80)
+                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x7A)
             }));
         }
         if is_out {
-            let read = last_read_outbox >= msg_id;
-            let check_color = if read {
+            let sending = msg_id < 0;
+            let read = msg_id > 0 && last_read_outbox >= msg_id;
+            let check_color = if sending {
+                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x55)
+            } else if read {
                 if photo_only {
                     Color::srgb_u8(0x74, 0xD0, 0xFF)
                 } else {
@@ -145,9 +161,45 @@ pub fn message_bubble_block(
         if photo_only {
             let mut frame = el()
                 .size(pw, ph)
-                .radius(14.0)
-                .clip_rounded(14.0)
+                .radius(12.0)
+                .clip_rounded(12.0)
                 .child(photo_el);
+            let upload_pct = if msg_id < 0 {
+                Some(
+                    msg.photo_file_id
+                        .and_then(|fid| s.media.upload_progress.get(&fid).copied())
+                        .unwrap_or(0.0),
+                )
+            } else {
+                msg.photo_file_id
+                    .and_then(|fid| s.media.upload_progress.get(&fid).copied())
+            };
+            if let Some(pct) = upload_pct {
+                let pct_int = (pct * 100.0).round() as u32;
+                let lbl = if pct_int > 0 {
+                    format!("{pct_int}%")
+                } else {
+                    "…".into()
+                };
+                frame = frame.child(
+                    el().absolute(0.0, 0.0)
+                        .w_full()
+                        .h_full()
+                        .center()
+                        .child(
+                            el().size(48.0, 48.0)
+                                .radius(24.0)
+                                .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xA8))
+                                .border(2.0, tg_blue())
+                                .center()
+                                .child(
+                                    text(lbl)
+                                        .font(TextStyle::new(11.5, 600.0))
+                                        .color(Color::WHITE),
+                                ),
+                        ),
+                );
+            }
             if !ts.is_empty() || is_out {
                 frame = frame.child(
                     el().absolute(0.0, 0.0)
@@ -173,7 +225,26 @@ pub fn message_bubble_block(
     }
 
     if is_video {
-        bubble = bubble.child(video_preview_block(s, chat_id, msg));
+        let mut frame = video_preview_block(s, chat_id, msg);
+        if video_only && (!ts.is_empty() || is_out) {
+            frame = frame.child(
+                el().absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .padding(8.0)
+                    .justify_end()
+                    .items_end()
+                    .child(
+                        el().px(7.0)
+                            .h(20.0)
+                            .radius(10.0)
+                            .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x8A))
+                            .center()
+                            .child(build_meta()),
+                    ),
+            );
+        }
+        bubble = bubble.child(frame);
     }
 
     let mut body = if photo_with_caption {
@@ -226,10 +297,11 @@ pub fn message_bubble_block(
                 .key(format!("reply-quote-{render_key}"))
                 .role("button")
                 .label(format!("Ответ на сообщение от {quote_sender}"))
-                .gap(8.0)
-                .px(8.0)
-                .py(5.0)
-                .radius(8.0)
+                .max_w(196.0)
+                .gap(6.0)
+                .px(7.0)
+                .py(3.5)
+                .radius(6.0)
                 .fill(quote_bg)
                 .hover(quote_hover)
                 .press_scale(0.97)
@@ -238,16 +310,21 @@ pub fn message_bubble_block(
                 .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                     s.jump_to_message(rid, tx);
                 })
-                .child(el().w(3.0).h(28.0).radius(1.5).fill(accent))
+                .child(el().w(2.5).h(26.0).radius(1.25).fill(accent))
                 .child(
                     col()
-                        .gap(1.0)
+                        .gap(0.5)
                         .shrink()
-                        .child(text(quote_sender).font(type_::LABEL).color(accent).truncate())
+                        .child(
+                            text(quote_sender)
+                                .font(TextStyle::new(11.5, 600.0))
+                                .color(accent)
+                                .truncate(),
+                        )
                         .child(
                             text(quote_text)
-                                .font(type_::LABEL)
-                                .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xCC))
+                                .font(TextStyle::new(11.5, 400.0))
+                                .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xD2))
                                 .truncate(),
                         ),
                 ),
@@ -320,20 +397,59 @@ pub fn message_bubble_block(
         );
     }
 
-    if !msg.text.is_empty() {
-        body = body.child(text(msg.text.clone()).font(type_::BODY).color(t.text));
-    } else if !has_photo && msg.file_name.is_none() {
+    let inline_meta = !photo_only
+        && !has_photo
+        && !is_video
+        && !is_doc
+        && !single_emoji
+        && !emoji_only_animated
+        && !msg.text.is_empty()
+        && !msg.text.contains('\n')
+        && msg.text.chars().count() <= 46
+        && (!ts.is_empty() || is_out);
+
+    if let Some(px) = animated_emoji_px {
+        body = body.child(
+            el().key(format!("anim-em-{render_key}"))
+                .size(96.0, 96.0)
+                .pixels_fit(px, SurfaceFit::Fit),
+        );
+    } else if single_emoji {
+        body = body.child(text(msg.text.clone()).font(type_::TITLE).color(t.text));
+    } else if inline_meta {
+        body = body.child(
+            row()
+                .gap(8.0)
+                .items_end()
+                .child(
+                    text(msg.text.clone())
+                        .font(TextStyle::new(13.5, 400.0))
+                        .color(t.text),
+                )
+                .child(build_meta()),
+        );
+    } else if !msg.text.is_empty() {
+        body = body.child(
+            text(msg.text.clone())
+                .font(TextStyle::new(13.5, 400.0))
+                .color(t.text),
+        );
+    } else if !has_photo && !is_video && msg.file_name.is_none() {
         let fallback = msg
             .media_kind
             .clone()
             .unwrap_or_else(|| "Сообщение".into());
-        body = body.child(text(fallback).font(type_::BODY).color(t.text));
+        body = body.child(
+            text(fallback)
+                .font(TextStyle::new(13.5, 400.0))
+                .color(t.text),
+        );
     }
 
-    if !photo_only && (!ts.is_empty() || is_out) {
+    if !media_only && !inline_meta && (!ts.is_empty() || is_out) {
         body = body.child(row().w_full().justify_end().child(build_meta()));
     }
-    if !photo_only {
+    if !media_only {
         bubble = bubble.child(body);
     }
 
@@ -381,7 +497,18 @@ pub fn message_bubble_block(
                     .press_scale(0.9)
                     .motion(motion::SNAPPY)
                     .center()
-                    .child(text(r.emoji.clone()).font(type_::LABEL).color(Color::WHITE))
+                    .child(
+                        if let Some(px) = s
+                            .media
+                            .animated_emoji_paths
+                            .get(r.emoji.as_str())
+                            .and_then(|p| s.media.emoji_anims.pixels(p))
+                        {
+                            el().size(18.0, 18.0).pixels_fit(px, SurfaceFit::Fit)
+                        } else {
+                            text(r.emoji.clone()).font(type_::LABEL).color(Color::WHITE)
+                        },
+                    )
                     .child(
                         text(r.count.to_string()).font(type_::LABEL).color(if chosen {
                             Color::WHITE
@@ -399,69 +526,6 @@ pub fn message_bubble_block(
         } else {
             row().w_full().child(rrow)
         });
-    }
-
-    if is_selected {
-        let mut emoji_bar = row().key(format!("rx-bar-{msg_id}")).gap(4.0);
-        for em in QUICK_REACTIONS {
-            emoji_bar = emoji_bar.child(
-                el().role("button")
-                    .label(format!("Поставить {em}"))
-                    .size(28.0, 28.0)
-                    .radius(14.0)
-                    .fill(t.card)
-                    .hover(t.control_off)
-                    .press_scale(0.86)
-                    .motion(motion::SNAPPY)
-                    .center()
-                    .child(text(em).font(type_::BODY).color(Color::WHITE))
-                    .on_press(move |s: &mut State| {
-                        s.toggle_reaction(chat_id, msg_id, em);
-                        s.chat.selected_msg = None;
-                    }),
-            );
-        }
-
-        let r_text = msg_text_copy.clone();
-        let e_text = msg_text_copy.clone();
-        let p_msg = msg.clone();
-        let mut acts = row()
-            .key(format!("msg-actions-{msg_id}"))
-            .gap(4.0)
-            .transition(Transition::opacity())
-            .motion(motion::SNAPPY)
-            .child(action_pill("Ответить", t, move |s: &mut State| {
-                s.chat.editing = None;
-                s.chat.reply_to = Some((msg_id, r_text.clone()));
-                s.chat.selected_msg = None;
-            }));
-        if is_out && !msg.text.is_empty() {
-            acts = acts.child(action_pill("Изм.", t, move |s: &mut State| {
-                s.chat.reply_to = None;
-                s.chat.editing = Some((msg_id, e_text.clone()));
-                s.chat.composer = TextEdit::new(e_text.clone());
-                s.chat.selected_msg = None;
-            }));
-        }
-        acts = acts
-            .child(action_pill("Закрепить", t, move |s: &mut State| {
-                if let Some(td) = &s.td {
-                    td.pin_chat_message(chat_id, msg_id);
-                }
-                s.chat.pinned_messages.insert(chat_id, p_msg.clone());
-                s.chat.selected_msg = None;
-            }))
-            .child(action_pill("Удалить", t, move |s: &mut State| {
-                if let Some(td) = &s.td {
-                    td.delete_messages(chat_id, vec![msg_id], true);
-                }
-                if let Some(list) = s.chat.messages.get_mut(&chat_id) {
-                    list.retain(|m| m.id != msg_id);
-                }
-                s.chat.selected_msg = None;
-            }));
-
-        block = block.child(emoji_bar).child(acts);
     }
 
     if is_out {
@@ -520,14 +584,6 @@ fn video_preview_block(s: &State, chat_id: i64, msg: &ChatMessage) -> El {
     } else {
         meta_lbl
     };
-    let play_icon = el()
-        .size(22.0, 22.0)
-        .shape(Shape::new().stroke_svg(
-            "M6.0 4.0 L16.5 11.0 L6.0 18.0 Z",
-            1.8,
-            LineCap::Round,
-            Color::WHITE,
-        ));
     el()
         .key(format!("video-preview-{msg_id}"))
         .size(pw, ph)
@@ -538,30 +594,27 @@ fn video_preview_block(s: &State, chat_id: i64, msg: &ChatMessage) -> El {
         .label(format!("Смотреть видео {meta_lbl}"))
         .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
         .motion(motion::SNAPPY)
-        .on_press(move |s: &mut State| s.open_video_for_message(chat_id, msg_id))
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+            s.open_video_for_message(chat_id, msg_id, tx);
+        })
         .child(inner)
         .child(
             el()
-                .absolute((pw - 60.0) / 2.0, (ph - 60.0) / 2.0)
-                .size(60.0, 60.0)
-                .radius(30.0)
-                .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xB8))
-                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x26))
+                .absolute(8.0, 8.0)
+                .px(7.0)
+                .h(20.0)
+                .radius(10.0)
+                .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x8A))
                 .center()
-                .child(play_icon),
-        )
-        .child(
-            el()
-                .absolute(10.0, ph - 34.0)
-                .h(24.0)
-                .px(9.0)
-                .radius(12.0)
-                .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xB8))
-                .center_y()
                 .child(
-                    text(meta_lbl)
-                        .font(TextStyle::new(11.5, 500.0))
-                        .color(Color::WHITE),
+                    text(
+                        msg.duration
+                            .filter(|d| *d > 0)
+                            .map(|d| format!("{:02}:{:02}", d / 60, d % 60))
+                            .unwrap_or_else(|| "Видео".into()),
+                    )
+                    .font(TextStyle::new(11.0, 600.0))
+                    .color(Color::WHITE),
                 ),
         )
 }
@@ -576,19 +629,4 @@ pub fn tg_checkmarks(read: bool, color: Color) -> El {
         Shape::new().stroke_svg("M1.5 6.4 L4.5 9.4 L10.2 3.0", 1.45, LineCap::Round, color)
     };
     el().size(w, 12.0).shape(s)
-}
-
-fn action_pill(label: &'static str, t: Theme, on_press: impl Fn(&mut State) + 'static) -> El {
-    el().role("button")
-        .label(label)
-        .px(9.0)
-        .h(24.0)
-        .radius(12.0)
-        .fill(t.card)
-        .hover(t.control_off)
-        .press_scale(0.93)
-        .motion(motion::SNAPPY)
-        .center()
-        .child(text(label).font(type_::LABEL).color(t.text_secondary))
-        .on_press(on_press)
 }

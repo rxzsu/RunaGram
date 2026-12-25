@@ -214,15 +214,12 @@ impl Runtime {
                     .map(|v| v as c_int);
                 let route = {
                     let map = routes_thread.lock().unwrap_or_else(|e| e.into_inner());
-                    client_id
-                        .and_then(|cid| map.get(&cid).cloned())
-                        .or_else(|| {
-                            if map.len() == 1 {
-                                map.values().next().cloned()
-                            } else {
-                                None
-                            }
-                        })
+                    match client_id {
+                        // Never route a message from a detached/closed client_id into another account!
+                        Some(cid) => map.get(&cid).cloned(),
+                        None if map.len() == 1 => map.values().next().cloned(),
+                        None => None,
+                    }
                 };
                 let Some(route) = route else {
                     continue;

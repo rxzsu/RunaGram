@@ -201,3 +201,217 @@ pub fn format_size(bytes: i64) -> String {
         format!("{:.2} ГБ", b / GB)
     }
 }
+
+/// `(prefix, country_code_len_in_digits, iso2, flag_emoji)` ordered longest-prefix-first
+/// where prefixes overlap (e.g. `77`/`76` Kazakhstan before `7` Russia).
+const PHONE_COUNTRIES: &[(&str, usize, &str, &str)] = &[
+    // 3-digit codes (and overlapping prefixes)
+    ("375", 3, "BY", "🇧🇾"), // Belarus
+    ("380", 3, "UA", "🇺🇦"), // Ukraine
+    ("370", 3, "LT", "🇱🇹"), // Lithuania
+    ("371", 3, "LV", "🇱🇻"), // Latvia
+    ("372", 3, "EE", "🇪🇪"), // Estonia
+    ("373", 3, "MD", "🇲🇩"), // Moldova
+    ("374", 3, "AM", "🇦🇲"), // Armenia
+    ("381", 3, "RS", "🇷🇸"), // Serbia
+    ("382", 3, "ME", "🇲🇪"), // Montenegro
+    ("385", 3, "HR", "🇭🇷"), // Croatia
+    ("386", 3, "SI", "🇸🇮"), // Slovenia
+    ("387", 3, "BA", "🇧🇦"), // Bosnia & Herzegovina
+    ("389", 3, "MK", "🇲🇰"), // North Macedonia
+    ("351", 3, "PT", "🇵🇹"), // Portugal
+    ("352", 3, "LU", "🇱🇺"), // Luxembourg
+    ("353", 3, "IE", "🇮🇪"), // Ireland
+    ("354", 3, "IS", "🇮🇸"), // Iceland
+    ("358", 3, "FI", "🇫🇮"), // Finland
+    ("359", 3, "BG", "🇧🇬"), // Bulgaria
+    ("420", 3, "CZ", "🇨🇿"), // Czechia
+    ("421", 3, "SK", "🇸🇰"), // Slovakia
+    ("212", 3, "MA", "🇲🇦"), // Morocco
+    ("213", 3, "DZ", "🇩🇿"), // Algeria
+    ("216", 3, "TN", "🇹🇳"), // Tunisia
+    ("234", 3, "NG", "🇳🇬"), // Nigeria
+    ("254", 3, "KE", "🇰🇪"), // Kenya
+    ("852", 3, "HK", "🇭🇰"), // Hong Kong
+    ("855", 3, "KH", "🇰🇭"), // Cambodia
+    ("880", 3, "BD", "🇧🇩"), // Bangladesh
+    ("886", 3, "TW", "🇹🇼"), // Taiwan
+    ("960", 3, "MV", "🇲🇻"), // Maldives
+    ("961", 3, "LB", "🇱🇧"), // Lebanon
+    ("962", 3, "JO", "🇯🇴"), // Jordan
+    ("963", 3, "SY", "🇸🇾"), // Syria
+    ("964", 3, "IQ", "🇮🇶"), // Iraq
+    ("965", 3, "KW", "🇰🇼"), // Kuwait
+    ("966", 3, "SA", "🇸🇦"), // Saudi Arabia
+    ("968", 3, "OM", "🇴🇲"), // Oman
+    ("970", 3, "PS", "🇵🇸"), // Palestine
+    ("971", 3, "AE", "🇦🇪"), // UAE
+    ("972", 3, "IL", "🇮🇱"), // Israel
+    ("973", 3, "BH", "🇧🇭"), // Bahrain
+    ("974", 3, "QA", "🇶🇦"), // Qatar
+    ("975", 3, "BT", "🇧🇹"), // Bhutan
+    ("976", 3, "MN", "🇲🇳"), // Mongolia
+    ("977", 3, "NP", "🇳🇵"), // Nepal
+    ("992", 3, "TJ", "🇹🇯"), // Tajikistan
+    ("993", 3, "TM", "🇹🇲"), // Turkmenistan
+    ("994", 3, "AZ", "🇦🇿"), // Azerbaijan
+    ("995", 3, "GE", "🇬🇪"), // Georgia
+    ("996", 3, "KG", "🇰🇬"), // Kyrgyzstan
+    ("998", 3, "UZ", "🇺🇿"), // Uzbekistan
+    // Kazakhstan shares +7 with Russia
+    ("77", 1, "KZ", "🇰🇿"),
+    ("76", 1, "KZ", "🇰🇿"),
+    // 2-digit codes
+    ("20", 2, "EG", "🇪🇬"), // Egypt
+    ("27", 2, "ZA", "🇿🇦"), // South Africa
+    ("30", 2, "GR", "🇬🇷"), // Greece
+    ("31", 2, "NL", "🇳🇱"), // Netherlands
+    ("32", 2, "BE", "🇧🇪"), // Belgium
+    ("33", 2, "FR", "🇫🇷"), // France
+    ("34", 2, "ES", "🇪🇸"), // Spain
+    ("36", 2, "HU", "🇭🇺"), // Hungary
+    ("39", 2, "IT", "🇮🇹"), // Italy
+    ("40", 2, "RO", "🇷🇴"), // Romania
+    ("41", 2, "CH", "🇨🇭"), // Switzerland
+    ("43", 2, "AT", "🇦🇹"), // Austria
+    ("44", 2, "GB", "🇬🇧"), // United Kingdom
+    ("45", 2, "DK", "🇩🇰"), // Denmark
+    ("46", 2, "SE", "🇸🇪"), // Sweden
+    ("47", 2, "NO", "🇳🇴"), // Norway
+    ("48", 2, "PL", "🇵🇱"), // Poland
+    ("49", 2, "DE", "🇩🇪"), // Germany
+    ("51", 2, "PE", "🇵🇪"), // Peru
+    ("52", 2, "MX", "🇲🇽"), // Mexico
+    ("53", 2, "CU", "🇨🇺"), // Cuba
+    ("54", 2, "AR", "🇦🇷"), // Argentina
+    ("55", 2, "BR", "🇧🇷"), // Brazil
+    ("56", 2, "CL", "🇨🇱"), // Chile
+    ("57", 2, "CO", "🇨🇴"), // Colombia
+    ("58", 2, "VE", "🇻🇪"), // Venezuela
+    ("60", 2, "MY", "🇲🇾"), // Malaysia
+    ("61", 2, "AU", "🇦🇺"), // Australia
+    ("62", 2, "ID", "🇮🇩"), // Indonesia
+    ("63", 2, "PH", "🇵🇭"), // Philippines
+    ("64", 2, "NZ", "🇳🇿"), // New Zealand
+    ("65", 2, "SG", "🇸🇬"), // Singapore
+    ("66", 2, "TH", "🇹🇭"), // Thailand
+    ("81", 2, "JP", "🇯🇵"), // Japan
+    ("82", 2, "KR", "🇰🇷"), // South Korea
+    ("84", 2, "VN", "🇻🇳"), // Vietnam
+    ("86", 2, "CN", "🇨🇳"), // China
+    ("90", 2, "TR", "🇹🇷"), // Turkey
+    ("91", 2, "IN", "🇮🇳"), // India
+    ("92", 2, "PK", "🇵🇰"), // Pakistan
+    ("93", 2, "AF", "🇦🇫"), // Afghanistan
+    ("94", 2, "LK", "🇱🇰"), // Sri Lanka
+    ("95", 2, "MM", "🇲🇲"), // Myanmar
+    ("98", 2, "IR", "🇮🇷"), // Iran
+    // 1-digit codes
+    ("1", 1, "US", "🇺🇸"), // US / Canada
+    ("7", 1, "RU", "🇷🇺"), // Russia
+];
+
+/// Return `(iso2, flag_emoji, country_code_len)` for a phone number string.
+pub fn phone_country(raw: &str) -> (&'static str, &'static str, Option<usize>) {
+    let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        return ("", "🌍", None);
+    }
+    for &(prefix, code_len, iso, flag) in PHONE_COUNTRIES {
+        if digits.starts_with(prefix) {
+            return (iso, flag, Some(code_len));
+        }
+    }
+    ("", "🌍", None)
+}
+
+/// Format phone input as `+{code}-xxx-xxx-xx-xx` while mapping the byte cursor position.
+pub fn format_phone_with_cursor(raw: &str, cursor_byte: usize) -> (String, usize) {
+    let clamped = cursor_byte.min(raw.len());
+    let mut digits_before = 0usize;
+    let mut saw_plus_before = false;
+    for (idx, ch) in raw.char_indices() {
+        if idx >= clamped {
+            break;
+        }
+        if ch.is_ascii_digit() {
+            digits_before += 1;
+        } else if ch == '+' && digits_before == 0 {
+            saw_plus_before = true;
+        }
+    }
+
+    let digits: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .take(15)
+        .collect();
+    if digits.is_empty() {
+        let out = if raw.contains('+') { "+" } else { "" }.to_string();
+        let cur = if saw_plus_before && !out.is_empty() {
+            1
+        } else {
+            0
+        };
+        return (out, cur);
+    }
+
+    let mut out = String::with_capacity(digits.len() + 6);
+    out.push('+');
+    let (_, _, code_len) = phone_country(&digits);
+    let Some(code_len) = code_len else {
+        out.push_str(&digits);
+        let target_digits = digits_before.min(digits.len());
+        let cur = if target_digits == 0 && !saw_plus_before {
+            0
+        } else {
+            1 + target_digits
+        };
+        return (out, cur);
+    };
+
+    let split = code_len.min(digits.len());
+    out.push_str(&digits[..split]);
+    let rest = &digits[split..];
+    if !rest.is_empty() {
+        let mut pos = 0usize;
+        let groups: &[usize] = &[3, 3, 2, 2, 2, 3];
+        for &g in groups {
+            if pos >= rest.len() {
+                break;
+            }
+            out.push('-');
+            let end = (pos + g).min(rest.len());
+            out.push_str(&rest[pos..end]);
+            pos = end;
+        }
+    }
+
+    let target_digits = digits_before.min(digits.len());
+    let mut seen_digits = 0usize;
+    let mut new_cursor = out.len();
+    if target_digits == 0 {
+        new_cursor = usize::from(saw_plus_before);
+    } else {
+        for (idx, ch) in out.char_indices() {
+            if ch.is_ascii_digit() {
+                seen_digits += 1;
+                if seen_digits == target_digits {
+                    new_cursor = idx + ch.len_utf8();
+                    break;
+                }
+            }
+        }
+    }
+    (out, new_cursor)
+}
+
+/// Strip formatting characters from a phone number, keeping a leading `+` and digits.
+pub fn normalize_phone(raw: &str) -> String {
+    let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        String::new()
+    } else {
+        format!("+{digits}")
+    }
+}

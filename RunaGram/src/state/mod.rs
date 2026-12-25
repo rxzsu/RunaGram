@@ -9,7 +9,7 @@ mod settings;
 mod sidebar;
 
 use crate::accounts::{AccountRecord, AccountsFile, load_accounts, save_accounts};
-use crate::media::{ImageCache, LottieStore};
+use crate::media::{EmojiAnimStore, ImageCache, LottieStore};
 use crate::proxy::{self as proxy_settings, ProxyType};
 use crate::prefs::AppPrefs;
 use crate::tdlib::{
@@ -114,9 +114,11 @@ pub struct ChatState {
     pub history_exhausted: HashSet<i64>,
     pub preloaded_chats: HashSet<i64>,
     pub composer: TextEdit,
+    pub pending_attachments: Vec<PathBuf>,
     pub reply_to: Option<(i64, String)>,
     pub editing: Option<(i64, String)>,
     pub selected_msg: Option<i64>,
+    pub context_menu: Option<(i64, i64, f32, f32)>, // (chat_id, msg_id, win_x, win_y)
     pub reply_highlight_msg: Option<(i64, std::time::Instant)>,
     pub chat_search_open: bool,
     pub chat_search_input: TextEdit,
@@ -141,9 +143,11 @@ impl Default for ChatState {
             history_exhausted: HashSet::new(),
             preloaded_chats: HashSet::new(),
             composer: TextEdit::new(""),
+            pending_attachments: Vec::new(),
             reply_to: None,
             editing: None,
             selected_msg: None,
+            context_menu: None,
             reply_highlight_msg: None,
             chat_search_open: false,
             chat_search_input: TextEdit::new(""),
@@ -191,9 +195,47 @@ pub struct ProfileState {
 pub struct MediaState {
     pub images: ImageCache,
     pub lottie: LottieStore,
+    pub emoji_anims: EmojiAnimStore,
+    pub animated_emoji_files: HashMap<String, i32>,
+    pub animated_emoji_paths: HashMap<String, PathBuf>,
+    pub animated_emoji_requested: HashSet<String>,
     pub requested_files: HashSet<i32>,
     pub pending_open_files: HashSet<i32>,
     pub lightbox_path: Option<PathBuf>,
+    pub default_wallpaper_file_id: Option<i32>,
+    pub default_wallpaper_path: Option<PathBuf>,
+    pub chat_wallpaper_files: HashMap<i64, i32>,
+    pub chat_wallpaper_paths: HashMap<i64, PathBuf>,
+    pub upload_progress: HashMap<i32, f32>,
+}
+
+/// Returns `true` if `s` (trimmed) looks like a single emoji or flag sequence (no ASCII/letters/digits).
+pub fn is_single_emoji(s: &str) -> bool {
+    let t = s.trim();
+    if t.is_empty() || t.chars().count() > 8 {
+        return false;
+    }
+    let mut non_modifier = 0usize;
+    let mut regional = 0usize;
+    for ch in t.chars() {
+        let cp = ch as u32;
+        if cp == 0xFE0F || cp == 0xFE0E || cp == 0x200D || (0x1F3FB..=0x1F3FF).contains(&cp) {
+            continue;
+        }
+        if (0x1F1E6..=0x1F1FF).contains(&cp) {
+            regional += 1;
+            continue;
+        }
+        let is_emoji_range = (0x1F000..=0x1FAFF).contains(&cp)
+            || (0x2600..=0x27BF).contains(&cp)
+            || (0x2300..=0x23FF).contains(&cp)
+            || (0x2B00..=0x2BFF).contains(&cp);
+        if !is_emoji_range {
+            return false;
+        }
+        non_modifier += 1;
+    }
+    (regional == 2 && non_modifier == 0) || (non_modifier == 1 && regional == 0)
 }
 
 /// Окно настроек: вкладки и данные аккаунта.
@@ -451,11 +493,18 @@ pub struct AccountSlot {
     pub pending_remove: bool,
 }
 
+pub struct AccountDrag {
+    pub id: u64,
+    pub start_idx: usize,
+    pub dy: f32,
+    pub vy: f32,
+    pub did_drag: bool,
+}
+
 pub struct VideoOverlay {
     pub chat_id: i64,
     pub message_id: i64,
     pub file_id: i32,
-    pub title: String,
     pub file_path: Option<PathBuf>,
     pub player: Option<rune::Player>,
     pub waiting: bool,
@@ -466,6 +515,7 @@ pub struct VideoOverlay {
     pub last_playing: bool,
     pub last_muted: bool,
     pub last_status: String,
+    pub last_activity: std::time::Instant,
 }
 
 impl VideoOverlay {
@@ -508,6 +558,7 @@ pub struct State {
     pub active: usize,
     pub accounts_file: AccountsFile,
     pub accounts_open: bool,
+    pub account_drag: Option<AccountDrag>,
     pub video_overlay: Option<VideoOverlay>,
 }
 
@@ -535,6 +586,7 @@ impl Default for State {
             active: 0,
             accounts_file: load_accounts(),
             accounts_open: false,
+            account_drag: None,
             video_overlay: None,
         }
     }
@@ -544,6 +596,7 @@ impl State {
     pub fn start_tdlib(&mut self, waker: Waker) {
         self.media.images.set_waker(waker.clone());
         self.media.lottie.set_waker(waker.clone());
+        self.media.emoji_anims.set_waker(waker.clone());
         if self.rx.is_some() || !self.accounts.is_empty() {
             return;
         }
@@ -567,7 +620,6 @@ impl State {
         }
 
         let records = self.accounts_file.accounts.clone();
-        let active_id = self.accounts_file.active_id;
         self.accounts = records
             .iter()
             .map(|r| AccountSlot {
@@ -582,15 +634,27 @@ impl State {
                 pending_remove: false,
             })
             .collect();
-        self.active = self
-            .accounts
-            .iter()
-            .position(|a| a.id == active_id)
-            .unwrap_or(0);
+        // Always open the 1st (main) account on app startup.
+        self.active = 0;
 
         for idx in 0..self.accounts.len() {
             self.start_client_for_slot(idx);
         }
+    }
+
+    pub fn sync_phone_format(&mut self) -> bool {
+        if !matches!(self.screen, Screen::AuthPhone) {
+            return false;
+        }
+        let (formatted, cursor) =
+            crate::format::format_phone_with_cursor(&self.auth.phone.text, self.auth.phone.focus);
+        if formatted == self.auth.phone.text {
+            return false;
+        }
+        self.auth.phone.text = formatted;
+        self.auth.phone.focus = cursor;
+        self.auth.phone.anchor = cursor;
+        true
     }
 
     pub fn request_file(&mut self, file_id: i32, priority: i32) {
@@ -602,8 +666,32 @@ impl State {
         }
     }
 
+    pub fn request_animated_emoji(&mut self, emoji: &str) {
+        let key = emoji.trim();
+        if key.is_empty() || !self.media.animated_emoji_requested.insert(key.to_string()) {
+            return;
+        }
+        if let Some(td) = &self.td {
+            td.get_animated_emoji(key);
+        }
+    }
+
+    pub fn prefetch_animated_emojis_for_message(&mut self, msg: &ChatMessage) {
+        if is_single_emoji(&msg.text) {
+            let em = msg.text.trim().to_string();
+            self.request_animated_emoji(&em);
+        }
+        for r in &msg.reactions {
+            if !r.emoji.is_empty() {
+                self.request_animated_emoji(&r.emoji);
+            }
+        }
+    }
+
     pub fn drain_events(&mut self) -> bool {
-        let mut changed = self.media.images.drain() | self.media.lottie.drain();
+        let mut changed = self.media.images.drain()
+            | self.media.lottie.drain()
+            | self.media.emoji_anims.drain();
         if let Some((_, at)) = self.chat.reply_highlight_msg
             && at.elapsed().as_secs_f32() >= 1.6
         {

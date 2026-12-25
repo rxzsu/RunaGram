@@ -42,6 +42,27 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             events.push(TdEvent::SupergroupMeta { supergroup_id, meta });
                         }
                     }
+                    Some("updateDefaultBackground") => {
+                        if let Some((file_id, path)) = parse_background_file(val.get("background"))
+                        {
+                            eprintln!("[TDLib] default wallpaper: file_id={file_id}");
+                            events.push(TdEvent::DefaultBackground { file_id, path });
+                        }
+                    }
+                    Some("updateChatBackground") => {
+                        let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+                        if chat_id != 0
+                            && let Some((file_id, path)) = val
+                                .get("background")
+                                .and_then(|cb| parse_background_file(cb.get("background")))
+                        {
+                            events.push(TdEvent::ChatBackground {
+                                chat_id,
+                                file_id,
+                                path,
+                            });
+                        }
+                    }
                     Some("updateScopeNotificationSettings") => {
                         if let Some(scope) = val
                             .get("scope")
@@ -150,6 +171,18 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                     Some("updateNewChat") => {
                         if let Some(chat) = val.get("chat") {
                             let id = chat.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+                            if id != 0
+                                && let Some((wp_fid, wp_path)) = chat
+                                    .get("background")
+                                    .and_then(|cb| parse_background_file(cb.get("background")))
+                            {
+                                eprintln!("[TDLib] chat wallpaper: chat={id} file_id={wp_fid}");
+                                events.push(TdEvent::ChatBackground {
+                                    chat_id: id,
+                                    file_id: wp_fid,
+                                    path: wp_path,
+                                });
+                            }
                             let title = chat
                                 .get("title")
                                 .and_then(|v| v.as_str())
@@ -313,6 +346,29 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                     Some("updateFile") => {
                         if let Some(file) = val.get("file") {
                             let file_id = file.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                            if let Some(remote) = file.get("remote") {
+                                let uploading = remote
+                                    .get("is_uploading_active")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false);
+                                if uploading {
+                                    let expected = file
+                                        .get("expected_size")
+                                        .and_then(|v| v.as_i64())
+                                        .or_else(|| file.get("size").and_then(|v| v.as_i64()))
+                                        .unwrap_or(0);
+                                    let uploaded = remote
+                                        .get("uploaded_size")
+                                        .and_then(|v| v.as_i64())
+                                        .unwrap_or(0);
+                                    let progress = if expected > 0 {
+                                        (uploaded as f32 / expected as f32).clamp(0.0, 1.0)
+                                    } else {
+                                        0.0
+                                    };
+                                    events.push(TdEvent::FileUploadProgress { file_id, progress });
+                                }
+                            }
                             if let Some(local) = file.get("local") {
                                 let done = local
                                     .get("is_downloading_completed")
@@ -1245,6 +1301,39 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             events.push(TdEvent::ProxyActive(active));
                         }
                     }
+                    Some("animatedEmoji") => {
+                        if let Some(emoji) = val
+                            .get("@extra")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.strip_prefix("anim_emoji:"))
+                        {
+                            let sticker = val.get("sticker");
+                            let format_type = sticker
+                                .and_then(|s| s.get("format"))
+                                .and_then(|f| f.get("@type"))
+                                .and_then(|v| v.as_str());
+                            let file = sticker.and_then(|s| s.get("sticker"));
+                            let file_id = file
+                                .and_then(|f| f.get("id"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0) as i32;
+                            let local_path = file
+                                .and_then(|f| f.get("local"))
+                                .and_then(|l| l.get("path"))
+                                .and_then(|v| v.as_str())
+                                .filter(|p| !p.is_empty())
+                                .map(PathBuf::from);
+                            if format_type == Some("stickerFormatTgs") && file_id != 0 {
+                                events.push(TdEvent::AnimatedEmoji {
+                                    emoji: emoji.to_string(),
+                                    file_id,
+                                    path: local_path,
+                                });
+                            } else {
+                                events.push(TdEvent::AnimatedEmojiMissing(emoji.to_string()));
+                            }
+                        }
+                    }
                     Some("ok") => {
                         let extra = val.get("@extra").and_then(|v| v.as_str());
                         if extra.is_some_and(is_settings_save_extra) {
@@ -1279,8 +1368,14 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                         let code = val.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
                         let extra = val.get("@extra").and_then(|v| v.as_str());
                         let is_load_chats_end = code == 404 && extra == Some("loadChats");
-                        let is_account_save = extra.is_some_and(is_settings_save_extra);
-                        if !is_load_chats_end {
+                        if let Some(emoji) =
+                            extra.and_then(|s| s.strip_prefix("anim_emoji:"))
+                        {
+                            if code == 404 {
+                                events.push(TdEvent::AnimatedEmojiMissing(emoji.to_string()));
+                            }
+                        } else if !is_load_chats_end {
+                            let is_account_save = extra.is_some_and(is_settings_save_extra);
                             let msg = val
                                 .get("message")
                                 .and_then(|v| v.as_str())
@@ -1306,6 +1401,29 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
         _ => {}
     }
     events
+}
+
+fn parse_background_file(bg: Option<&Value>) -> Option<(i32, Option<PathBuf>)> {
+    let bg = bg?;
+    let bg_type = bg
+        .get("type")
+        .and_then(|t| t.get("@type"))
+        .and_then(|v| v.as_str());
+    if bg_type != Some("backgroundTypeWallpaper") {
+        return None;
+    }
+    let file = bg.get("document")?.get("document")?;
+    let file_id = file.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+    if file_id == 0 {
+        return None;
+    }
+    let path = file
+        .get("local")
+        .and_then(|l| l.get("path"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    Some((file_id, path))
 }
 
 fn parse_scope_notif(val: &Value) -> ScopeNotif {

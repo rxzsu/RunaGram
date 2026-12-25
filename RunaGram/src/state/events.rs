@@ -63,6 +63,34 @@ impl State {
                 }
             }
         }
+        let matched_emojis: Vec<String> = self
+            .media
+            .animated_emoji_files
+            .iter()
+            .filter(|(_, fid)| **fid == file_id)
+            .map(|(em, _)| em.clone())
+            .collect();
+        for em in matched_emojis {
+            self.media
+                .animated_emoji_paths
+                .insert(em, path.clone());
+            self.media.emoji_anims.ensure_playing(path);
+        }
+        if self.media.default_wallpaper_file_id == Some(file_id) {
+            self.media.default_wallpaper_path = Some(path.clone());
+            self.media.images.request(path.clone(), false);
+        }
+        let matched_wp_chats: Vec<i64> = self
+            .media
+            .chat_wallpaper_files
+            .iter()
+            .filter(|(_, fid)| **fid == file_id)
+            .map(|(cid, _)| *cid)
+            .collect();
+        for cid in matched_wp_chats {
+            self.media.chat_wallpaper_paths.insert(cid, path.clone());
+            self.media.images.request(path.clone(), false);
+        }
         if self.media.pending_open_files.remove(&file_id) {
             let _ = open_path(path);
         }
@@ -126,10 +154,13 @@ impl State {
                     }
                 }
                 AuthStateEvent::Closed => {
-                    if self.accounts.get(self.active).is_some_and(|a| a.pending_remove) {
-                        self.remove_active_account();
-                    } else {
-                        self.screen = Screen::Error("Сессия TDLib закрыта".into());
+                    let was_pending_remove = self
+                        .accounts
+                        .get(self.active)
+                        .is_some_and(|a| a.pending_remove);
+                    self.remove_active_account();
+                    if !was_pending_remove && !matches!(self.screen, Screen::Ready) {
+                        self.status_hint = "Сессия завершена. Войдите снова.".into();
                     }
                 }
             },
@@ -416,6 +447,11 @@ impl State {
                     self.chat.history_exhausted.insert(chat_id);
                 }
                 self.merge_messages(chat_id, messages);
+                if let Some(list) = self.chat.messages.get(&chat_id).cloned() {
+                    for m in list.iter().rev().take(40) {
+                        self.prefetch_animated_emojis_for_message(m);
+                    }
+                }
                 if self.chat.selected_chat == Some(chat_id) {
                     self.mark_chat_read(chat_id);
                     let count = self.chat.messages.get(&chat_id).map_or(0, Vec::len);
@@ -425,6 +461,7 @@ impl State {
                 }
             }
             TdEvent::NewMessage(msg) => {
+                self.prefetch_animated_emojis_for_message(&msg);
                 let chat_id = msg.chat_id;
                 let is_doc = msg.media_kind.as_deref() == Some("document");
                 if !is_doc {
@@ -487,6 +524,11 @@ impl State {
                 message_id,
                 reactions,
             } => {
+                for r in &reactions {
+                    if !r.emoji.is_empty() {
+                        self.request_animated_emoji(&r.emoji);
+                    }
+                }
                 if let Some(entry) = self.chat.messages.get_mut(&chat_id)
                     && let Some(m) = entry.iter_mut().find(|m| m.id == message_id)
                 {
@@ -499,6 +541,11 @@ impl State {
                 messages,
             } => {
                 self.merge_messages(chat_id, messages);
+                if let Some(list) = self.chat.messages.get(&chat_id).cloned() {
+                    for m in list.iter().rev().take(40) {
+                        self.prefetch_animated_emojis_for_message(m);
+                    }
+                }
                 if self.chat.selected_chat == Some(chat_id) {
                     self.chat.chat_search_matches = message_ids;
                     self.chat.chat_search_index = 0;
@@ -594,6 +641,61 @@ impl State {
             TdEvent::AuthActionFailed => {
                 if let Some(a) = self.accounts.get_mut(self.active) {
                     a.pending_remove = false;
+                }
+            }
+            TdEvent::AnimatedEmoji {
+                emoji,
+                file_id,
+                path,
+            } => {
+                self.media
+                    .animated_emoji_files
+                    .insert(emoji.clone(), file_id);
+                if let Some(p) = path
+                    && p.exists()
+                {
+                    self.media
+                        .animated_emoji_paths
+                        .insert(emoji, p.clone());
+                    self.media.emoji_anims.ensure_playing(&p);
+                } else {
+                    self.request_file(file_id, 10);
+                }
+            }
+            TdEvent::AnimatedEmojiMissing(emoji) => {
+                self.media.animated_emoji_requested.insert(emoji);
+            }
+            TdEvent::DefaultBackground { file_id, path } => {
+                self.media.default_wallpaper_file_id = Some(file_id);
+                if let Some(p) = path
+                    && p.exists()
+                {
+                    self.media.default_wallpaper_path = Some(p.clone());
+                    self.media.images.request(p, false);
+                } else {
+                    self.request_file(file_id, 6);
+                }
+            }
+            TdEvent::FileUploadProgress { file_id, progress } => {
+                if progress >= 0.999 {
+                    self.media.upload_progress.remove(&file_id);
+                } else {
+                    self.media.upload_progress.insert(file_id, progress);
+                }
+            }
+            TdEvent::ChatBackground {
+                chat_id,
+                file_id,
+                path,
+            } => {
+                self.media.chat_wallpaper_files.insert(chat_id, file_id);
+                if let Some(p) = path
+                    && p.exists()
+                {
+                    self.media.chat_wallpaper_paths.insert(chat_id, p.clone());
+                    self.media.images.request(p, false);
+                } else {
+                    self.request_file(file_id, 8);
                 }
             }
             TdEvent::AccentColors(colors) => {

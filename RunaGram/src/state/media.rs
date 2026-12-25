@@ -19,14 +19,14 @@ impl State {
         }
     }
 
-    pub fn open_video_for_message(&mut self, chat_id: i64, message_id: i64) {
+    pub fn open_video_for_message(&mut self, chat_id: i64, message_id: i64, tx: &mut rune::Tx) {
         let info = self
             .chat
             .messages
             .get(&chat_id)
             .and_then(|list| list.iter().find(|m| m.id == message_id))
-            .map(|m| (m.video_file_id, m.video_path.clone(), m.file_name.clone()));
-        let Some((Some(fid), path, fname)) = info else {
+            .map(|m| (m.video_file_id, m.video_path.clone()));
+        let Some((Some(fid), path)) = info else {
             return;
         };
         self.close_video();
@@ -39,7 +39,6 @@ impl State {
             chat_id,
             message_id,
             file_id: fid,
-            title: fname.unwrap_or_else(|| "Видео".into()),
             file_path: ready_path,
             player,
             waiting,
@@ -50,23 +49,50 @@ impl State {
             last_playing: false,
             last_muted: false,
             last_status: String::new(),
+            last_activity: std::time::Instant::now(),
         });
         if waiting
             && let Some(td) = &self.td
         {
             td.download_file(fid, 32);
         }
+        tx.focus("video-overlay", false);
     }
 
     fn make_video_player(path: &std::path::Path, waker: Option<rune::Waker>) -> rune::Player {
         let p = rune::Player::file(path);
         p.set_muted(false);
         p.set_volume(1.0);
+        p.seek(0.0);
         if let Some(w) = waker {
             p.set_waker(w);
         }
         p.play();
         p
+    }
+
+    pub fn cycle_video_speed(&mut self) {
+        self.touch_video_hud();
+        let Some(p) = self
+            .video_overlay
+            .as_ref()
+            .and_then(|v| v.player.clone())
+        else {
+            return;
+        };
+        let cur = p.rate();
+        let next = if (cur - 1.0).abs() < 0.05 {
+            1.25
+        } else if (cur - 1.25).abs() < 0.05 {
+            1.5
+        } else if (cur - 1.5).abs() < 0.05 {
+            2.0
+        } else if (cur - 2.0).abs() < 0.05 {
+            0.5
+        } else {
+            1.0
+        };
+        p.set_rate(next);
     }
 
     pub fn close_video(&mut self) {
@@ -77,7 +103,14 @@ impl State {
         }
     }
 
+    pub fn touch_video_hud(&mut self) {
+        if let Some(v) = self.video_overlay.as_mut() {
+            v.last_activity = std::time::Instant::now();
+        }
+    }
+
     pub fn toggle_video(&mut self) {
+        self.touch_video_hud();
         if let Some(p) = self
             .video_overlay
             .as_ref()
@@ -116,6 +149,7 @@ impl State {
     }
 
     pub fn toggle_video_mute(&mut self) {
+        self.touch_video_hud();
         if let Some(p) = self
             .video_overlay
             .as_ref()

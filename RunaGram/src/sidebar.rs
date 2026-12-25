@@ -201,21 +201,26 @@ fn chat_row_view(s: &State, id: i64) -> El {
             .get(&fid)
             .is_some_and(|&(_, p)| p),
     };
+    let is_muted = chat.notif.muted();
     let time_label = format::format_chat_time(chat.last_message_date);
-    let time_color = if chat.unread_count > 0 {
+    let time_color = if chat.unread_count > 0 && !is_muted {
         tg_blue()
     } else {
         t.text_secondary
     };
     let typing = s.chat.chat_actions.get(&chat.id).cloned();
-    let mut title_row = row().w_full().center_y().gap(4.0).child(
-        el().grow(1.0).shrink().min_w(0.0).child(
-            text(chat.title.clone())
-                .font(type_::LABEL)
-                .color(t.text)
-                .truncate(),
-        ),
+    let title_inner = row().grow(1.0).shrink().min_w(0.0).center_y().gap(5.0).child(
+        text(chat.title.clone())
+            .font(type_::LABEL)
+            .color(t.text)
+            .truncate(),
     );
+    let title_inner = if is_muted {
+        title_inner.child(muted_icon(t.text_secondary.alpha(0.7)))
+    } else {
+        title_inner
+    };
+    let mut title_row = row().w_full().center_y().gap(4.0).child(title_inner);
     if s.prefs.show_read_ticks && chat.last_message_outgoing && typing.is_none() {
         let read = chat.last_message_id > 0
             && chat.last_read_outbox_message_id >= chat.last_message_id;
@@ -259,7 +264,11 @@ fn chat_row_view(s: &State, id: i64) -> El {
                 .px(7.0)
                 .h(20.0)
                 .radius(10.0)
-                .fill(tg_blue())
+                .fill(if is_muted {
+                    Color::srgba_u8(0x52, 0x57, 0x62, 0xFF)
+                } else {
+                    tg_blue()
+                })
                 .transition(Transition::scale(0.6).combined(Transition::opacity()))
                 .motion(motion::SNAPPY)
                 .center()
@@ -405,6 +414,19 @@ fn chevron_down(color: Color) -> El {
     let s = Shape::new().stroke_svg("M4.0 6.5 L8.0 10.5 L12.0 6.5", 1.6, LineCap::Round, color);
     el().size(14.0, 12.0).shape(s)
 }
+fn muted_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M2.5 5.8 L5.0 5.8 L8.0 3.2 L8.0 10.8 L5.0 8.2 L2.5 8.2 Z",
+            1.3,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M10.2 5.2 L13.0 8.8", 1.3, LineCap::Round, color)
+        .stroke_svg("M13.0 5.2 L10.2 8.8", 1.3, LineCap::Round, color);
+    el().size(14.0, 14.0).shape(s)
+}
+
 fn pin_icon(color: Color) -> El {
     let s = Shape::new()
         .stroke_svg(

@@ -111,6 +111,11 @@ impl State {
                 r.is_chosen = true;
                 r.count += 1;
             }
+        }
+        if !removing
+            && let Some(path) = self.media.animated_emoji_paths.get(emoji).cloned()
+        {
+            self.media.emoji_anims.replay(&path);
         } else {
             msg.reactions.push(ReactionInfo {
                 emoji: emoji.to_string(),
@@ -212,6 +217,29 @@ impl State {
         tx.scroll_center_in("messages", format!("msg-{render_key}"));
     }
 
+    pub fn stage_attachments(&mut self, paths: Vec<PathBuf>) {
+        for p in paths {
+            let lower = p.to_string_lossy().to_lowercase();
+            if lower.ends_with(".png")
+                || lower.ends_with(".jpg")
+                || lower.ends_with(".jpeg")
+                || lower.ends_with(".webp")
+                || lower.ends_with(".bmp")
+            {
+                self.media.images.request(p.clone(), false);
+            }
+            if !self.chat.pending_attachments.iter().any(|x| x == &p) {
+                self.chat.pending_attachments.push(p);
+            }
+        }
+    }
+
+    pub fn remove_pending_attachment(&mut self, idx: usize) {
+        if idx < self.chat.pending_attachments.len() {
+            self.chat.pending_attachments.remove(idx);
+        }
+    }
+
     pub fn send_attached_files(&mut self, paths: Vec<PathBuf>, tx: &mut Tx) {
         let Some(chat_id) = self.chat.selected_chat else {
             return;
@@ -234,7 +262,12 @@ impl State {
             let is_image = lower.ends_with(".png")
                 || lower.ends_with(".jpg")
                 || lower.ends_with(".jpeg")
-                || lower.ends_with(".webp");
+                || lower.ends_with(".webp")
+                || lower.ends_with(".bmp");
+            let is_video = lower.ends_with(".mp4")
+                || lower.ends_with(".mov")
+                || lower.ends_with(".mkv")
+                || lower.ends_with(".webm");
             if is_image {
                 self.media.images.request(path.clone(), false);
             }
@@ -243,7 +276,7 @@ impl State {
             last_temp_id = Some(temp_id);
             self.chat.messages.entry(chat_id).or_default().push(ChatMessage {
                 video_file_id: None,
-                video_path: None,
+                video_path: if is_video { Some(path.clone()) } else { None },
                 id: temp_id,
                 chat_id,
                 sender_user_id: None,
@@ -253,7 +286,16 @@ impl State {
                 is_outgoing: true,
                 photo_file_id: None,
                 photo_path: if is_image { Some(path) } else { None },
-                media_kind: Some(if is_image { "photo" } else { "document" }.into()),
+                media_kind: Some(
+                    if is_image {
+                        "photo"
+                    } else if is_video {
+                        "video"
+                    } else {
+                        "document"
+                    }
+                    .into(),
+                ),
                 file_name: if is_image { None } else { Some(file_name) },
                 file_size: if is_image { None } else { file_size },
                 duration: None,
@@ -272,6 +314,11 @@ impl State {
     }
 
     pub fn send_current_message(&mut self, tx: &mut Tx) {
+        if !self.chat.pending_attachments.is_empty() {
+            let paths = std::mem::take(&mut self.chat.pending_attachments);
+            self.send_attached_files(paths, tx);
+            return;
+        }
         let body = self.chat.composer.text.trim().to_string();
         if body.is_empty() {
             return;

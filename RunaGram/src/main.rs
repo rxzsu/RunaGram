@@ -2,6 +2,7 @@ mod accounts;
 mod auth_view;
 mod bubble;
 mod chat_pane;
+mod clipboard;
 mod demo;
 mod format;
 mod media;
@@ -26,9 +27,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         Screen::Connecting => {
             auth_view::auth_card(s, t, "RunaGram", &s.status_hint, el().size(0.0, 0.0))
         }
-        Screen::Error(err) => {
-            auth_view::auth_card(s, t, "RunaGram — ошибка", err, el().size(0.0, 0.0))
-        }
+        Screen::Error(err) => auth_view::auth_error(s, t, err),
         Screen::AuthPhone => auth_view::auth_phone(s, t),
         Screen::AuthCode => auth_view::auth_code(s, t),
         Screen::AuthPassword => auth_view::auth_password(s, t),
@@ -86,6 +85,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.accounts_open {
         body_stack = body_stack.child(overlays::account_switcher(s, t));
     }
+    if s.chat.context_menu.is_some() {
+        body_stack = body_stack.child(overlays::message_context_menu(s, t));
+    }
     if s.video_overlay.is_some() {
         body_stack = body_stack.child(overlays::video_player_modal(s, t));
     }
@@ -100,12 +102,27 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .min_h(0.0)
         .fill(Color::srgb_u8(0x0D, 0x0D, 0x11))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            if matches!(s.screen, Screen::Ready)
+                && s.chat.selected_chat.is_some()
+                && !s.settings.open
+                && !tx.key_repeat()
+                && ev.is_command('v')
+                && let Some(paths) = clipboard::read_media_from_clipboard()
+            {
+                s.stage_attachments(paths);
+                return true;
+            }
+            if ev.key == Key::Escape {
+                if s.video_overlay.is_some() {
+                    s.close_video();
+                    return true;
+                }
+                if s.media.lightbox_path.take().is_some() {
+                    return true;
+                }
+            }
             if s.video_overlay.is_some() {
                 match &ev.key {
-                    Key::Escape if !tx.key_repeat() => {
-                        s.close_video();
-                        return true;
-                    }
                     Key::Text(t) if t == " " => {
                         s.toggle_video();
                         return true;
@@ -127,6 +144,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
             if ev.key == Key::Escape && !tx.key_repeat() {
                 if s.media.lightbox_path.take().is_some() {
+                    return true;
+                }
+                if s.chat.context_menu.take().is_some() {
                     return true;
                 }
                 if s.accounts_open {
@@ -169,6 +189,18 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             active_title,
         ))
         .child(body_stack)
+        .on_key(|s: &mut State, ev: &KeyEvent, _tx: &mut Tx| {
+            if ev.key == Key::Escape {
+                if s.video_overlay.is_some() {
+                    s.close_video();
+                    return true;
+                }
+                if s.media.lightbox_path.take().is_some() {
+                    return true;
+                }
+            }
+            false
+        })
 }
 
 fn main() {
@@ -185,6 +217,7 @@ fn main() {
             changed = true;
         }
         changed |= s.drain_events();
+        changed |= s.sync_phone_format();
         let gifts_open = s.profile.open
             && s.profile.profile_tab == tdlib::ProfileTab::Gifts
             && s.prefs.gift_animations;

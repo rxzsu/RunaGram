@@ -2,10 +2,163 @@ use crate::format;
 use crate::state::{State, tg_blue};
 use rune::tok::{self, Theme, motion, type_};
 use rune::{
-    Color, Drag, El, LineCap, Phase, Shape, SurfaceFit, TextStyle, Transition, VectorFit, col, el,
-    lottie_fit, row, text,
+    BackdropBlur, Color, Drag, El, LineCap, Phase, Shape, SurfaceFit, TextStyle, Transition,
+    VectorFit, col, el, lottie_fit, row, text,
 };
 use std::path::PathBuf;
+
+pub fn message_context_menu(s: &State, t: Theme) -> El {
+    let Some((chat_id, msg_id, raw_x, raw_y)) = s.chat.context_menu else {
+        return el().size(0.0, 0.0);
+    };
+    let Some(msg) = s
+        .chat
+        .messages
+        .get(&chat_id)
+        .and_then(|list| list.iter().find(|m| m.id == msg_id))
+        .cloned()
+    else {
+        return el().size(0.0, 0.0);
+    };
+    let quick = ["👍", "❤️", "🔥", "😂", "😮", "😢"];
+    let mut rx_row = row().w_full().gap(4.0).center_y().justify_between();
+    for em in quick {
+        let anim_px = s
+            .media
+            .animated_emoji_paths
+            .get(em)
+            .and_then(|p| s.media.emoji_anims.pixels(p));
+        rx_row = rx_row.child(
+            el().key(format!("ctx-rx-{em}"))
+                .role("button")
+                .label(format!("Реакция {em}"))
+                .size(30.0, 30.0)
+                .radius(15.0)
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+                .press_scale(0.86)
+                .motion(motion::SNAPPY)
+                .center()
+                .child(if let Some(px) = anim_px {
+                    el().size(20.0, 20.0).pixels_fit(px, SurfaceFit::Fit)
+                } else {
+                    text(em).font(TextStyle::new(15.0, 400.0)).color(Color::WHITE)
+                })
+                .on_press(move |s: &mut State| {
+                    s.toggle_reaction(chat_id, msg_id, em);
+                    s.chat.context_menu = None;
+                }),
+        );
+    }
+
+    let menu_item = |key: String, label: &'static str, color: Color, on_press: Box<dyn Fn(&mut State)>| {
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .w_full()
+            .h(34.0)
+            .px(10.0)
+            .radius(9.0)
+            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+            .press_scale(0.98)
+            .motion(motion::SNAPPY)
+            .center_y()
+            .child(text(label).font(TextStyle::new(13.0, 500.0)).color(color))
+            .on_press(move |s: &mut State| {
+                on_press(s);
+                s.chat.context_menu = None;
+            })
+    };
+
+    let r_text = msg.text.clone();
+    let e_text = msg.text.clone();
+    let p_msg = msg.clone();
+    let is_out = msg.is_outgoing;
+
+    let mut menu = col()
+        .key("msg-context-menu")
+        .w(224.0)
+        .padding(8.0)
+        .gap(2.0)
+        .radius(14.0)
+        .continuous_corners()
+        .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xD8))
+        .backdrop_blur(BackdropBlur::new(22.0).saturate(1.5).brightness(1.02))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x18))
+        .shadow(14.0, 32.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x60))
+        .on_press(|_: &mut State| {})
+        .child(el().px(2.0).pb(4.0).child(rx_row))
+        .child(el().w_full().h(1.0).fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0D)).my(2.0))
+        .child(menu_item(
+            "ctx-reply".into(),
+            "Ответить",
+            t.text,
+            Box::new(move |s: &mut State| {
+                s.chat.editing = None;
+                s.chat.reply_to = Some((msg_id, r_text.clone()));
+            }),
+        ));
+    if is_out && !msg.text.is_empty() {
+        menu = menu.child(menu_item(
+            "ctx-edit".into(),
+            "Изменить",
+            t.text,
+            Box::new(move |s: &mut State| {
+                s.chat.reply_to = None;
+                s.chat.editing = Some((msg_id, e_text.clone()));
+                s.chat.composer = rune::TextEdit::new(e_text.clone());
+            }),
+        ));
+    }
+    menu = menu
+        .child(menu_item(
+            "ctx-pin".into(),
+            "Закрепить",
+            t.text,
+            Box::new(move |s: &mut State| {
+                if let Some(td) = &s.td {
+                    td.pin_chat_message(chat_id, msg_id);
+                }
+                s.chat.pinned_messages.insert(chat_id, p_msg.clone());
+            }),
+        ))
+        .child(el().w_full().h(1.0).fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0D)).my(2.0))
+        .child(menu_item(
+            "ctx-del-me".into(),
+            "Удалить у себя",
+            Color::srgb_u8(0xFF, 0x7E, 0x75),
+            Box::new(move |s: &mut State| {
+                if let Some(td) = &s.td {
+                    td.delete_messages(chat_id, vec![msg_id], false);
+                }
+                if let Some(list) = s.chat.messages.get_mut(&chat_id) {
+                    list.retain(|m| m.id != msg_id);
+                }
+            }),
+        ))
+        .child(menu_item(
+            "ctx-del-all".into(),
+            "Удалить у всех",
+            Color::srgb_u8(0xFF, 0x5E, 0x55),
+            Box::new(move |s: &mut State| {
+                if let Some(td) = &s.td {
+                    td.delete_messages(chat_id, vec![msg_id], true);
+                }
+                if let Some(list) = s.chat.messages.get_mut(&chat_id) {
+                    list.retain(|m| m.id != msg_id);
+                }
+            }),
+        ));
+
+    let x = raw_x.clamp(12.0, 860.0);
+    let y = (raw_y - 36.0).clamp(48.0, 460.0);
+    el().key("msg-context-backdrop")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .on_press(|s: &mut State| s.chat.context_menu = None)
+        .child(el().absolute(x, y).child(menu))
+}
 
 pub fn photo_lightbox(s: &State, path: &PathBuf) -> El {
     let t = tok::theme(true);
@@ -359,7 +512,13 @@ pub fn account_switcher(s: &State, t: Theme) -> El {
             raw_name
         };
         let sub = if !slot.ready {
-            "Вход не выполнен".to_string()
+            let screen = if active { &s.screen } else { &slot.ui.screen };
+            match screen {
+                crate::state::Screen::AuthCode => "Ожидание кода…".to_string(),
+                crate::state::Screen::AuthPassword => "Ввод пароля 2FA…".to_string(),
+                crate::state::Screen::AuthQr(_) => "Вход по QR-коду…".to_string(),
+                _ => "Вход не выполнен".to_string(),
+            }
         } else if !slot.meta.username.is_empty() {
             format!("@{}", slot.meta.username)
         } else if !slot.meta.phone.is_empty() {
@@ -394,6 +553,20 @@ pub fn account_switcher(s: &State, t: Theme) -> El {
                 )
         };
         let slot_id = slot.id;
+        let drag_state = s.account_drag.as_ref().filter(|d| d.id == slot_id);
+        let is_dragging = drag_state.is_some_and(|d| d.did_drag);
+        let (visual_dy, squash_x, stretch_y, tilt, shear) = if let Some(ds) = drag_state
+            && ds.did_drag
+        {
+            let shift = (idx as f32 - ds.start_idx as f32) * 66.0;
+            let visual_dy = ds.dy - shift;
+            let v = (ds.vy / 1100.0).clamp(-1.0, 1.0);
+            let stretch_y = 1.035 + v.abs() * 0.08;
+            let squash_x = 1.035 - v.abs() * 0.045;
+            (visual_dy, squash_x, stretch_y, v * 0.028, v * 0.022)
+        } else {
+            (0.0, 1.0, 1.0, 0.0, 0.0)
+        };
         let mut row_el = row()
             .key(format!("account-row-{slot_id}"))
             .role("button")
@@ -404,14 +577,18 @@ pub fn account_switcher(s: &State, t: Theme) -> El {
             .gap(11.0)
             .radius(14.0)
             .continuous_corners()
-            .fill(if active {
+            .fill(if is_dragging {
+                Color::srgba_u8(0x22, 0x29, 0x36, 0xA8)
+            } else if active {
                 tg_blue().alpha(0.14)
             } else {
                 Color::TRANSPARENT
             })
             .border(
                 1.0,
-                if active {
+                if is_dragging {
+                    tg_blue().alpha(0.65)
+                } else if active {
                     tg_blue().alpha(0.35)
                 } else {
                     Color::TRANSPARENT
@@ -419,18 +596,36 @@ pub fn account_switcher(s: &State, t: Theme) -> El {
             )
             .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
             .press_scale(0.985)
-            .motion(motion::SNAPPY)
+            .motion(rune::Spring::bouncy(0.42, 0.28))
+            .scale_xy(squash_x, stretch_y)
+            .rotate(tilt)
+            .skew_xy(0.0, shear)
+            .transform_matrix([1.0, 0.0, 0.0, 1.0, 0.0, visual_dy])
             .center_y()
-            .on_press(move |s: &mut State| s.switch_account(slot_id))
+            .on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut rune::Tx| {
+                s.drag_account(slot_id, d, tx);
+            })
             .child(avatar)
             .child(
                 col()
                     .grow(1.0)
                     .gap(2.0)
                     .child(
-                        text(name)
-                            .font(TextStyle::new(14.0, 600.0))
-                            .color(t.text),
+                        row()
+                            .gap(6.0)
+                            .center_y()
+                            .child(
+                                text(name)
+                                    .font(TextStyle::new(14.0, 600.0))
+                                    .color(t.text),
+                            )
+                            .child(if idx == 0 && s.accounts.len() > 1 {
+                                text("Главный")
+                                    .font(TextStyle::new(10.0, 600.0))
+                                    .color(tg_blue().alpha(0.85))
+                            } else {
+                                text("").font(TextStyle::new(10.0, 400.0))
+                            }),
                     )
                     .child(
                         text(sub)
@@ -438,6 +633,23 @@ pub fn account_switcher(s: &State, t: Theme) -> El {
                             .color(t.text_secondary),
                     ),
             );
+        if is_dragging {
+            row_el = row_el.backdrop_blur(BackdropBlur::new(18.0).saturate(1.3).brightness(1.02));
+        }
+        if s.accounts.len() > 1 {
+            row_el = row_el.child(
+                el().key(format!("account-grip-{slot_id}"))
+                    .w(18.0)
+                    .h(28.0)
+                    .center()
+                    .child(
+                        text("⋮⋮")
+                            .font(TextStyle::new(13.0, 600.0))
+                            .color(t.text_secondary.alpha(if is_dragging { 0.9 } else { 0.45 }))
+                            .a11y_hidden(),
+                    ),
+            );
+        }
         if active {
             row_el = row_el.child(check_icon(tg_blue()));
         } else if slot.ready {
@@ -509,7 +721,8 @@ pub fn account_switcher(s: &State, t: Theme) -> El {
         .gap(10.0)
         .radius(20.0)
         .continuous_corners()
-        .fill(Color::srgb_u8(0x18, 0x1A, 0x22))
+        .fill(Color::srgba_u8(0x18, 0x1A, 0x22, 0xCC))
+        .backdrop_blur(BackdropBlur::new(24.0).saturate(1.25).brightness(0.95))
         .border_gradient(
             1.0,
             Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16),
@@ -557,37 +770,36 @@ fn check_icon(color: Color) -> El {
     el().size(18.0, 18.0).shape(s)
 }
 
-const VIDEO_W: f32 = 808.0;
-const VIDEO_H: f32 = 454.0;
-const SCRUB_H: f32 = 20.0;
-const SCRUB_KNOB: f32 = 12.0;
-const SCRUB_TRACK_H: f32 = 4.0;
+const VIDEO_W: f32 = 880.0;
+const VIDEO_H: f32 = 500.0;
+const HUD_W: f32 = 380.0;
+const SCRUB_W: f32 = HUD_W - 28.0;
+const SCRUB_H: f32 = 16.0;
+const SCRUB_KNOB: f32 = 10.0;
+const SCRUB_TRACK_H: f32 = 3.0;
 
 pub fn video_player_modal(s: &State, t: Theme) -> El {
     let Some(v) = &s.video_overlay else {
         return el().size(0.0, 0.0);
     };
-    let title = if v.title.chars().count() > 56 {
-        format!("{}…", v.title.chars().take(55).collect::<String>())
-    } else {
-        v.title.clone()
-    };
     let close_btn = el()
         .key("video-close")
         .role("button")
         .label("Закрыть видеоплеер")
-        .px(12.0)
-        .h(32.0)
-        .radius(16.0)
-        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x18))
-        .press_scale(0.94)
+        .pin(None, Some(18.0), Some(18.0), None)
+        .size(34.0, 34.0)
+        .radius(17.0)
+        .fill(Color::srgba_u8(0x14, 0x16, 0x1C, 0xB8))
+        .backdrop_blur(BackdropBlur::new(18.0).saturate(1.4).brightness(1.02))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1E))
+        .press_scale(0.92)
         .motion(motion::SNAPPY)
         .center()
         .child(
-            text("Esc · Закрыть")
-                .font(TextStyle::new(12.0, 600.0))
-                .color(t.text_secondary),
+            text("✕")
+                .font(TextStyle::new(13.0, 600.0))
+                .color(Color::WHITE),
         )
         .on_press(|s: &mut State| s.close_video());
 
@@ -595,8 +807,8 @@ pub fn video_player_modal(s: &State, t: Theme) -> El {
         el()
             .key("video-frame")
             .size(VIDEO_W, VIDEO_H)
-            .radius(14.0)
-            .clip_rounded(14.0)
+            .radius(12.0)
+            .clip_rounded(12.0)
             .fill(Color::BLACK)
             .on_press(|s: &mut State| s.toggle_video())
             .video(p, SurfaceFit::Fit)
@@ -604,35 +816,29 @@ pub fn video_player_modal(s: &State, t: Theme) -> El {
         el()
             .key("video-placeholder")
             .size(VIDEO_W, VIDEO_H)
-            .radius(14.0)
-            .fill(Color::BLACK)
+            .radius(12.0)
+            .fill(Color::srgba_u8(0x0E, 0x10, 0x15, 0xF0))
             .center()
             .child(
                 col()
                     .gap(10.0)
                     .center()
                     .child(
-                        el().size(56.0, 56.0)
-                            .radius(28.0)
-                            .border(2.0, tg_blue())
+                        el().size(48.0, 48.0)
+                            .radius(24.0)
+                            .border(1.5, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x35))
                             .center()
                             .child(
-                                el().size(20.0, 20.0)
-                                    .shape(Shape::new().stroke_svg(
-                                        "M5.0 3.5 L15.0 10.0 L5.0 16.5 Z",
-                                        1.6,
-                                        LineCap::Round,
-                                        tg_blue(),
-                                    )),
+                                el().size(18.0, 18.0).shape(Shape::new().stroke_svg(
+                                    "M4.5 3.0 L13.5 9.0 L4.5 15.0 Z",
+                                    1.6,
+                                    LineCap::Round,
+                                    Color::WHITE,
+                                )),
                             ),
                     )
                     .child(
                         text(v.status_text())
-                            .font(TextStyle::new(14.0, 600.0))
-                            .color(t.text),
-                    )
-                    .child(
-                        text("Видео скачивается в фоне, плеер запустится автоматически")
                             .font(SMALL_12_STYLE)
                             .color(t.text_secondary),
                     ),
@@ -640,135 +846,203 @@ pub fn video_player_modal(s: &State, t: Theme) -> El {
     };
 
     let scrub = if v.player.is_some() {
-        video_scrub_bar(v, t)
+        video_scrub_bar(v, SCRUB_W)
     } else {
-        el().size(VIDEO_W, SCRUB_H)
+        el().size(SCRUB_W, SCRUB_H)
     };
 
     let playing = v.player.as_ref().is_some_and(|p| p.is_playing());
-    let (cur_s, dur_s, muted) = v
+    let (cur_s, dur_s, muted, rate, dims) = v
         .player
         .as_ref()
-        .map(|p| (p.time(), p.duration().unwrap_or(0.0), p.muted()))
-        .unwrap_or((0.0, 0.0, false));
+        .map(|p| {
+            (
+                p.time(),
+                p.duration().unwrap_or(0.0),
+                p.muted(),
+                p.rate(),
+                p.natural_size().unwrap_or((0, 0)),
+            )
+        })
+        .unwrap_or((0.0, 0.0, false, 1.0, (0, 0)));
     let shown_time = v.scrub_target.unwrap_or(cur_s).clamp(0.0, dur_s.max(0.0));
+    let speed_lbl = if (rate - 1.0).abs() < 0.05 {
+        "1×".to_string()
+    } else if (rate - 1.25).abs() < 0.05 {
+        "1.25×".to_string()
+    } else if (rate - 1.5).abs() < 0.05 {
+        "1.5×".to_string()
+    } else if (rate - 2.0).abs() < 0.05 {
+        "2×".to_string()
+    } else {
+        format!("{rate:.2}×")
+    };
+    let quality_lbl = if dims.1 > 0 {
+        format!("{}p", dims.1)
+    } else {
+        "HD".to_string()
+    };
 
-    let toggle_btn = row()
+    let toggle_btn = el()
         .key("video-toggle")
         .role("button")
         .label(if playing { "Пауза" } else { "Смотреть" })
-        .w(112.0)
-        .h(38.0)
-        .radius(11.0)
-        .continuous_corners()
-        .fill(tg_blue())
-        .hover(tg_blue().alpha(0.88))
-        .press_scale(0.97)
+        .size(30.0, 30.0)
+        .radius(15.0)
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+        .press_scale(0.9)
         .motion(motion::SNAPPY)
         .center()
-        .child(
-            text(if playing { "Пауза" } else { "Смотреть" })
-                .font(TextStyle::new(13.0, 600.0))
-                .color(Color::WHITE),
-        )
+        .child(if playing {
+            row()
+                .gap(3.0)
+                .center()
+                .child(el().w(2.5).h(12.0).radius(1.25).fill(Color::WHITE))
+                .child(el().w(2.5).h(12.0).radius(1.25).fill(Color::WHITE))
+        } else {
+            el().size(13.0, 13.0).shape(Shape::new().stroke_svg(
+                "M3.0 1.5 L11.0 6.5 L3.0 11.5 Z",
+                1.6,
+                LineCap::Round,
+                Color::WHITE,
+            ))
+        })
         .on_press(|s: &mut State| s.toggle_video());
 
-    let mute_btn = row()
+    let mute_icon = if muted {
+        Shape::new()
+            .stroke_svg("M3.0 6.0 L5.8 6.0 L9.2 3.2 L9.2 12.8 L5.8 10.0 L3.0 10.0 Z", 1.4, LineCap::Round, Color::WHITE)
+            .stroke_svg("M11.6 6.2 L14.6 9.8", 1.4, LineCap::Round, Color::srgba_u8(0xFF, 0x7A, 0x72, 0xFF))
+            .stroke_svg("M14.6 6.2 L11.6 9.8", 1.4, LineCap::Round, Color::srgba_u8(0xFF, 0x7A, 0x72, 0xFF))
+    } else {
+        Shape::new()
+            .stroke_svg("M3.0 6.0 L5.8 6.0 L9.2 3.2 L9.2 12.8 L5.8 10.0 L3.0 10.0 Z", 1.4, LineCap::Round, Color::WHITE)
+            .stroke_svg("M11.6 5.6 Q13.6 8.0 11.6 10.4", 1.4, LineCap::Round, Color::WHITE)
+    };
+    let mute_btn = el()
         .key("video-mute")
         .role("button")
         .label(if muted { "Включить звук" } else { "Выключить звук" })
-        .h(38.0)
-        .px(12.0)
-        .radius(11.0)
-        .continuous_corners()
-        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E))
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
-        .press_scale(0.97)
+        .size(30.0, 30.0)
+        .radius(15.0)
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+        .press_scale(0.9)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(el().size(16.0, 16.0).shape(mute_icon))
+        .on_press(|s: &mut State| s.toggle_video_mute());
+
+    let speed_btn = el()
+        .key("video-speed")
+        .role("button")
+        .label("Скорость воспроизведения")
+        .h(26.0)
+        .px(7.0)
+        .radius(13.0)
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+        .press_scale(0.92)
         .motion(motion::SNAPPY)
         .center()
         .child(
-            text(if muted { "Без звука" } else { "Звук вкл." })
-                .font(TextStyle::new(12.5, 600.0))
-                .color(t.text),
+            text(speed_lbl)
+                .font(TextStyle::new(11.5, 600.0))
+                .color(Color::WHITE),
         )
-        .on_press(|s: &mut State| s.toggle_video_mute());
+        .on_press(|s: &mut State| s.cycle_video_speed());
 
-    let status = v.status_text();
-    let status_color = if status.starts_with("Ошибка") {
-        Color::srgb_u8(0xF0, 0x7A, 0x72)
-    } else {
-        t.text_secondary
-    };
+    let quality_lbl_el = text(quality_lbl)
+        .font(TextStyle::new(11.0, 500.0))
+        .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x8A));
 
-    let controls = row()
-        .w_full()
-        .h(42.0)
-        .gap(12.0)
-        .center_y()
-        .child(toggle_btn)
-        .child(
-            text(format!("{} / {}", clock_label(shown_time), clock_label(dur_s)))
-                .font(TextStyle::new(13.0, 500.0))
-                .color(t.text),
-        )
-        .child(mute_btn)
-        .child(el().grow(1.0))
-        .child(text(status).font(SMALL_12_STYLE).color(status_color));
+    let hud_visible = !playing
+        || v.scrub_target.is_some()
+        || v.last_activity.elapsed().as_secs_f32() < 2.2;
+    let hud_opacity = if hud_visible { 1.0 } else { 0.0 };
 
-    let card = col()
-        .w(VIDEO_W + 36.0)
-        .padding(18.0)
-        .gap(12.0)
-        .radius(22.0)
+    let hud = col()
+        .key("video-hud")
+        .w(HUD_W)
+        .px(14.0)
+        .py(8.0)
+        .gap(4.0)
+        .radius(16.0)
         .continuous_corners()
-        .fill(Color::srgb_u8(0x16, 0x18, 0x20))
-        .border_gradient(
-            1.0,
-            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16),
-            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05),
-        )
-        .shadow(20.0, 48.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x70))
+        .fill(Color::srgba_u8(
+            0x14,
+            0x16,
+            0x1C,
+            if playing { 0xC8 } else { 0x9C },
+        ))
+        .backdrop_blur(BackdropBlur::new(22.0).saturate(1.6).brightness(1.04))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x18))
+        .shadow(8.0, 24.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x55))
+        .opacity(hud_opacity)
+        .motion(motion::SNAPPY)
         .on_press(|_: &mut State| {})
         .child(
             row()
                 .w_full()
-                .h(32.0)
+                .h(28.0)
+                .center_y()
+                .gap(6.0)
+                .child(mute_btn)
+                .child(el().grow(1.0))
+                .child(toggle_btn)
+                .child(el().grow(1.0))
+                .child(quality_lbl_el)
+                .child(speed_btn),
+        )
+        .child(scrub)
+        .child(
+            row()
+                .w_full()
                 .center_y()
                 .justify_between()
                 .child(
-                    text(title)
-                        .font(TextStyle::new(14.5, 600.0))
-                        .color(t.text)
-                        .truncate(),
+                    text(clock_label(shown_time))
+                        .font(TextStyle::new(11.0, 500.0))
+                        .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xCC)),
                 )
-                .child(close_btn),
-        )
-        .child(video_area)
-        .child(scrub)
-        .child(controls)
-        .child(
-            text("Пробел — пауза · ←/→ — ±5 сек · M — звук")
-                .font(TextStyle::new(11.5, 400.0))
-                .color(t.text_secondary),
+                .child(
+                    text(clock_label(dur_s))
+                        .font(TextStyle::new(11.0, 500.0))
+                        .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x7A)),
+                ),
         );
 
-    col()
-        .key("video-overlay")
+    let stage = col()
+        .gap(16.0)
+        .center()
+        .on_press(|_: &mut State| {})
+        .on_pointer_move(|s: &mut State, _| s.touch_video_hud())
+        .child(video_area)
+        .child(hud);
+
+    el().key("video-overlay")
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
-        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xDC))
+        .focusable(true)
+        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xE6))
         .transition(Transition::opacity())
         .motion(motion::SNAPPY)
+        .on_key(|s: &mut State, ev: &rune::KeyEvent, _| {
+            if ev.key == rune::Key::Escape {
+                s.close_video();
+                return true;
+            }
+            false
+        })
+        .on_pointer_move(|s: &mut State, _| s.touch_video_hud())
         .on_press(|s: &mut State| s.close_video())
         .center()
-        .child(card)
+        .child(stage)
+        .child(close_btn.opacity(hud_opacity).motion(motion::SNAPPY))
 }
 
 const SMALL_12_STYLE: TextStyle = TextStyle::new(12.0, 400.0);
 
-fn video_scrub_bar(v: &crate::state::VideoOverlay, _t: Theme) -> El {
+fn video_scrub_bar(v: &crate::state::VideoOverlay, width: f32) -> El {
     let duration = v
         .player
         .as_ref()
@@ -784,7 +1058,7 @@ fn video_scrub_bar(v: &crate::state::VideoOverlay, _t: Theme) -> El {
     } else {
         0.0
     };
-    let travel = VIDEO_W - SCRUB_KNOB;
+    let travel = (width - SCRUB_KNOB).max(1.0);
     let to_frac = move |x: f32| ((x - SCRUB_KNOB / 2.0) / travel).clamp(0.0, 1.0);
     el().key("video-scrub")
         .role("slider")
@@ -796,7 +1070,7 @@ fn video_scrub_bar(v: &crate::state::VideoOverlay, _t: Theme) -> El {
         .on_set_value(|s: &mut State, value, _| {
             s.seek_video_to(value);
         })
-        .size(VIDEO_W, SCRUB_H)
+        .size(width, SCRUB_H)
         .on_drag(move |s: &mut State, d: &mut Drag, _tx| {
             let frac = to_frac(d.x);
             match d.phase {
@@ -807,10 +1081,10 @@ fn video_scrub_bar(v: &crate::state::VideoOverlay, _t: Theme) -> El {
         })
         .child(
             el().key("video-scrub-track")
-                .size(VIDEO_W, SCRUB_TRACK_H)
+                .size(width, SCRUB_TRACK_H)
                 .absolute(0.0, (SCRUB_H - SCRUB_TRACK_H) / 2.0)
                 .radius(SCRUB_TRACK_H / 2.0)
-                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1C))
+                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x28))
                 .a11y_hidden(),
         )
         .child(
@@ -818,7 +1092,7 @@ fn video_scrub_bar(v: &crate::state::VideoOverlay, _t: Theme) -> El {
                 .size(SCRUB_KNOB / 2.0 + progress * travel, SCRUB_TRACK_H)
                 .absolute(0.0, (SCRUB_H - SCRUB_TRACK_H) / 2.0)
                 .radius(SCRUB_TRACK_H / 2.0)
-                .fill(tg_blue())
+                .fill(Color::WHITE)
                 .a11y_hidden(),
         )
         .child(
@@ -826,7 +1100,7 @@ fn video_scrub_bar(v: &crate::state::VideoOverlay, _t: Theme) -> El {
                 .size(SCRUB_KNOB, SCRUB_KNOB)
                 .absolute(progress * travel, (SCRUB_H - SCRUB_KNOB) / 2.0)
                 .radius(SCRUB_KNOB / 2.0)
-                .fill(tg_blue())
+                .fill(Color::WHITE)
                 .a11y_hidden(),
         )
 }

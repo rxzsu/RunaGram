@@ -108,14 +108,20 @@ impl State {
         let prev = self.active;
         let ui = self.take_active_ui();
         self.accounts[prev].ui = ui;
-        let prev_td = self.td.take();
-        self.accounts[prev].td = prev_td;
+        let prev_td = self.td.clone();
+        if prev_td.is_some() {
+            self.accounts[prev].td = prev_td;
+        }
 
-        self.td = self.accounts[idx].td.take();
+        self.td = self.accounts[idx].td.clone();
         self.active = idx;
         let target_ui = std::mem::replace(&mut self.accounts[idx].ui, AccountUi::default());
         self.restore_active_ui(target_ui);
         self.media.lightbox_path = None;
+
+        if self.td.is_none() {
+            self.start_client_for_slot(idx);
+        }
 
         let pending = std::mem::take(&mut self.accounts[idx].pending);
         for ev in pending {
@@ -127,8 +133,119 @@ impl State {
         let _ = save_accounts(&self.accounts_file);
     }
 
+    /// Reorders accounts in the switcher (`dir`: `-1` up, `+1` down) and persists the order.
+    /// The first account in the list is opened on app startup.
+    pub fn move_account(&mut self, id: u64, dir: isize) {
+        let Some(idx) = self.accounts.iter().position(|a| a.id == id) else {
+            return;
+        };
+        let target = idx as isize + dir;
+        if target < 0 || target >= self.accounts.len() as isize {
+            return;
+        }
+        let target = target as usize;
+        let active_id = self.accounts.get(self.active).map(|a| a.id);
+        self.accounts.swap(idx, target);
+        if let Some(aid) = active_id
+            && let Some(new_active) = self.accounts.iter().position(|a| a.id == aid)
+        {
+            self.active = new_active;
+        }
+        self.accounts_file.accounts = self
+            .accounts
+            .iter()
+            .map(|slot| AccountRecord {
+                id: slot.id,
+                slot: slot.slot,
+                first_name: slot.meta.first_name.clone(),
+                last_name: slot.meta.last_name.clone(),
+                username: slot.meta.username.clone(),
+                phone: slot.meta.phone.clone(),
+            })
+            .collect();
+        self.accounts_file.active_id = self.accounts.first().map(|a| a.id).unwrap_or(0);
+        let _ = save_accounts(&self.accounts_file);
+    }
+
+    /// Handles jelly drag-and-drop reordering on an account row (or clicks to switch if not dragged).
+    pub fn drag_account(&mut self, id: u64, d: &rune::Drag, tx: &mut rune::Tx) {
+        const ROW_STEP: f32 = 66.0; // 62px row height + 4px gap
+        match d.phase {
+            rune::Phase::Down => {
+                let Some(start_idx) = self.accounts.iter().position(|a| a.id == id) else {
+                    return;
+                };
+                self.account_drag = Some(AccountDrag {
+                    id,
+                    start_idx,
+                    dy: 0.0,
+                    vy: 0.0,
+                    did_drag: false,
+                });
+            }
+            rune::Phase::Move => {
+                let Some(mut drag) = self.account_drag.take() else {
+                    return;
+                };
+                if drag.id != id {
+                    self.account_drag = Some(drag);
+                    return;
+                }
+                drag.dy = d.dy;
+                drag.vy = d.velocity[1];
+                if d.dy.abs() > 4.0 {
+                    drag.did_drag = true;
+                }
+                if drag.did_drag && self.accounts.len() > 1 {
+                    let target_idx = (drag.start_idx as f32 + d.dy / ROW_STEP)
+                        .round()
+                        .clamp(0.0, (self.accounts.len() - 1) as f32)
+                        as usize;
+                    if let Some(cur_idx) = self.accounts.iter().position(|a| a.id == id) {
+                        if cur_idx != target_idx {
+                            let step: isize = if target_idx > cur_idx { 1 } else { -1 };
+                            let steps = target_idx.abs_diff(cur_idx);
+                            for _ in 0..steps {
+                                self.move_account(id, step);
+                            }
+                            tx.animated();
+                        }
+                    }
+                }
+                self.account_drag = Some(drag);
+            }
+            rune::Phase::Up => {
+                let drag = self.account_drag.take();
+                let did_drag = drag.as_ref().is_some_and(|st| st.did_drag);
+                if !did_drag && !d.cancelled {
+                    self.switch_account(id);
+                } else {
+                    tx.animated();
+                }
+            }
+        }
+    }
+
     pub fn add_account(&mut self) {
         self.accounts_open = false;
+        // If there is already an account waiting on login/code/2FA, resume it instead of creating a duplicate.
+        if let Some(existing_id) = self
+            .accounts
+            .iter()
+            .enumerate()
+            .find(|(i, a)| {
+                *i != self.active
+                    && !a.ready
+                    && matches!(
+                        a.ui.screen,
+                        Screen::AuthCode | Screen::AuthPassword | Screen::AuthQr(_) | Screen::AuthPhone
+                    )
+            })
+            .map(|(_, a)| a.id)
+        {
+            self.switch_account(existing_id);
+            return;
+        }
         let next_id = self
             .accounts_file
             .accounts
@@ -173,6 +290,55 @@ impl State {
                     | Screen::AuthPassword
                     | Screen::AuthQr(_)
             )
+    }
+
+    pub fn recover_from_error(&mut self) {
+        if self.accounts.is_empty() {
+            let slot_num = self.accounts_file.next_slot.max(1);
+            self.accounts_file.next_slot = slot_num + 1;
+            let rec = AccountRecord {
+                id: 1,
+                slot: slot_num,
+                ..Default::default()
+            };
+            self.accounts_file.active_id = rec.id;
+            self.accounts_file.accounts.push(rec);
+            let _ = save_accounts(&self.accounts_file);
+            self.accounts.push(AccountSlot {
+                id: 1,
+                slot: slot_num,
+                td: None,
+                ui: AccountUi::default(),
+                pending: VecDeque::new(),
+                meta: AccountMeta::default(),
+                connection: ConnectionStatus::Connecting,
+                ready: false,
+                pending_remove: false,
+            });
+            self.active = 0;
+            self.restore_active_ui(AccountUi::default());
+            self.start_client_for_slot(0);
+        } else {
+            self.remove_active_account();
+        }
+    }
+
+    /// Switches back to another logged-in account while keeping the current auth session
+    /// (phone / code / 2FA screen and TDLib client) alive so the user can check the login code.
+    pub fn switch_back_from_auth(&mut self) {
+        if !self.can_cancel_auth() {
+            return;
+        }
+        let target_id = self
+            .accounts
+            .iter()
+            .enumerate()
+            .find(|(i, a)| *i != self.active && a.ready)
+            .or_else(|| self.accounts.iter().enumerate().find(|(i, _)| *i != self.active))
+            .map(|(_, a)| a.id);
+        if let Some(id) = target_id {
+            self.switch_account(id);
+        }
     }
 
     pub fn cancel_add_account(&mut self) {
@@ -227,11 +393,18 @@ impl State {
             let _ = save_accounts(&self.accounts_file);
             self.start_client_for_slot(0);
         } else {
-            let target = idx.min(self.accounts.len() - 1);
+            let target = self
+                .accounts
+                .iter()
+                .position(|a| a.ready)
+                .unwrap_or_else(|| idx.min(self.accounts.len() - 1));
             self.active = target;
             self.td = self.accounts[target].td.clone();
             let ui = std::mem::replace(&mut self.accounts[target].ui, AccountUi::default());
             self.restore_active_ui(ui);
+            if self.td.is_none() {
+                self.start_client_for_slot(target);
+            }
             let pending = std::mem::take(&mut self.accounts[target].pending);
             for ev in pending {
                 self.apply_event(ev);
@@ -262,11 +435,30 @@ impl State {
                 AuthStateEvent::Ready => {
                     self.accounts[idx].ready = true;
                 }
+                AuthStateEvent::Closed => {
+                    if self.accounts[idx].pending_remove {
+                        let slot = self.accounts.remove(idx);
+                        if let Some(td) = &slot.td {
+                            td.detach_client();
+                        }
+                        self.accounts_file.accounts.retain(|r| r.id != slot.id);
+                        if idx < self.active && self.active > 0 {
+                            self.active -= 1;
+                        }
+                        let _ = save_accounts(&self.accounts_file);
+                        return;
+                    }
+                    self.accounts[idx].ready = false;
+                    self.accounts[idx].td = None;
+                    self.accounts[idx].ui.screen = Screen::Connecting;
+                    self.accounts[idx].ui.status_hint =
+                        "Сессия завершена. Войдите снова.".into();
+                    return;
+                }
                 AuthStateEvent::WaitPhoneNumber
                 | AuthStateEvent::WaitCode
                 | AuthStateEvent::WaitPassword
-                | AuthStateEvent::WaitOtherDeviceConfirmation(_)
-                | AuthStateEvent::Closed => {
+                | AuthStateEvent::WaitOtherDeviceConfirmation(_) => {
                     self.accounts[idx].ready = false;
                 }
             },

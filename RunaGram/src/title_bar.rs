@@ -4,14 +4,25 @@ use std::sync::OnceLock;
 
 pub const TITLEBAR_HEIGHT: f32 = 36.0;
 
+static LOGO_BYTES: &[u8] = include_bytes!("../logo.png");
+
 fn logo_pixels() -> Option<&'static Pixels> {
     static LOGO: OnceLock<Option<Pixels>> = OnceLock::new();
     LOGO.get_or_init(|| {
-        let bytes = include_bytes!("../logo.png");
-        let rgba = raster_rgba_cover(bytes, 48, ImageLimits::default()).ok()?;
+        let rgba = raster_rgba_cover(LOGO_BYTES, 48, ImageLimits::default()).ok()?;
         Some(Pixels::from_rgba(48, 48, rgba))
     })
     .as_ref()
+}
+
+pub fn auth_logo_pixels() -> Option<&'static Pixels> {
+    static AUTH_LOGO: OnceLock<Option<Pixels>> = OnceLock::new();
+    AUTH_LOGO
+        .get_or_init(|| {
+            let rgba = raster_rgba_cover(LOGO_BYTES, 144, ImageLimits::default()).ok()?;
+            Some(Pixels::from_rgba(144, 144, rgba))
+        })
+        .as_ref()
 }
 
 pub fn title_bar<S: 'static>(maximized: bool, active_title: Option<&str>) -> El {

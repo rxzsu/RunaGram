@@ -585,6 +585,25 @@ pub enum TdEvent {
     AccentColors(Vec<AccentSwatch>),
     MeRefresh,
     AuthActionFailed,
+    AnimatedEmoji {
+        emoji: String,
+        file_id: i32,
+        path: Option<PathBuf>,
+    },
+    AnimatedEmojiMissing(String),
+    DefaultBackground {
+        file_id: i32,
+        path: Option<PathBuf>,
+    },
+    ChatBackground {
+        chat_id: i64,
+        file_id: i32,
+        path: Option<PathBuf>,
+    },
+    FileUploadProgress {
+        file_id: i32,
+        progress: f32,
+    },
     BoolOption {
         name: String,
         value: bool,

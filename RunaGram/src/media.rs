@@ -312,6 +312,7 @@ impl LottieStore {
                 entry,
                 max_side,
                 target_fps,
+                true,
             );
         });
         self.raster_workers.insert(
@@ -578,6 +579,131 @@ impl LottieStore {
     }
 }
 
+/// Lightweight background `.tgs` player for Telegram animated emoji in chats and reactions.
+/// Separate from `LottieStore` so closing the Gifts tab never interrupts chat animations.
+pub struct EmojiAnimStore {
+    pixels: HashMap<PathBuf, Pixels>,
+    ready: HashSet<PathBuf>,
+    failed: HashSet<PathBuf>,
+    workers: HashMap<PathBuf, AtomicStop>,
+    cache: HashMap<PathBuf, Arc<Mutex<Option<RenderedAnim>>>>,
+    order: Vec<PathBuf>,
+    waker_slot: Arc<Mutex<Option<Waker>>>,
+    tx: mpsc::Sender<RasterMsg>,
+    rx: mpsc::Receiver<RasterMsg>,
+}
+
+struct AtomicStop(Arc<AtomicBool>);
+
+impl Default for EmojiAnimStore {
+    fn default() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            pixels: HashMap::new(),
+            ready: HashSet::new(),
+            failed: HashSet::new(),
+            workers: HashMap::new(),
+            cache: HashMap::new(),
+            order: Vec::new(),
+            waker_slot: Arc::new(Mutex::new(None)),
+            tx,
+            rx,
+        }
+    }
+}
+
+impl EmojiAnimStore {
+    pub fn set_waker(&mut self, waker: Waker) {
+        if let Ok(mut g) = self.waker_slot.lock() {
+            *g = Some(waker);
+        }
+    }
+
+    pub fn drain(&mut self) -> bool {
+        let mut changed = false;
+        while let Ok(msg) = self.rx.try_recv() {
+            match msg {
+                RasterMsg::Ready(p, _) => {
+                    if self.pixels.contains_key(&p) && self.ready.insert(p) {
+                        changed = true;
+                    }
+                }
+                RasterMsg::Failed(p) => {
+                    self.ready.remove(&p);
+                    self.workers.remove(&p);
+                    self.pixels.remove(&p);
+                    self.failed.insert(p);
+                }
+            }
+        }
+        changed
+    }
+
+    pub fn ensure_playing(&mut self, path: &Path) {
+        if self.workers.contains_key(path) || self.failed.contains(path) || !path.exists() {
+            return;
+        }
+        const MAX_EMOJI_ANIMS: usize = 18;
+        while self.order.len() >= MAX_EMOJI_ANIMS {
+            let old = self.order.remove(0);
+            if let Some(stop) = self.workers.remove(&old) {
+                stop.0.store(true, Ordering::Relaxed);
+            }
+            self.ready.remove(&old);
+            self.pixels.remove(&old);
+            self.cache.remove(&old);
+        }
+        let pb = path.to_path_buf();
+        let entry = self
+            .cache
+            .entry(pb.clone())
+            .or_insert_with(|| Arc::new(Mutex::new(None)))
+            .clone();
+        let pixels = Pixels::new();
+        self.pixels.insert(pb.clone(), pixels.clone());
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_thread = Arc::clone(&stop);
+        let tx = self.tx.clone();
+        let waker_slot = Arc::clone(&self.waker_slot);
+        let path_owned = pb.clone();
+        std::thread::spawn(move || {
+            raster_worker(
+                &path_owned,
+                &pixels,
+                &stop_thread,
+                &tx,
+                &waker_slot,
+                entry,
+                128.0,
+                30.0,
+                false,
+            );
+        });
+        self.order.retain(|p| p != &pb);
+        self.order.push(pb.clone());
+        self.workers.insert(pb, AtomicStop(stop));
+    }
+
+    /// Replays a cached emoji animation once from frame 0 (e.g. when clicking a reaction).
+    pub fn replay(&mut self, path: &Path) {
+        if self.failed.contains(path) || !path.exists() {
+            return;
+        }
+        if let Some(old) = self.workers.remove(path) {
+            old.0.store(true, Ordering::Relaxed);
+        }
+        self.ensure_playing(path);
+    }
+
+    pub fn pixels(&self, path: &Path) -> Option<&Pixels> {
+        if self.ready.contains(path) {
+            self.pixels.get(path)
+        } else {
+            None
+        }
+    }
+}
+
 /// tiny-skia produces premultiplied RGBA; Rune's `Pixels::set` expects straight alpha.
 fn unpremultiply_rgba(px: &mut [u8]) {
     for p in px.chunks_exact_mut(4) {
@@ -607,6 +733,7 @@ fn raster_worker(
     entry: Arc<Mutex<Option<RenderedAnim>>>,
     max_side: f32,
     target_fps: f32,
+    looping: bool,
 ) {
     let wake = || {
         if let Some(w) = waker_slot.lock().ok().and_then(|g| g.clone()) {
@@ -638,7 +765,12 @@ fn raster_worker(
             }
             let elapsed = start.elapsed().as_secs_f32();
             let tick = (elapsed * target_fps).floor() as u64;
-            let idx = (tick as usize) % loop_frames;
+            let finished = !looping && (tick as usize) >= loop_frames.saturating_sub(1);
+            let idx = if finished {
+                loop_frames - 1
+            } else {
+                (tick as usize) % loop_frames
+            };
             if let Some(Some(buf)) = frames.get(idx) {
                 pixels.set_shared(w, h, Arc::clone(buf));
                 if first {
@@ -649,6 +781,9 @@ fn raster_worker(
                     ));
                     wake();
                 }
+            }
+            if finished {
+                return;
             }
             let target = (tick + 1) as f32 / target_fps;
             let wait = target - start.elapsed().as_secs_f32();
@@ -718,7 +853,12 @@ fn raster_worker(
         }
         let elapsed = start.elapsed().as_secs_f32();
         let tick = (elapsed * target_fps).floor() as u64;
-        let idx = (tick as usize) % loop_frames;
+        let finished = !looping && (tick as usize) >= loop_frames.saturating_sub(1);
+        let idx = if finished {
+            loop_frames - 1
+        } else {
+            (tick as usize) % loop_frames
+        };
         let cached = {
             let g = entry.lock().unwrap_or_else(|e| e.into_inner());
             g.as_ref()
@@ -766,6 +906,9 @@ fn raster_worker(
                 loop_frames as f32 / target_fps,
             ));
             wake();
+        }
+        if finished {
+            return;
         }
         let target = (tick + 1) as f32 / target_fps;
         let wait = target - start.elapsed().as_secs_f32();

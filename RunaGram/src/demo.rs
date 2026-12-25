@@ -52,7 +52,6 @@ fn video_scene(s: &mut State) {
         chat_id: 2,
         message_id: 14,
         file_id: 99001,
-        title: "intro-runagram.mp4".into(),
         file_path: Some(path),
         player: Some(player),
         waiting: false,
@@ -63,6 +62,7 @@ fn video_scene(s: &mut State) {
         last_playing: true,
         last_muted: true,
         last_status: String::new(),
+        last_activity: std::time::Instant::now(),
     });
 }
 
@@ -74,6 +74,7 @@ fn accounts_scene(s: &mut State) {
 fn auth_scene(s: &mut State) {
     s.screen = Screen::AuthPhone;
     s.status_hint.clear();
+    s.auth.phone = rune::TextEdit::new("+7-999-123-45-67");
     s.accounts = vec![
         crate::state::AccountSlot {
             id: 9101,

@@ -74,9 +74,12 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         col().child(text(title).font(type_::TITLE).color(t.text).truncate())
     };
 
-    let glass_bar = BackdropBlur::new(22.0).saturate(1.25).brightness(0.95);
-    let glass_fill = Color::srgba_u8(0x18, 0x19, 0x1E, 0xB0);
-    let glass_border = Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16);
+    let glass_bar = BackdropBlur::new(20.0)
+        .saturate(1.75)
+        .contrast(1.10)
+        .brightness(1.06);
+    let glass_fill = Color::srgba_u8(0x16, 0x18, 0x1F, 0x70);
+    let glass_border = Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1E);
 
     let back_btn = el()
         .key("header-back-btn")
@@ -145,10 +148,11 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .gap(8.0)
         .center_y()
         .radius(26.0)
+        .continuous_corners()
         .backdrop_blur(glass_bar)
         .fill(glass_fill)
         .border(1.0, glass_border)
-        .shadow(8.0, 22.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
+        .shadow(10.0, 26.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
         .child(back_btn)
         .child(
             row()
@@ -426,10 +430,11 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .px(16.0)
         .py(11.0)
         .radius(21.0)
+        .continuous_corners()
         .backdrop_blur(glass_bar)
         .fill(glass_fill)
         .border(1.0, glass_border)
-        .shadow(8.0, 20.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
+        .shadow(10.0, 24.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
         .motion(motion::SNAPPY)
         .child(auto_grow(composer_field, 1, 6));
     let send_btn = el()
@@ -451,11 +456,12 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .label("Прикрепить файл")
         .size(42.0, 42.0)
         .radius(21.0)
+        .continuous_corners()
         .backdrop_blur(glass_bar)
         .fill(glass_fill)
         .border(1.0, glass_border)
-        .shadow(8.0, 20.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
-        .hover(Color::srgba_u8(0x1F, 0x22, 0x2D, 0xB8))
+        .shadow(10.0, 24.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
+        .hover(Color::srgba_u8(0x1F, 0x22, 0x2D, 0x8C))
         .press_scale(0.92)
         .motion(motion::SNAPPY)
         .center()
@@ -482,12 +488,106 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .child(composer_box)
         .child(send_btn);
 
-    let bottom_overlay = col()
+    let mut bottom_overlay = col()
         .key("bottom-glass-overlay")
         .pin(Some(14.0), None, Some(14.0), Some(12.0))
-        .gap(8.0)
-        .child(compose_banner)
-        .child(composer);
+        .gap(8.0);
+    if !s.chat.pending_attachments.is_empty() {
+        let mut att_row = row()
+            .key("pending-attachments-row")
+            .gap(6.0)
+            .wrap()
+            .center_y();
+        for (idx, p) in s.chat.pending_attachments.iter().enumerate() {
+            let lower = p.to_string_lossy().to_lowercase();
+            let is_image = lower.ends_with(".png")
+                || lower.ends_with(".jpg")
+                || lower.ends_with(".jpeg")
+                || lower.ends_with(".webp")
+                || lower.ends_with(".bmp");
+            let is_video = lower.ends_with(".mp4")
+                || lower.ends_with(".mov")
+                || lower.ends_with(".mkv")
+                || lower.ends_with(".webm");
+            let remove_btn = |top_right: bool| {
+                let mut b = el()
+                    .key(format!("pending-att-rm-{idx}"))
+                    .role("button")
+                    .label("Убрать вложение")
+                    .size(18.0, 18.0)
+                    .radius(9.0)
+                    .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xA8))
+                    .hover(Color::srgba_u8(0x00, 0x00, 0x00, 0xD8))
+                    .center()
+                    .child(
+                        text("✕")
+                            .font(rune::TextStyle::new(10.0, 600.0))
+                            .color(Color::WHITE),
+                    )
+                    .on_press(move |s: &mut State| s.remove_pending_attachment(idx));
+                if top_right {
+                    b = b.absolute(30.0, 2.0);
+                }
+                b
+            };
+            let pill = if is_image || is_video {
+                let preview = if is_image
+                    && let Some(d) = s.media.images.get(p, false)
+                {
+                    el().size(50.0, 50.0)
+                        .radius(10.0)
+                        .clip_rounded(10.0)
+                        .pixels_fit(&d.pixels, SurfaceFit::Fill)
+                } else {
+                    el().size(50.0, 50.0)
+                        .radius(10.0)
+                        .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xCC))
+                        .border(1.0, glass_border)
+                        .center()
+                        .child(
+                            el().size(14.0, 14.0).shape(Shape::new().stroke_svg(
+                                "M3.0 1.5 L11.5 7.0 L3.0 12.5 Z",
+                                1.5,
+                                LineCap::Round,
+                                Color::WHITE,
+                            )),
+                        )
+                };
+                el().key(format!("pending-att-{idx}"))
+                    .size(50.0, 50.0)
+                    .radius(10.0)
+                    .child(preview)
+                    .child(remove_btn(true))
+            } else {
+                let raw_name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "Файл".into());
+                let short_name = if raw_name.chars().count() > 6 {
+                    format!("{}...", raw_name.chars().take(6).collect::<String>())
+                } else {
+                    raw_name
+                };
+                row()
+                    .key(format!("pending-att-{idx}"))
+                    .h(34.0)
+                    .pl(10.0)
+                    .pr(6.0)
+                    .gap(6.0)
+                    .radius(11.0)
+                    .continuous_corners()
+                    .backdrop_blur(glass_bar)
+                    .fill(glass_fill)
+                    .border(1.0, glass_border)
+                    .center_y()
+                    .child(text(short_name).font(type_::LABEL).color(t.text))
+                    .child(remove_btn(false))
+            };
+            att_row = att_row.child(pill);
+        }
+        bottom_overlay = bottom_overlay.child(att_row);
+    }
+    let bottom_overlay = bottom_overlay.child(compose_banner).child(composer);
 
     let scroll_btn_opacity_live = s.chat.scroll_btn_opacity.clone();
     let scroll_btn_scale_live = s.chat.scroll_btn_scale.clone();
@@ -513,13 +613,37 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             tx.scroll_to_bottom("messages");
         });
 
-    el().key(format!("pane-{chat_id}"))
+    let wallpaper_layer = s
+        .media
+        .chat_wallpaper_paths
+        .get(&chat_id)
+        .or(s.media.default_wallpaper_path.as_ref())
+        .and_then(|p| s.media.images.get(p, false))
+        .map(|decoded| {
+            el().key("chat-wallpaper")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .pixels_fit(&decoded.pixels, SurfaceFit::Fill)
+        });
+
+    let mut pane_el = el()
+        .key(format!("pane-{chat_id}"))
         .grow(1.0)
         .h_full()
         .min_h(0.0)
         .fill(Color::srgb_u8(0x0D, 0x0D, 0x11))
         .transition(Transition::opacity())
-        .motion(motion::SNAPPY)
+        .motion(motion::SNAPPY);
+    if let Some(wp) = wallpaper_layer {
+        pane_el = pane_el.child(wp).child(
+            el().absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .fill(Color::srgba_u8(0x09, 0x0A, 0x0F, 0x48)),
+        );
+    }
+    pane_el
         .child(
             col()
                 .key("messages")
@@ -573,10 +697,11 @@ fn compose_mode_banner(
         .gap(8.0)
         .center_y()
         .radius(19.0)
-        .backdrop_blur(BackdropBlur::new(20.0).saturate(1.3).brightness(0.95))
-        .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xA8))
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A))
-        .shadow(6.0, 16.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x3D))
+        .continuous_corners()
+        .backdrop_blur(BackdropBlur::new(20.0).saturate(1.75).contrast(1.10).brightness(1.06))
+        .fill(Color::srgba_u8(0x16, 0x18, 0x1F, 0x70))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1E))
+        .shadow(8.0, 20.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
         .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()))
         .motion(motion::SNAPPY)
         .child(el().w(3.0).h(24.0).radius(2.0).fill(tg_blue()))

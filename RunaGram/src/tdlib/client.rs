@@ -383,6 +383,14 @@ impl TdClient {
         }));
     }
 
+    pub fn get_animated_emoji(&self, emoji: &str) {
+        self.send_json(json!({
+            "@type": "getAnimatedEmoji",
+            "emoji": emoji,
+            "@extra": format!("anim_emoji:{emoji}")
+        }));
+    }
+
     pub fn get_proxies(&self) {
         self.send_json(json!({
             "@type": "getProxies",
@@ -749,10 +757,31 @@ impl TdClient {
             || lower.ends_with(".jpg")
             || lower.ends_with(".jpeg")
             || lower.ends_with(".webp");
+        let is_video = lower.ends_with(".mp4")
+            || lower.ends_with(".mov")
+            || lower.ends_with(".mkv")
+            || lower.ends_with(".webm");
         let content = if is_image {
             json!({
                 "@type": "inputMessagePhoto",
                 "photo": { "@type": "inputFileLocal", "path": path },
+                "caption": { "@type": "formattedText", "text": caption },
+                "show_caption_above_media": false,
+                "has_spoiler": false
+            })
+        } else if is_video {
+            json!({
+                "@type": "inputMessageVideo",
+                "video": {
+                    "@type": "inputVideo",
+                    "video": { "@type": "inputFileLocal", "path": path },
+                    "start_timestamp": 0,
+                    "added_sticker_file_ids": [],
+                    "duration": 0,
+                    "width": 0,
+                    "height": 0,
+                    "supports_streaming": true
+                },
                 "caption": { "@type": "formattedText", "text": caption },
                 "show_caption_above_media": false,
                 "has_spoiler": false
