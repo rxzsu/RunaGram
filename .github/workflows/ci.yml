@@ -8,6 +8,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      build_release:
+        description: "Also build optimized Windows release package"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -67,7 +72,7 @@ jobs:
 
   release:
     name: Release Windows x64
-    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_release)
     needs: [check]
     runs-on: windows-latest
     timeout-minutes: 45
@@ -132,12 +137,11 @@ jobs:
           Expand-Archive -Path $zipPath -DestinationPath tdlib_extract -Force
           "TDLIB_TAG=$($meta.tagName)" | Add-Content -Path $env:GITHUB_ENV
 
-      - name: Package and upload release
+      - name: Package release archive & SHA256
+        id: pkg
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = if ("${{ github.ref }}" -like "refs/tags/v*") { "${{ github.ref_name }}" } else { "v0.1.0-dev" }
           $stage = "RunaGram-$tag-windows-x64"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item RunaGram/target/release/runagram.exe $stage/ -Force
@@ -146,8 +150,31 @@ jobs:
           }
           $zip = "$stage.zip"
           Compress-Archive -Path $stage -DestinationPath $zip -Force
-          gh release view $tag 2>$null
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Set-Content -Path "SHA256SUMS" -Encoding ascii
+          $exeMB = [math]::Round((Get-Item "$stage/runagram.exe").Length / 1MB, 2)
+          $zipMB = [math]::Round((Get-Item $zip).Length / 1MB, 2)
+          Write-Host "Packaged $zip ($zipMB MB), runagram.exe ($exeMB MB), sha256=$hash"
+          "TAG=$tag" | Add-Content -Path $env:GITHUB_ENV
+          "ZIP=$zip" | Add-Content -Path $env:GITHUB_ENV
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RunaGram-windows-x64
+          path: |
+            ${{ env.ZIP }}
+            SHA256SUMS
+          retention-days: 14
+
+      - name: Upload to GitHub Release
+        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:TAG 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --generate-notes --title "RunaGram $tag"
+            gh release create $env:TAG --generate-notes --prerelease --title "RunaGram $env:TAG"
           }
-          gh release upload $tag $zip --clobber
+          gh release upload $env:TAG $env:ZIP SHA256SUMS --clobber
