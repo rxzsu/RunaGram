@@ -18,4 +18,210 @@ impl State {
             }
         }
     }
+
+    pub fn open_video_for_message(&mut self, chat_id: i64, message_id: i64) {
+        let info = self
+            .chat
+            .messages
+            .get(&chat_id)
+            .and_then(|list| list.iter().find(|m| m.id == message_id))
+            .map(|m| (m.video_file_id, m.video_path.clone(), m.file_name.clone()));
+        let Some((Some(fid), path, fname)) = info else {
+            return;
+        };
+        self.close_video();
+        let ready_path = path.filter(|p| p.exists());
+        let player = ready_path
+            .as_ref()
+            .map(|p| Self::make_video_player(p, self.td_waker.clone()));
+        let waiting = player.is_none();
+        self.video_overlay = Some(VideoOverlay {
+            chat_id,
+            message_id,
+            file_id: fid,
+            title: fname.unwrap_or_else(|| "Видео".into()),
+            file_path: ready_path,
+            player,
+            waiting,
+            scrub_target: None,
+            scrub_origin: None,
+            last_time: 0.0,
+            last_duration: 0.0,
+            last_playing: false,
+            last_muted: false,
+            last_status: String::new(),
+        });
+        if waiting
+            && let Some(td) = &self.td
+        {
+            td.download_file(fid, 32);
+        }
+    }
+
+    fn make_video_player(path: &std::path::Path, waker: Option<rune::Waker>) -> rune::Player {
+        let p = rune::Player::file(path);
+        p.set_muted(false);
+        p.set_volume(1.0);
+        if let Some(w) = waker {
+            p.set_waker(w);
+        }
+        p.play();
+        p
+    }
+
+    pub fn close_video(&mut self) {
+        if let Some(v) = self.video_overlay.take()
+            && let Some(p) = v.player
+        {
+            p.pause();
+        }
+    }
+
+    pub fn toggle_video(&mut self) {
+        if let Some(p) = self
+            .video_overlay
+            .as_ref()
+            .and_then(|v| v.player.clone())
+        {
+            if p.is_playing() {
+                p.pause();
+            } else {
+                p.play();
+            }
+        }
+    }
+
+    pub fn seek_video_by(&mut self, delta: f64) {
+        if let Some(p) = self
+            .video_overlay
+            .as_ref()
+            .and_then(|v| v.player.clone())
+        {
+            let dur = p.duration().unwrap_or(0.0);
+            let next = (p.time() + delta).clamp(0.0, dur.max(0.0));
+            p.seek(next);
+        }
+    }
+
+    pub fn seek_video_to(&mut self, secs: f64) {
+        if let Some(p) = self
+            .video_overlay
+            .as_ref()
+            .and_then(|v| v.player.clone())
+        {
+            let dur = p.duration().unwrap_or(0.0);
+            let next = secs.clamp(0.0, dur.max(0.0));
+            p.seek(next);
+        }
+    }
+
+    pub fn toggle_video_mute(&mut self) {
+        if let Some(p) = self
+            .video_overlay
+            .as_ref()
+            .and_then(|v| v.player.clone())
+        {
+            p.set_muted(!p.muted());
+        }
+    }
+
+    pub fn video_scrub_begin(&mut self, frac: f32) {
+        let Some(p) = self.video_overlay.as_ref().and_then(|v| v.player.clone()) else {
+            return;
+        };
+        let dur = p.duration().unwrap_or(0.0).max(0.0);
+        let target = f64::from(frac.clamp(0.0, 1.0)) * dur;
+        if let Some(v) = self.video_overlay.as_mut() {
+            v.scrub_origin = Some(p.time());
+            v.scrub_target = Some(target);
+        }
+        p.seek_fast(target);
+    }
+
+    pub fn video_scrub_move(&mut self, frac: f32) {
+        if self.video_overlay.as_ref().is_none_or(|v| v.scrub_target.is_none()) {
+            return;
+        }
+        let Some(p) = self.video_overlay.as_ref().and_then(|v| v.player.clone()) else {
+            return;
+        };
+        let dur = p.duration().unwrap_or(0.0).max(0.0);
+        let target = f64::from(frac.clamp(0.0, 1.0)) * dur;
+        if let Some(v) = self.video_overlay.as_mut() {
+            v.scrub_target = Some(target);
+        }
+        p.seek_fast(target);
+    }
+
+    pub fn video_scrub_end(&mut self, frac: f32, cancelled: bool) {
+        let Some(p) = self.video_overlay.as_ref().and_then(|v| v.player.clone()) else {
+            return;
+        };
+        let dur = p.duration().unwrap_or(0.0).max(0.0);
+        let target = f64::from(frac.clamp(0.0, 1.0)) * dur;
+        let mut final_seek = Some(target);
+        if let Some(v) = self.video_overlay.as_mut() {
+            let origin = v.scrub_origin.take();
+            v.scrub_target = None;
+            if cancelled {
+                final_seek = origin;
+            }
+        }
+        if let Some(t) = final_seek {
+            p.seek(t);
+        }
+    }
+
+    pub(super) fn video_file_arrived(&mut self, file_id: i32, path: &PathBuf) {
+        for list in self.chat.messages.values_mut() {
+            for m in list.iter_mut() {
+                if m.video_file_id == Some(file_id) {
+                    m.video_path = Some(path.clone());
+                }
+            }
+        }
+        let should_start = self
+            .video_overlay
+            .as_ref()
+            .is_some_and(|v| v.file_id == file_id && v.player.is_none());
+        if should_start {
+            let player = Self::make_video_player(path, self.td_waker.clone());
+            if let Some(v) = self.video_overlay.as_mut() {
+                v.file_path = Some(path.clone());
+                v.player = Some(player);
+                v.waiting = false;
+                v.last_playing = true;
+            }
+        }
+    }
+
+    pub fn poll_video(&mut self) -> (bool, bool) {
+        let Some(v) = self.video_overlay.as_ref() else {
+            return (false, false);
+        };
+        let Some(p) = &v.player else {
+            return (false, false);
+        };
+        let time = p.time();
+        let duration = p.duration().unwrap_or(0.0);
+        let playing = p.is_playing();
+        let seeking = p.is_seeking();
+        let muted = p.muted();
+        let status = v.status_text();
+        let changed = (time - v.last_time).abs() > 0.02
+            || (duration - v.last_duration).abs() > 0.05
+            || playing != v.last_playing
+            || muted != v.last_muted
+            || status != v.last_status;
+        if changed
+            && let Some(v) = self.video_overlay.as_mut()
+        {
+            v.last_time = time;
+            v.last_duration = duration;
+            v.last_playing = playing;
+            v.last_muted = muted;
+            v.last_status = status;
+        }
+        (changed, playing || seeking)
+    }
 }

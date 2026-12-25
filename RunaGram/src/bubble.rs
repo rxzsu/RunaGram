@@ -2,7 +2,9 @@ use crate::format;
 use crate::state::{State, tg_blue};
 use crate::tdlib::ChatMessage;
 use rune::tok::{Theme, motion, type_};
-use rune::{Color, El, LineCap, Shape, SurfaceFit, TextEdit, Transition, col, el, row, text};
+use rune::{
+    Color, El, LineCap, Shape, SurfaceFit, TextEdit, TextStyle, Transition, col, el, row, text,
+};
 
 const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "🔥", "😂", "😮", "😢"];
 
@@ -20,8 +22,11 @@ pub fn message_bubble_block(
     let msg_text_copy = msg.text.clone();
     let is_out = msg.is_outgoing;
     let is_selected = s.chat.selected_msg == Some(msg_id);
-    let is_doc = msg.media_kind.as_deref() == Some("document") || msg.file_name.is_some();
-    let has_photo = !is_doc && (msg.photo_file_id.is_some() || msg.photo_path.is_some());
+    let is_video = msg.media_kind.as_deref() == Some("video");
+    let is_doc =
+        !is_video && (msg.media_kind.as_deref() == Some("document") || msg.file_name.is_some());
+    let has_photo =
+        !is_doc && !is_video && (msg.photo_file_id.is_some() || msg.photo_path.is_some());
     let photo_only = has_photo
         && msg.text.is_empty()
         && msg.reply_to_message_id.is_none()
@@ -167,6 +172,10 @@ pub fn message_bubble_block(
         }
     }
 
+    if is_video {
+        bubble = bubble.child(video_preview_block(s, chat_id, msg));
+    }
+
     let mut body = if photo_with_caption {
         col().w_full().px(12.0).py(8.0).gap(4.0)
     } else {
@@ -245,7 +254,7 @@ pub fn message_bubble_block(
         );
     }
 
-    if let Some(fname) = &msg.file_name {
+    if !is_video && let Some(fname) = &msg.file_name {
         let fsize = msg
             .file_size
             .map(format::format_size)
@@ -467,6 +476,94 @@ pub fn message_bubble_block(
             .w_full()
             .child(block)
     }
+}
+
+fn video_preview_block(s: &State, chat_id: i64, msg: &ChatMessage) -> El {
+    let msg_id = msg.id;
+    let dur = msg
+        .duration
+        .filter(|d| *d > 0)
+        .map(|d| format!("{:02}:{:02}", d / 60, d % 60));
+    let size_lbl = msg
+        .file_size
+        .map(format::format_size)
+        .filter(|s| !s.is_empty());
+    let meta_lbl = match (dur, size_lbl) {
+        (Some(d), Some(sz)) => format!("{d} · {sz}"),
+        (Some(d), None) => d,
+        (None, Some(sz)) => sz,
+        (None, None) => "Видео".into(),
+    };
+    let (pw, ph, inner) = if let Some(path) = &msg.photo_path
+        && let Some(decoded) = s.media.images.get(path, false)
+    {
+        let (pw, ph) = s.media.images.fit_size(path, 440.0, 300.0);
+        (
+            pw,
+            ph,
+            el().size(pw, ph).pixels_fit(&decoded.pixels, SurfaceFit::Fit),
+        )
+    } else {
+        (
+            400.0,
+            225.0,
+            el().size(400.0, 225.0).fill(Color::srgb_u8(0x16, 0x19, 0x21)),
+        )
+    };
+    let playing_here = s.video_overlay.as_ref().is_some_and(|v| {
+        v.chat_id == chat_id
+            && v.message_id == msg_id
+            && v.player.as_ref().is_some_and(|p| p.is_playing())
+    });
+    let meta_lbl = if playing_here {
+        format!("Играет · {meta_lbl}")
+    } else {
+        meta_lbl
+    };
+    let play_icon = el()
+        .size(22.0, 22.0)
+        .shape(Shape::new().stroke_svg(
+            "M6.0 4.0 L16.5 11.0 L6.0 18.0 Z",
+            1.8,
+            LineCap::Round,
+            Color::WHITE,
+        ));
+    el()
+        .key(format!("video-preview-{msg_id}"))
+        .size(pw, ph)
+        .radius(14.0)
+        .clip_rounded(14.0)
+        .fill(Color::srgb_u8(0x14, 0x17, 0x1E))
+        .role("button")
+        .label(format!("Смотреть видео {meta_lbl}"))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+        .motion(motion::SNAPPY)
+        .on_press(move |s: &mut State| s.open_video_for_message(chat_id, msg_id))
+        .child(inner)
+        .child(
+            el()
+                .absolute((pw - 60.0) / 2.0, (ph - 60.0) / 2.0)
+                .size(60.0, 60.0)
+                .radius(30.0)
+                .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xB8))
+                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x26))
+                .center()
+                .child(play_icon),
+        )
+        .child(
+            el()
+                .absolute(10.0, ph - 34.0)
+                .h(24.0)
+                .px(9.0)
+                .radius(12.0)
+                .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xB8))
+                .center_y()
+                .child(
+                    text(meta_lbl)
+                        .font(TextStyle::new(11.5, 500.0))
+                        .color(Color::WHITE),
+                ),
+        )
 }
 
 pub fn tg_checkmarks(read: bool, color: Color) -> El {

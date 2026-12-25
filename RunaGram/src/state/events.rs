@@ -321,6 +321,7 @@ impl State {
             }
             TdEvent::FileDownloaded { file_id, path } => {
                 self.attach_file_path(file_id, &path);
+                self.video_file_arrived(file_id, &path);
                 let matched = self
                     .accounts
                     .get(self.active)

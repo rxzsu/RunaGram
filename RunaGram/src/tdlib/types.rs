@@ -139,6 +139,8 @@ pub struct ChatMessage {
     pub is_outgoing: bool,
     pub photo_file_id: Option<i32>,
     pub photo_path: Option<PathBuf>,
+    pub video_file_id: Option<i32>,
+    pub video_path: Option<PathBuf>,
     pub media_kind: Option<String>,
     pub file_name: Option<String>,
     pub file_size: Option<i64>,

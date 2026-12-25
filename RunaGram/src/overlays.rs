@@ -2,8 +2,8 @@ use crate::format;
 use crate::state::{State, tg_blue};
 use rune::tok::{self, Theme, motion, type_};
 use rune::{
-    Color, El, LineCap, Shape, SurfaceFit, TextStyle, Transition, VectorFit, col, el, lottie_fit,
-    row, text,
+    Color, Drag, El, LineCap, Phase, Shape, SurfaceFit, TextStyle, Transition, VectorFit, col, el,
+    lottie_fit, row, text,
 };
 use std::path::PathBuf;
 
@@ -555,4 +555,290 @@ fn plus_icon(color: Color) -> El {
 fn check_icon(color: Color) -> El {
     let s = Shape::new().stroke_svg("M5.5 10.5 L8.8 13.6 L14.5 7.2", 1.9, LineCap::Round, color);
     el().size(18.0, 18.0).shape(s)
+}
+
+const VIDEO_W: f32 = 808.0;
+const VIDEO_H: f32 = 454.0;
+const SCRUB_H: f32 = 20.0;
+const SCRUB_KNOB: f32 = 12.0;
+const SCRUB_TRACK_H: f32 = 4.0;
+
+pub fn video_player_modal(s: &State, t: Theme) -> El {
+    let Some(v) = &s.video_overlay else {
+        return el().size(0.0, 0.0);
+    };
+    let title = if v.title.chars().count() > 56 {
+        format!("{}…", v.title.chars().take(55).collect::<String>())
+    } else {
+        v.title.clone()
+    };
+    let close_btn = el()
+        .key("video-close")
+        .role("button")
+        .label("Закрыть видеоплеер")
+        .px(12.0)
+        .h(32.0)
+        .radius(16.0)
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x18))
+        .press_scale(0.94)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(
+            text("Esc · Закрыть")
+                .font(TextStyle::new(12.0, 600.0))
+                .color(t.text_secondary),
+        )
+        .on_press(|s: &mut State| s.close_video());
+
+    let video_area = if let Some(p) = &v.player {
+        el()
+            .key("video-frame")
+            .size(VIDEO_W, VIDEO_H)
+            .radius(14.0)
+            .clip_rounded(14.0)
+            .fill(Color::BLACK)
+            .on_press(|s: &mut State| s.toggle_video())
+            .video(p, SurfaceFit::Fit)
+    } else {
+        el()
+            .key("video-placeholder")
+            .size(VIDEO_W, VIDEO_H)
+            .radius(14.0)
+            .fill(Color::BLACK)
+            .center()
+            .child(
+                col()
+                    .gap(10.0)
+                    .center()
+                    .child(
+                        el().size(56.0, 56.0)
+                            .radius(28.0)
+                            .border(2.0, tg_blue())
+                            .center()
+                            .child(
+                                el().size(20.0, 20.0)
+                                    .shape(Shape::new().stroke_svg(
+                                        "M5.0 3.5 L15.0 10.0 L5.0 16.5 Z",
+                                        1.6,
+                                        LineCap::Round,
+                                        tg_blue(),
+                                    )),
+                            ),
+                    )
+                    .child(
+                        text(v.status_text())
+                            .font(TextStyle::new(14.0, 600.0))
+                            .color(t.text),
+                    )
+                    .child(
+                        text("Видео скачивается в фоне, плеер запустится автоматически")
+                            .font(SMALL_12_STYLE)
+                            .color(t.text_secondary),
+                    ),
+            )
+    };
+
+    let scrub = if v.player.is_some() {
+        video_scrub_bar(v, t)
+    } else {
+        el().size(VIDEO_W, SCRUB_H)
+    };
+
+    let playing = v.player.as_ref().is_some_and(|p| p.is_playing());
+    let (cur_s, dur_s, muted) = v
+        .player
+        .as_ref()
+        .map(|p| (p.time(), p.duration().unwrap_or(0.0), p.muted()))
+        .unwrap_or((0.0, 0.0, false));
+    let shown_time = v.scrub_target.unwrap_or(cur_s).clamp(0.0, dur_s.max(0.0));
+
+    let toggle_btn = row()
+        .key("video-toggle")
+        .role("button")
+        .label(if playing { "Пауза" } else { "Смотреть" })
+        .w(112.0)
+        .h(38.0)
+        .radius(11.0)
+        .continuous_corners()
+        .fill(tg_blue())
+        .hover(tg_blue().alpha(0.88))
+        .press_scale(0.97)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(
+            text(if playing { "Пауза" } else { "Смотреть" })
+                .font(TextStyle::new(13.0, 600.0))
+                .color(Color::WHITE),
+        )
+        .on_press(|s: &mut State| s.toggle_video());
+
+    let mute_btn = row()
+        .key("video-mute")
+        .role("button")
+        .label(if muted { "Включить звук" } else { "Выключить звук" })
+        .h(38.0)
+        .px(12.0)
+        .radius(11.0)
+        .continuous_corners()
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+        .press_scale(0.97)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(
+            text(if muted { "Без звука" } else { "Звук вкл." })
+                .font(TextStyle::new(12.5, 600.0))
+                .color(t.text),
+        )
+        .on_press(|s: &mut State| s.toggle_video_mute());
+
+    let status = v.status_text();
+    let status_color = if status.starts_with("Ошибка") {
+        Color::srgb_u8(0xF0, 0x7A, 0x72)
+    } else {
+        t.text_secondary
+    };
+
+    let controls = row()
+        .w_full()
+        .h(42.0)
+        .gap(12.0)
+        .center_y()
+        .child(toggle_btn)
+        .child(
+            text(format!("{} / {}", clock_label(shown_time), clock_label(dur_s)))
+                .font(TextStyle::new(13.0, 500.0))
+                .color(t.text),
+        )
+        .child(mute_btn)
+        .child(el().grow(1.0))
+        .child(text(status).font(SMALL_12_STYLE).color(status_color));
+
+    let card = col()
+        .w(VIDEO_W + 36.0)
+        .padding(18.0)
+        .gap(12.0)
+        .radius(22.0)
+        .continuous_corners()
+        .fill(Color::srgb_u8(0x16, 0x18, 0x20))
+        .border_gradient(
+            1.0,
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16),
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05),
+        )
+        .shadow(20.0, 48.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x70))
+        .on_press(|_: &mut State| {})
+        .child(
+            row()
+                .w_full()
+                .h(32.0)
+                .center_y()
+                .justify_between()
+                .child(
+                    text(title)
+                        .font(TextStyle::new(14.5, 600.0))
+                        .color(t.text)
+                        .truncate(),
+                )
+                .child(close_btn),
+        )
+        .child(video_area)
+        .child(scrub)
+        .child(controls)
+        .child(
+            text("Пробел — пауза · ←/→ — ±5 сек · M — звук")
+                .font(TextStyle::new(11.5, 400.0))
+                .color(t.text_secondary),
+        );
+
+    col()
+        .key("video-overlay")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xDC))
+        .transition(Transition::opacity())
+        .motion(motion::SNAPPY)
+        .on_press(|s: &mut State| s.close_video())
+        .center()
+        .child(card)
+}
+
+const SMALL_12_STYLE: TextStyle = TextStyle::new(12.0, 400.0);
+
+fn video_scrub_bar(v: &crate::state::VideoOverlay, _t: Theme) -> El {
+    let duration = v
+        .player
+        .as_ref()
+        .and_then(|p| p.duration())
+        .filter(|d| *d > 0.0)
+        .unwrap_or(0.0);
+    let shown = v
+        .scrub_target
+        .unwrap_or_else(|| v.player.as_ref().map_or(0.0, |p| p.time()))
+        .clamp(0.0, duration.max(0.0));
+    let progress = if duration > 0.0 {
+        (shown / duration).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    let travel = VIDEO_W - SCRUB_KNOB;
+    let to_frac = move |x: f32| ((x - SCRUB_KNOB / 2.0) / travel).clamp(0.0, 1.0);
+    el().key("video-scrub")
+        .role("slider")
+        .label("Позиция видео")
+        .range_value(shown, 0.0, duration.max(1e-6))
+        .on_step(|s: &mut State, steps, _| {
+            s.seek_video_by(steps as f64 * 5.0);
+        })
+        .on_set_value(|s: &mut State, value, _| {
+            s.seek_video_to(value);
+        })
+        .size(VIDEO_W, SCRUB_H)
+        .on_drag(move |s: &mut State, d: &mut Drag, _tx| {
+            let frac = to_frac(d.x);
+            match d.phase {
+                Phase::Down => s.video_scrub_begin(frac),
+                Phase::Move => s.video_scrub_move(frac),
+                Phase::Up => s.video_scrub_end(frac, d.cancelled()),
+            }
+        })
+        .child(
+            el().key("video-scrub-track")
+                .size(VIDEO_W, SCRUB_TRACK_H)
+                .absolute(0.0, (SCRUB_H - SCRUB_TRACK_H) / 2.0)
+                .radius(SCRUB_TRACK_H / 2.0)
+                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1C))
+                .a11y_hidden(),
+        )
+        .child(
+            el().key("video-scrub-fill")
+                .size(SCRUB_KNOB / 2.0 + progress * travel, SCRUB_TRACK_H)
+                .absolute(0.0, (SCRUB_H - SCRUB_TRACK_H) / 2.0)
+                .radius(SCRUB_TRACK_H / 2.0)
+                .fill(tg_blue())
+                .a11y_hidden(),
+        )
+        .child(
+            el().key("video-scrub-knob")
+                .size(SCRUB_KNOB, SCRUB_KNOB)
+                .absolute(progress * travel, (SCRUB_H - SCRUB_KNOB) / 2.0)
+                .radius(SCRUB_KNOB / 2.0)
+                .fill(tg_blue())
+                .a11y_hidden(),
+        )
+}
+
+fn clock_label(secs: f64) -> String {
+    let total = secs.max(0.0).round() as u64;
+    let h = total / 3600;
+    let m = (total % 3600) / 60;
+    let sec = total % 60;
+    if h > 0 {
+        format!("{h}:{m:02}:{sec:02}")
+    } else {
+        format!("{m:02}:{sec:02}")
+    }
 }

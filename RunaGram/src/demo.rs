@@ -20,8 +20,35 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("devices", devices_scene),
     ("data", data_scene),
     ("accounts", accounts_scene),
+    ("video", video_scene),
     ("about", about_scene),
 ];
+
+fn video_scene(s: &mut State) {
+    demo_chats(s);
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("vendor/rune/crates/rune/tests/fixtures/rgbw.mp4");
+    let player = rune::Player::file(path.clone());
+    player.set_muted(true);
+    player.set_looping(true);
+    player.play();
+    s.video_overlay = Some(crate::state::VideoOverlay {
+        chat_id: 2,
+        message_id: 14,
+        file_id: 99001,
+        title: "intro-runagram.mp4".into(),
+        file_path: Some(path),
+        player: Some(player),
+        waiting: false,
+        scrub_target: None,
+        scrub_origin: None,
+        last_time: 0.0,
+        last_duration: 0.0,
+        last_playing: true,
+        last_muted: true,
+        last_status: String::new(),
+    });
+}
 
 fn accounts_scene(s: &mut State) {
     demo_chats(s);
@@ -518,6 +545,8 @@ fn demo_chats(s: &mut State) {
     s.chat.pinned_messages.insert(
         2,
         ChatMessage {
+            video_file_id: None,
+            video_path: None,
             id: 10,
             chat_id: 2,
             sender_user_id: Some(100),
@@ -539,6 +568,8 @@ fn demo_chats(s: &mut State) {
         2,
         vec![
             ChatMessage {
+                video_file_id: None,
+                video_path: None,
                 id: 10,
                 chat_id: 2,
                 sender_user_id: Some(100),
@@ -560,6 +591,8 @@ fn demo_chats(s: &mut State) {
                 }],
             },
             ChatMessage {
+                video_file_id: None,
+                video_path: None,
                 id: 11,
                 chat_id: 2,
                 sender_user_id: None,
@@ -588,6 +621,8 @@ fn demo_chats(s: &mut State) {
                 ],
             },
             ChatMessage {
+                video_file_id: None,
+                video_path: None,
                 id: 12,
                 chat_id: 2,
                 sender_user_id: Some(100),
@@ -605,6 +640,8 @@ fn demo_chats(s: &mut State) {
                 reactions: Vec::new(),
             },
             ChatMessage {
+                video_file_id: None,
+                video_path: None,
                 id: 13,
                 chat_id: 2,
                 sender_user_id: None,
@@ -618,6 +655,25 @@ fn demo_chats(s: &mut State) {
                 file_name: None,
                 file_size: None,
                 duration: None,
+                reply_to_message_id: None,
+                reactions: Vec::new(),
+            },
+            ChatMessage {
+                video_file_id: Some(99001),
+                video_path: None,
+                id: 14,
+                chat_id: 2,
+                sender_user_id: Some(100),
+                sender_chat_id: None,
+                text: "Короткое видео по клиенту".into(),
+                date: now - 5,
+                is_outgoing: false,
+                photo_file_id: None,
+                photo_path: None,
+                media_kind: Some("video".into()),
+                file_name: Some("intro-runagram.mp4".into()),
+                file_size: Some(18_874_368),
+                duration: Some(42),
                 reply_to_message_id: None,
                 reactions: Vec::new(),
             },

@@ -120,7 +120,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
         root = root.child(pills);
     }
     root.child(
-        el().w_full()
+        col().w_full()
             .grow(1.0)
             .shrink()
             .min_h(0.0)

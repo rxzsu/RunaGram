@@ -231,8 +231,9 @@ pub(super) fn extract_message_media(
                 .and_then(|v| v.as_i64())
                 .map(|d| d as i32);
             let thumb = video.get("thumbnail").and_then(|t| t.get("file"));
-            let (fid, path, size) = thumb
-                .or_else(|| video.get("video"))
+            let (fid, path, _) = thumb.map(extract_td_file).unwrap_or((None, None, None));
+            let (_, _, vsize) = video
+                .get("video")
                 .map(extract_td_file)
                 .unwrap_or((None, None, None));
             (
@@ -240,7 +241,7 @@ pub(super) fn extract_message_media(
                 path,
                 Some("video".to_string()),
                 file_name,
-                size,
+                vsize,
                 duration,
             )
         }
@@ -353,6 +354,15 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
     let text = extract_message_text(msg);
     let (photo_file_id, photo_path, media_kind, file_name, file_size, duration) =
         extract_message_media(msg);
+    let (video_file_id, video_path, _) = if media_kind.as_deref() == Some("video") {
+        msg.get("content")
+            .and_then(|c| c.get("video"))
+            .and_then(|v| v.get("video"))
+            .map(extract_td_file)
+            .unwrap_or((None, None, None))
+    } else {
+        (None, None, None)
+    };
     let reply_to_message_id = msg
         .get("reply_to")
         .filter(|r| r.get("@type").and_then(|v| v.as_str()) == Some("messageReplyToMessage"))
@@ -373,6 +383,8 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         .map(extract_reactions)
         .unwrap_or_default();
     Some(ChatMessage {
+        video_file_id,
+        video_path,
         id,
         chat_id,
         sender_user_id,

@@ -264,6 +264,27 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             }
                         }
                     }
+                    Some("file") => {
+                        let done = val
+                            .get("local")
+                            .and_then(|l| l.get("is_downloading_completed"))
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        if done
+                            && let Some(p) = val
+                                .get("local")
+                                .and_then(|l| l.get("path"))
+                                .and_then(|v| v.as_str())
+                            && !p.is_empty()
+                        {
+                            let file_id =
+                                val.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                            events.push(TdEvent::FileDownloaded {
+                                file_id,
+                                path: PathBuf::from(p),
+                            });
+                        }
+                    }
                     Some("updateUser") => {
                         if let Some(user) = val.get("user") {
                             let user_id = user.get("id").and_then(|v| v.as_i64()).unwrap_or(0);

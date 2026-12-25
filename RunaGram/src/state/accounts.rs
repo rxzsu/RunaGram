@@ -104,6 +104,7 @@ impl State {
         if idx == self.active {
             return;
         }
+        self.close_video();
         let prev = self.active;
         let ui = self.take_active_ui();
         self.accounts[prev].ui = ui;
@@ -195,6 +196,7 @@ impl State {
         }
         self.accounts_file.accounts.retain(|r| r.id != slot.id);
 
+        self.close_video();
         self.td = None;
         self.restore_active_ui(AccountUi::default());
         self.media.lightbox_path = None;

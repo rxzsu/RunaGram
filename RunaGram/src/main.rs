@@ -86,6 +86,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.accounts_open {
         body_stack = body_stack.child(overlays::account_switcher(s, t));
     }
+    if s.video_overlay.is_some() {
+        body_stack = body_stack.child(overlays::video_player_modal(s, t));
+    }
     let active_title = s
         .chat
         .selected_chat
@@ -97,6 +100,31 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .min_h(0.0)
         .fill(Color::srgb_u8(0x0D, 0x0D, 0x11))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            if s.video_overlay.is_some() {
+                match &ev.key {
+                    Key::Escape if !tx.key_repeat() => {
+                        s.close_video();
+                        return true;
+                    }
+                    Key::Text(t) if t == " " => {
+                        s.toggle_video();
+                        return true;
+                    }
+                    Key::Left => {
+                        s.seek_video_by(-5.0);
+                        return true;
+                    }
+                    Key::Right => {
+                        s.seek_video_by(5.0);
+                        return true;
+                    }
+                    Key::Text(t) if t.eq_ignore_ascii_case("m") => {
+                        s.toggle_video_mute();
+                        return true;
+                    }
+                    _ => {}
+                }
+            }
             if ev.key == Key::Escape && !tx.key_repeat() {
                 if s.media.lightbox_path.take().is_some() {
                     return true;
@@ -172,6 +200,11 @@ fn main() {
         } else {
             (s.media.lottie.clear_live(), None)
         };
+        let (video_changed, video_wake) = s.poll_video();
+        changed |= video_changed;
+        if video_wake {
+            tx.wake_after(std::time::Duration::from_millis(33));
+        }
         changed |= gift_changed;
         if let Some(delay) = gift_wake {
             tx.wake_after(delay);

@@ -440,6 +440,43 @@ pub struct AccountSlot {
     pub pending_remove: bool,
 }
 
+pub struct VideoOverlay {
+    pub chat_id: i64,
+    pub message_id: i64,
+    pub file_id: i32,
+    pub title: String,
+    pub file_path: Option<PathBuf>,
+    pub player: Option<rune::Player>,
+    pub waiting: bool,
+    pub scrub_target: Option<f64>,
+    pub scrub_origin: Option<f64>,
+    pub last_time: f64,
+    pub last_duration: f64,
+    pub last_playing: bool,
+    pub last_muted: bool,
+    pub last_status: String,
+}
+
+impl VideoOverlay {
+    pub fn status_text(&self) -> String {
+        let Some(p) = &self.player else {
+            return if self.waiting {
+                "Загрузка файла из Telegram…".into()
+            } else {
+                "Подготовка…".into()
+            };
+        };
+        match p.state() {
+            rune::PlayerState::Loading => "Загрузка плеера…".into(),
+            rune::PlayerState::Playing => "Играет".into(),
+            rune::PlayerState::Ready => "Пауза".into(),
+            rune::PlayerState::Ended => "Закончено".into(),
+            rune::PlayerState::Failed(e) => format!("Ошибка: {e}"),
+            _ => "Загрузка…".into(),
+        }
+    }
+}
+
 pub struct State {
     pub screen: Screen,
     pub status_hint: String,
@@ -460,6 +497,7 @@ pub struct State {
     pub active: usize,
     pub accounts_file: AccountsFile,
     pub accounts_open: bool,
+    pub video_overlay: Option<VideoOverlay>,
 }
 
 impl Default for State {
@@ -486,6 +524,7 @@ impl Default for State {
             active: 0,
             accounts_file: load_accounts(),
             accounts_open: false,
+            video_overlay: None,
         }
     }
 }

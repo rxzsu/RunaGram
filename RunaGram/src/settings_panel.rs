@@ -261,7 +261,7 @@ fn root_list(s: &State, t: Theme, show_close: bool) -> El {
         .child(header.key("settings-root-header"))
         .child(search.key("settings-root-search"))
         .child(
-            el().key("settings-root-scroll")
+            col().key("settings-root-scroll")
                 .w_full()
                 .grow(1.0)
                 .shrink()
@@ -456,7 +456,7 @@ fn detail(s: &State, t: Theme) -> El {
                 .fill(hairline()),
         )
         .child(
-            el().key("settings-detail-scroll")
+            col().key("settings-detail-scroll")
                 .w_full()
                 .grow(1.0)
                 .shrink()

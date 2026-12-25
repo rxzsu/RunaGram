@@ -242,6 +242,8 @@ impl State {
             self.chat.next_temp_id -= 1;
             last_temp_id = Some(temp_id);
             self.chat.messages.entry(chat_id).or_default().push(ChatMessage {
+                video_file_id: None,
+                video_path: None,
                 id: temp_id,
                 chat_id,
                 sender_user_id: None,
@@ -296,6 +298,8 @@ impl State {
             self.chat.next_temp_id -= 1;
 
             self.chat.messages.entry(chat_id).or_default().push(ChatMessage {
+                video_file_id: None,
+                video_path: None,
                 id: temp_id,
                 chat_id,
                 sender_user_id: None,
