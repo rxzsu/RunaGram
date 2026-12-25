@@ -2,7 +2,7 @@
 //! Never called during normal app startup.
 
 use crate::state::{Screen, SettingsTab, State};
-use crate::tdlib::{ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, MeProfile, ReactionInfo};
+use crate::tdlib::{ProfileTab, ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, MeProfile, ReactionInfo};
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("auth", auth_scene),
@@ -21,8 +21,24 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("data", data_scene),
     ("accounts", accounts_scene),
     ("video", video_scene),
+    ("channel-profile", channel_profile_scene),
+    ("group-edit", group_edit_scene),
     ("about", about_scene),
 ];
+
+fn channel_profile_scene(s: &mut State) {
+    demo_chats(s);
+    s.chat.selected_chat = Some(3);
+    s.profile.open = true;
+    s.profile.profile_tab = ProfileTab::Media;
+}
+
+fn group_edit_scene(s: &mut State) {
+    profile_scene(s);
+    s.profile.profile_tab = ProfileTab::Media;
+    s.profile.group_edit_open = true;
+    s.profile.group_members_open = true;
+}
 
 fn video_scene(s: &mut State) {
     demo_chats(s);
@@ -103,6 +119,7 @@ fn search_scene(s: &mut State) {
 fn profile_scene(s: &mut State) {
     demo_chats(s);
     s.profile.open = true;
+    s.profile.profile_tab = ProfileTab::Media;
 }
 
 fn gift_scene(s: &mut State) {
@@ -412,6 +429,11 @@ fn demo_chats(s: &mut State) {
     s.sidebar.chats.insert(
         1,
         ChatSummary {
+            is_channel: false,
+            is_forum: false,
+            permissions: Default::default(),
+            notif: Default::default(),
+            unread_mention_count: 0,
             id: 1,
             user_id: Some(100),
             supergroup_id: None,
@@ -433,6 +455,11 @@ fn demo_chats(s: &mut State) {
     s.sidebar.chats.insert(
         2,
         ChatSummary {
+            is_channel: false,
+            is_forum: false,
+            permissions: Default::default(),
+            notif: Default::default(),
+            unread_mention_count: 0,
             id: 2,
             user_id: None,
             supergroup_id: Some(200),
@@ -454,6 +481,11 @@ fn demo_chats(s: &mut State) {
     s.sidebar.chats.insert(
         3,
         ChatSummary {
+            is_channel: true,
+            is_forum: false,
+            permissions: Default::default(),
+            notif: Default::default(),
+            unread_mention_count: 0,
             id: 3,
             user_id: None,
             supergroup_id: Some(300),
@@ -481,9 +513,64 @@ fn demo_chats(s: &mut State) {
     s.profile.group_full_profiles.insert(
         2,
         crate::tdlib::GroupFullProfile {
-            description: "Нативный Telegram-клиент на Rust и Rune.".into(),
+            description: "Нативный Telegram-клиент на Rust и Rune. Канал разработки и обсуждения.".into(),
             member_count: 142,
+            invite_link: "https://t.me/+runegramdev".into(),
+            linked_chat_id: Some(3),
+            slow_mode_delay: 0,
+            admin_count: 6,
+            can_get_members: true,
         },
+
+    );
+    s.profile.group_full_profiles.insert(
+        3,
+        crate::tdlib::GroupFullProfile {
+            description: "Свежее из мира Rune и анонсы релизов.".into(),
+            member_count: 18420,
+            invite_link: "https://t.me/rune_updates".into(),
+            linked_chat_id: None,
+            slow_mode_delay: 0,
+            admin_count: 4,
+            can_get_members: false,
+        },
+    );
+    s.profile.group_meta.insert(
+        2,
+        crate::tdlib::GroupMeta {
+            is_channel: false,
+            is_forum: false,
+            status: "creator".into(),
+            can_change_info: true,
+            username: "runagram_dev".into(),
+        },
+    );
+    s.profile.group_meta.insert(
+        3,
+        crate::tdlib::GroupMeta {
+            is_channel: true,
+            is_forum: false,
+            status: "member".into(),
+            can_change_info: false,
+            username: "rune_updates".into(),
+        },
+    );
+    s.profile.group_members.insert(
+        2,
+        vec![
+            crate::tdlib::GroupMemberItem { user_id: 100, role: "creator".into() },
+            crate::tdlib::GroupMemberItem { user_id: 101, role: "admin".into() },
+            crate::tdlib::GroupMemberItem { user_id: 102, role: "member".into() },
+            crate::tdlib::GroupMemberItem { user_id: 103, role: "member".into() },
+        ],
+    );
+    s.profile.user_names.insert(100, "Pavel Durov".into());
+    s.profile.user_names.insert(101, "Alex".into());
+    s.profile.user_names.insert(102, "Никита".into());
+    s.profile.user_names.insert(103, "Dana".into());
+    s.profile.group_title_input = rune::TextEdit::new("RunaGram Dev");
+    s.profile.group_desc_input = rune::TextEdit::new(
+        "Нативный Telegram-клиент на Rust и Rune. Канал разработки и обсуждения.",
     );
     s.profile.gifts.insert(
         2,

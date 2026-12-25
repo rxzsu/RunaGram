@@ -268,7 +268,70 @@ impl State {
                 }
             }
             TdEvent::GroupFullInfo { chat_id, info } => {
+                if !self.profile.group_desc_dirty {
+                    self.profile.group_desc_input =
+                        TextEdit::new(info.description.clone());
+                }
                 self.profile.group_full_profiles.insert(chat_id, info);
+            }
+            TdEvent::ChatNotifChanged { chat_id, notif } => {
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    c.notif = notif;
+                }
+            }
+            TdEvent::ChatPermissionsChanged {
+                chat_id,
+                permissions,
+            } => {
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    c.permissions = permissions;
+                }
+            }
+            TdEvent::ChatMetaChanged { chat_id, title } => {
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    c.title = title.clone();
+                }
+                if !self.profile.group_title_dirty {
+                    self.profile.group_title_input = TextEdit::new(title);
+                }
+            }
+            TdEvent::SupergroupMeta { supergroup_id, meta } => {
+                let chat_ids: Vec<i64> = self
+                    .sidebar
+                    .chats
+                    .iter()
+                    .filter(|(_, c)| c.supergroup_id == Some(supergroup_id))
+                    .map(|(&id, _)| id)
+                    .collect();
+                for cid in chat_ids {
+                    if let Some(c) = self.sidebar.chats.get_mut(&cid) {
+                        c.is_channel = meta.is_channel;
+                        c.is_forum = meta.is_forum;
+                    }
+                    self.profile.group_meta.insert(cid, meta.clone());
+                }
+            }
+            TdEvent::GroupMembers { chat_id, members } => {
+                let missing: Vec<i64> = members
+                    .iter()
+                    .map(|m| m.user_id)
+                    .filter(|uid| {
+                        !self.profile.user_names.contains_key(uid)
+                            && !self.profile.user_identities.contains_key(uid)
+                    })
+                    .collect();
+                if let Some(td) = &self.td {
+                    for uid in missing.into_iter().take(60) {
+                        td.get_user_by_id(uid);
+                    }
+                }
+                self.profile.group_members.insert(chat_id, members);
+            }
+            TdEvent::ChatSettingsStatus(msg) => {
+                self.profile.chat_status = msg;
+            }
+            TdEvent::ChatMembershipRefresh(chat_id) => {
+                self.refresh_chat_membership_data(chat_id);
             }
             TdEvent::ReceivedGifts {
                 owner_chat_id,

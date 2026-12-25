@@ -1,11 +1,11 @@
 use crate::format;
 use crate::sidebar::with_online_dot;
 use crate::state::{State, tg_blue};
-use crate::tdlib::{ChatMessage, GiftItem, ProfileTab};
+use crate::tdlib::{ChatMessage, GiftItem, GroupMeta, ProfileTab};
 use rune::tok::{Theme, motion, type_};
 use rune::{
-    Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, Transition, col, el, open_path,
-    row, text,
+    Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, TextStyle, Transition, col, el,
+    open_path, row, text, text_input,
 };
 
 pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
@@ -46,12 +46,28 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             .get(&uid)
             .cloned()
             .unwrap_or_else(|| "был(а) недавно".into())
-    } else if let Some(gi) = group_info
-        && gi.member_count > 0
-    {
-        format!("{} участников", gi.member_count)
     } else {
-        "Чат".into()
+        let gm = s.profile.group_meta.get(&chat_id);
+        let is_channel = chat.is_channel || gm.is_some_and(|m| m.is_channel);
+        let is_forum = chat.is_forum || gm.is_some_and(|m| m.is_forum);
+        let count = group_info.map(|g| g.member_count).unwrap_or(0);
+        if is_channel {
+            if count > 0 {
+                format!("Канал · {count} подписчиков")
+            } else {
+                "Канал".into()
+            }
+        } else if is_forum {
+            if count > 0 {
+                format!("Форум · {count} участников")
+            } else {
+                "Форум".into()
+            }
+        } else if count > 0 {
+            format!("Группа · {count} участников")
+        } else {
+            "Группа".into()
+        }
     };
     let is_online = status_text == "в сети";
     let avatar_el = with_online_dot(
@@ -71,49 +87,87 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         })
         .or_else(|| group_info.map(|g| g.description.as_str()).filter(|b| !b.is_empty()))
         .unwrap_or("");
-    let username = identity.map(|i| i.0.as_str()).unwrap_or("");
+    let group_meta = s.profile.group_meta.get(&chat_id);
+    let username = if chat.user_id.is_some() {
+        identity.map(|i| i.0.as_str()).unwrap_or("")
+    } else {
+        group_meta.map(|m| m.username.as_str()).unwrap_or("")
+    };
     let phone = identity.map(|i| i.1.as_str()).unwrap_or("");
     let birthdate = user_full.map(|u| u.birthdate.as_str()).unwrap_or("");
 
-    let header_actions = row()
+    let muted = chat.notif.muted();
+    let is_group = chat.user_id.is_none();
+    let mut header_actions = row()
         .w_full()
         .max_w(780.0)
         .gap(8.0)
-        .child(action_card(
+        .child(action_btn(
             "profile-act-chat",
             "Открыть чат",
             chat_icon(t.text),
             t,
             true,
+            |s: &mut State| s.profile.open = false,
         ))
-        .child(action_card(
-            "profile-act-call",
-            "Позвонить",
-            phone_icon(t.text_secondary),
-            t,
-            false,
-        ))
-        .child(action_card(
-            "profile-act-video",
-            "Видеозвонок",
-            video_icon(t.text_secondary),
-            t,
-            false,
-        ))
-        .child(action_card(
+        .child(action_btn(
             "profile-act-mute",
-            "Звук",
-            bell_icon(t.text_secondary),
+            if muted { "Без звука" } else { "Звук вкл" },
+            bell_icon(if !muted { t.text } else { t.text_secondary }),
             t,
-            false,
-        ))
-        .child(action_card(
-            "profile-act-more",
-            "Ещё",
-            more_icon(t.text_secondary),
-            t,
-            false,
+            !muted,
+            move |s: &mut State| s.toggle_chat_notif_mute(chat_id),
         ));
+    if is_group {
+        let is_member = group_meta.map(GroupMeta::is_member).unwrap_or(true);
+        header_actions = header_actions.child(action_btn(
+            "profile-act-member",
+            if is_member { "Покинуть" } else { "Вступить" },
+            info_icon(if !is_member { t.text } else { t.text_secondary }),
+            t,
+            !is_member,
+            move |s: &mut State| s.toggle_chat_membership(chat_id),
+        ));
+        if let Some(linked) = group_info.and_then(|g| g.linked_chat_id) {
+            header_actions = header_actions.child(action_btn(
+                "profile-act-discussion",
+                "Обсуждение",
+                chat_icon(t.text),
+                t,
+                false,
+                move |s: &mut State| s.open_discussion_chat(linked),
+            ));
+        }
+        if let Some(link) = group_info
+            .map(|g| g.invite_link.clone())
+            .filter(|l| !l.is_empty())
+        {
+            header_actions = header_actions.child(action_btn_tx(
+                "profile-act-invite",
+                "Ссылка",
+                at_icon(t.text),
+                t,
+                false,
+                move |s: &mut State, tx: &mut rune::Tx| {
+                    s.profile.chat_status = "Ссылка скопирована".into();
+                    tx.copy(link.clone());
+                },
+            ));
+        }
+    } else if !username.is_empty() {
+        let uname_copy = username.to_string();
+        header_actions = header_actions.child(action_btn_tx(
+            "profile-act-copy-uname",
+            "@username",
+            at_icon(t.text),
+            t,
+            false,
+            move |s: &mut State, tx: &mut rune::Tx| {
+                s.profile.chat_status = "Имя пользователя скопировано".into();
+                tx.copy(format!("@{uname_copy}"));
+            },
+        ));
+    }
 
     let hero = col()
         .w_full()
@@ -173,7 +227,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     if !bio.is_empty() {
         content = content.child(info_card(
             "profile-info-bio",
-            "О себе",
+            if is_group { "Описание" } else { "О себе" },
             bio,
             info_icon(t.text_secondary),
             t,
@@ -210,6 +264,35 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             t,
             false,
         ));
+    }
+
+    for el_sec in chat_extra_sections(s, t, chat_id, chat.notif.show_preview, !chat.notif.disable_mention_notifications, !chat.notif.disable_pinned_message_notifications, chat.notif.muted(), is_group) {
+        content = content.child(el_sec);
+    }
+
+    if is_group
+        && let Some(gi) = group_info
+    {
+        if gi.slow_mode_delay > 0 {
+            content = content.child(info_card(
+                "profile-info-slowmode",
+                "Медленный режим",
+                &format!("Не чаще чем раз в {} сек", gi.slow_mode_delay),
+                info_icon(t.text_secondary),
+                t,
+                false,
+            ));
+        }
+        if gi.admin_count > 0 {
+            content = content.child(info_card(
+                "profile-info-admins",
+                "Администраторы",
+                &gi.admin_count.to_string(),
+                info_icon(t.text_secondary),
+                t,
+                false,
+            ));
+        }
     }
 
     let tabs = [
@@ -280,6 +363,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             .motion(motion::SNAPPY)
             .child(
                 col()
+                    .key("profile-scroll")
                     .w_full()
                     .grow(1.0)
                     .shrink()
@@ -298,8 +382,15 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     )
 }
 
-fn action_card(key: &'static str, label: &'static str, icon: El, t: Theme, closes: bool) -> El {
-    let base = col()
+fn action_btn<F: Fn(&mut State) + 'static>(
+    key: &'static str,
+    label: &'static str,
+    icon: El,
+    t: Theme,
+    primary: bool,
+    on_press: F,
+) -> El {
+    col()
         .key(key)
         .role("button")
         .label(label)
@@ -309,23 +400,486 @@ fn action_card(key: &'static str, label: &'static str, icon: El, t: Theme, close
         .h(58.0)
         .gap(5.0)
         .radius(10.0)
-        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
+        .continuous_corners()
+        .fill(if primary {
+            tg_blue().alpha(0.18)
+        } else {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06)
+        })
+        .border(
+            1.0,
+            if primary {
+                tg_blue().alpha(0.35)
+            } else {
+                Color::TRANSPARENT
+            },
+        )
         .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
         .press_scale(0.96)
         .motion(motion::SNAPPY)
         .center()
+        .on_press(on_press)
         .child(icon)
         .child(
-            text(label)
+            text(label.to_string())
                 .font(type_::LABEL)
-                .color(if closes { t.text } else { t.text_secondary })
+                .color(if primary { t.text } else { t.text_secondary })
                 .truncate(),
-        );
-    if closes {
-        base.on_press(|s: &mut State| s.profile.open = false)
-    } else {
-        base
+        )
+}
+
+fn action_btn_tx<F: Fn(&mut State, &mut rune::Tx) + 'static>(
+    key: &'static str,
+    label: &'static str,
+    icon: El,
+    t: Theme,
+    primary: bool,
+    on_press: F,
+) -> El {
+    action_btn_el_base(key, label, t, primary)
+        .on_press(on_press)
+        .child(icon)
+        .child(
+            text(label.to_string())
+                .font(type_::LABEL)
+                .color(if primary { t.text } else { t.text_secondary })
+                .truncate(),
+        )
+}
+
+fn action_btn_el_base(key: &'static str, label: &str, _t: Theme, primary: bool) -> El {
+    col()
+        .key(key)
+        .role("button")
+        .label(label.to_string())
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .h(58.0)
+        .gap(5.0)
+        .radius(10.0)
+        .continuous_corners()
+        .fill(if primary {
+            tg_blue().alpha(0.18)
+        } else {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06)
+        })
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+        .press_scale(0.96)
+        .motion(motion::SNAPPY)
+        .center()
+}
+
+fn chat_extra_sections(
+    s: &State,
+    t: Theme,
+    chat_id: i64,
+    show_preview: bool,
+    mentions: bool,
+    pinned: bool,
+    muted: bool,
+    is_group: bool,
+) -> Vec<El> {
+    let mut out = Vec::new();
+    let mut notif_rows = vec![
+        group_switch(
+            &format!("cnotif-mute-{chat_id}"),
+            "Уведомления чата",
+            !muted,
+            move |s: &mut State| s.toggle_chat_notif_mute(chat_id),
+            t,
+        ),
+        group_switch(
+            &format!("cnotif-preview-{chat_id}"),
+            "Показывать текст",
+            show_preview,
+            move |s: &mut State| s.toggle_chat_notif_preview(chat_id),
+            t,
+        ),
+        group_switch(
+            &format!("cnotif-mentions-{chat_id}"),
+            "Упоминания",
+            mentions,
+            move |s: &mut State| s.toggle_chat_notif_mentions(chat_id),
+            t,
+        ),
+    ];
+    if is_group {
+        notif_rows.push(group_switch(
+            &format!("cnotif-pinned-{chat_id}"),
+            "Уведомления о закрепах",
+            pinned,
+            move |s: &mut State| s.toggle_chat_notif_pinned(chat_id),
+            t,
+        ));
     }
+    out.push(card_with_title(
+        &format!("cnotif-card-{chat_id}"),
+        "Уведомления этого чата",
+        notif_rows,
+    ));
+
+    if is_group {
+        let gm = s.profile.group_meta.get(&chat_id);
+        let can_edit = gm.map(|m| m.can_change_info).unwrap_or(false);
+        if can_edit {
+            let title_txt = if gm.map(|m| m.is_channel).unwrap_or(false) {
+                "Настройки канала"
+            } else {
+                "Настройки группы"
+            };
+            out.push(
+                row()
+                    .key(format!("group-edit-toggle-{chat_id}"))
+                    .role("button")
+                    .label(title_txt)
+                    .w_full()
+                    .h(44.0)
+                    .px(14.0)
+                    .radius(10.0)
+                    .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                    .motion(motion::SNAPPY)
+                    .center_y()
+                    .on_press(|s: &mut State| {
+                        s.profile.group_edit_open = !s.profile.group_edit_open;
+                    })
+                    .child(
+                        text(title_txt)
+                            .font(type_::LABEL)
+                            .color(tg_blue()),
+                    )
+                    .child(el().grow(1.0))
+                    .child(
+                        text(if s.profile.group_edit_open {
+                            "Скрыть"
+                        } else {
+                            "Открыть"
+                        })
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                    ),
+            );
+            if s.profile.group_edit_open {
+                out.push(
+                    col()
+                        .key(format!("group-edit-fields-{chat_id}"))
+                        .w_full()
+                        .gap(10.0)
+                        .px(16.0)
+                        .py(12.0)
+                        .radius(10.0)
+                        .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+                        .child(
+                            text("Название")
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        )
+                        .child(
+                            text_input(&s.profile.group_title_input, type_::BODY)
+                                .key("group-title-edit")
+                                .label("Название группы или канала")
+                                .color(t.text)
+                                .w_full()
+                                .h(38.0)
+                                .px(10.0)
+                                .py(8.0)
+                                .radius(9.0)
+                                .fill(Color::srgb_u8(0x12, 0x14, 0x18))
+                                .on_edit(|s: &mut State| {
+                                    s.profile.group_title_dirty = true;
+                                    &mut s.profile.group_title_input
+                                }),
+                        )
+                        .child(
+                            text("Описание")
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        )
+                        .child(
+                            text_input(&s.profile.group_desc_input, type_::BODY)
+                                .key("group-desc-edit")
+                                .label("Описание группы или канала")
+                                .color(t.text)
+                                .w_full()
+                                .h(44.0)
+                                .px(10.0)
+                                .py(8.0)
+                                .radius(9.0)
+                                .fill(Color::srgb_u8(0x12, 0x14, 0x18))
+                                .on_edit(|s: &mut State| {
+                                    s.profile.group_desc_dirty = true;
+                                    &mut s.profile.group_desc_input
+                                }),
+                        )
+                        .child(
+                            row()
+                                .key("group-info-save")
+                                .role("button")
+                                .label("Сохранить название и описание")
+                                .w_full()
+                                .h(38.0)
+                                .radius(10.0)
+                                .fill(tg_blue())
+                                .press_scale(0.98)
+                                .motion(motion::SNAPPY)
+                                .center()
+                                .on_press(move |s: &mut State| s.save_group_info(chat_id))
+                                .child(
+                                    text("Сохранить")
+                                        .font(type_::LABEL)
+                                        .color(Color::WHITE),
+                                ),
+                        ),
+                );
+
+                if !gm.map(|m| m.is_channel).unwrap_or(false) {
+                    let perms = s
+                        .sidebar
+                        .chats
+                        .get(&chat_id)
+                        .map(|c| c.permissions)
+                        .unwrap_or_default();
+                    let fields: [(&str, &str); 9] = [
+                        ("can_send_basic_messages", "Писать сообщения"),
+                        ("can_send_photos", "Отправлять фото"),
+                        ("can_send_videos", "Отправлять видео"),
+                        ("can_send_documents", "Отправлять файлы"),
+                        ("can_send_voice_notes", "Отправлять голосовые"),
+                        ("can_add_link_previews", "Ссылки с превью"),
+                        ("can_invite_users", "Приглашать людей"),
+                        ("can_pin_messages", "Закреплять сообщения"),
+                        ("can_change_info", "Менять инфо группы"),
+                    ];
+                    let rows: Vec<El> = fields
+                        .into_iter()
+                        .map(|(key, label)| {
+                            group_switch(
+                                &format!("gperm-{key}-{chat_id}"),
+                                label,
+                                perms.get(key),
+                                move |s: &mut State| s.toggle_chat_perm(chat_id, key),
+                                t,
+                            )
+                        })
+                        .collect();
+                    out.push(card_with_title(
+                        &format!("group-perms-card-{chat_id}"),
+                        "Права участников",
+                        rows,
+                    ));
+                }
+            }
+        }
+
+        if !s.profile.chat_status.is_empty() {
+            let is_err = s.profile.chat_status.starts_with("Ошибка");
+            out.push(
+                text(s.profile.chat_status.clone())
+                    .key("profile-chat-status")
+                    .font(type_::LABEL)
+                    .color(if is_err {
+                        Color::srgb_u8(0xF0, 0x7A, 0x72)
+                    } else {
+                        tg_blue()
+                    })
+                    .px(8.0),
+            );
+        }
+
+        let gi = s.profile.group_full_profiles.get(&chat_id);
+        let count = gi.map(|g| g.member_count).unwrap_or(0);
+        let is_channel = gm.map(|m| m.is_channel).unwrap_or(false);
+        let can_get_members = gi.map(|g| g.can_get_members).unwrap_or(false);
+        let has_cached_members = s
+            .profile
+            .group_members
+            .get(&chat_id)
+            .is_some_and(|m| !m.is_empty());
+        let open = s.profile.group_members_open;
+        if !is_channel || can_get_members || has_cached_members {
+            out.push(
+            row()
+                .key(format!("members-toggle-{chat_id}"))
+                .role("button")
+                .label("Участники")
+                .w_full()
+                .h(44.0)
+                .px(14.0)
+                .radius(10.0)
+                .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                .motion(motion::SNAPPY)
+                .center_y()
+                .on_press(|s: &mut State| s.toggle_group_members_section())
+                .child(
+                    text(if count > 0 {
+                        format!("Участники · {count}")
+                    } else {
+                        "Участники".into()
+                    })
+                    .font(type_::LABEL)
+                    .color(t.text),
+                )
+                .child(el().grow(1.0))
+                .child(
+                    text(if open { "Скрыть" } else { "Показать" })
+                        .font(type_::LABEL)
+                        .color(tg_blue()),
+                ),
+        );
+        if open {
+            let members = s
+                .profile
+                .group_members
+                .get(&chat_id)
+                .cloned()
+                .unwrap_or_default();
+            let rows: Vec<El> = if members.is_empty() {
+                vec![text("Загрузка участников…")
+                    .key("members-loading")
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .px(14.0)
+                    .py(10.0)]
+            } else {
+                members
+                    .iter()
+                    .take(50)
+                    .map(|m| member_row(s, t, m.user_id, &m.role))
+                    .collect()
+            };
+            out.push(
+                col()
+                    .key(format!("members-card-{chat_id}"))
+                    .w_full()
+                    .gap(2.0)
+                    .radius(10.0)
+                    .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+                    .children(rows),
+            );
+        }
+        }
+    } else if !s.profile.chat_status.is_empty() {
+        let is_err = s.profile.chat_status.starts_with("Ошибка");
+        out.push(
+            text(s.profile.chat_status.clone())
+                .key("profile-chat-status-private")
+                .font(type_::LABEL)
+                .color(if is_err {
+                    Color::srgb_u8(0xF0, 0x7A, 0x72)
+                } else {
+                    tg_blue()
+                })
+                .px(8.0),
+        );
+    }
+    out
+}
+
+fn card_with_title(key: &str, title: &str, rows: Vec<El>) -> El {
+    let mut c = col()
+        .key(key.to_string())
+        .w_full()
+        .gap(2.0)
+        .radius(10.0)
+        .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+        .child(
+            text(title.to_string())
+                .font(TextStyle::new(12.0, 600.0))
+                .color(tg_blue())
+                .px(14.0)
+                .pt(10.0)
+                .pb(4.0),
+        );
+    for r in rows {
+        c = c.child(r);
+    }
+    c.pb(6.0)
+}
+
+fn group_switch<F: Fn(&mut State) + 'static>(
+    key: &str,
+    label: &str,
+    on: bool,
+    flip: F,
+    t: Theme,
+) -> El {
+    let (w, h, k) = (34.0, 20.0, 16.0);
+    row()
+        .key(key.to_string())
+        .role("switch")
+        .label(label.to_string())
+        .checked(on)
+        .w_full()
+        .h(42.0)
+        .px(14.0)
+        .center_y()
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
+        .motion(motion::SNAPPY)
+        .on_press(flip)
+        .child(text(label.to_string()).font(type_::LABEL).color(t.text))
+        .child(el().grow(1.0))
+        .child(
+            el().size(w, h)
+                .radius(h / 2.0)
+                .fill(if on {
+                    tg_blue()
+                } else {
+                    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1C)
+                })
+                .child(
+                    el().size(k, k)
+                        .radius(k / 2.0)
+                        .absolute(if on { w - k - 2.0 } else { 2.0 }, 2.0)
+                        .fill(Color::WHITE),
+                ),
+        )
+}
+
+fn member_row(s: &State, t: Theme, user_id: i64, role: &str) -> El {
+    let name = s
+        .profile
+        .user_names
+        .get(&user_id)
+        .filter(|n| !n.is_empty())
+        .cloned()
+        .or_else(|| {
+            s.profile
+                .user_identities
+                .get(&user_id)
+                .map(|i| format!("{} {}", i.0, "").trim().to_string())
+                .filter(|n| !n.is_empty())
+        })
+        .unwrap_or_else(|| format!("ID {user_id}"));
+    let initial = name.chars().next().unwrap_or('?').to_uppercase().to_string();
+    let (role_lbl, role_col) = match role {
+        "creator" => ("Владелец".to_string(), tg_blue()),
+        "admin" => ("Админ".to_string(), tg_blue()),
+        "restricted" => ("Ограничен".to_string(), t.text_secondary),
+        "banned" => ("Забанен".to_string(), Color::srgb_u8(0xF0, 0x7A, 0x72)),
+        _ => (String::new(), t.text_secondary),
+    };
+    let mut r = row()
+        .key(format!("gm-{user_id}"))
+        .w_full()
+        .h(46.0)
+        .px(12.0)
+        .gap(10.0)
+        .center_y()
+        .child(
+            el().size(30.0, 30.0)
+                .radius(15.0)
+                .fill(tg_blue().alpha(0.7))
+                .center()
+                .child(text(initial).font(type_::LABEL).color(Color::WHITE)),
+        )
+        .child(text(name).font(type_::LABEL).color(t.text).truncate())
+        .child(el().grow(1.0));
+    if !role_lbl.is_empty() {
+        r = r.child(text(role_lbl).font(type_::LABEL).color(role_col));
+    }
+    r
 }
 
 fn info_card(key: &'static str, label: &str, value: &str, icon: El, t: Theme, accent: bool) -> El {
@@ -763,18 +1317,6 @@ fn phone_icon(color: Color) -> El {
     el().size(18.0, 18.0).shape(s)
 }
 
-fn video_icon(color: Color) -> El {
-    let s = Shape::new()
-        .stroke_svg(
-            "M3.0 6.0 C3.0 5.2 3.7 4.5 4.5 4.5 L11.5 4.5 C12.3 4.5 13.0 5.2 13.0 6.0 L13.0 14.0 C13.0 14.8 12.3 15.5 11.5 15.5 L4.5 15.5 C3.7 15.5 3.0 14.8 3.0 14.0 Z",
-            1.4,
-            LineCap::Round,
-            color,
-        )
-        .stroke_svg("M13.0 8.2 L17.0 5.8 L17.0 14.2 L13.0 11.8", 1.4, LineCap::Round, color);
-    el().size(18.0, 18.0).shape(s)
-}
-
 fn bell_icon(color: Color) -> El {
     let s = Shape::new()
         .stroke_svg(
@@ -784,14 +1326,6 @@ fn bell_icon(color: Color) -> El {
             color,
         )
         .stroke_svg("M8.2 15.8 C8.7 16.5 9.3 16.8 10.0 16.8 C10.7 16.8 11.3 16.5 11.8 15.8", 1.4, LineCap::Round, color);
-    el().size(18.0, 18.0).shape(s)
-}
-
-fn more_icon(color: Color) -> El {
-    let s = Shape::new()
-        .stroke_svg("M5.5 10.0 L5.6 10.0", 2.2, LineCap::Round, color)
-        .stroke_svg("M10.0 10.0 L10.1 10.0", 2.2, LineCap::Round, color)
-        .stroke_svg("M14.5 10.0 L14.6 10.0", 2.2, LineCap::Round, color);
     el().size(18.0, 18.0).shape(s)
 }
 

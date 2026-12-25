@@ -608,6 +608,93 @@ impl TdClient {
         }));
     }
 
+    pub fn get_chat(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "getChat",
+            "@extra": format!("chatinfo:{chat_id}"),
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn get_supergroup(&self, supergroup_id: i64) {
+        self.send_json(json!({
+            "@type": "getSupergroup",
+            "@extra": format!("sg:{supergroup_id}"),
+            "supergroup_id": supergroup_id
+        }));
+    }
+
+    pub fn get_supergroup_members(&self, chat_id: i64, supergroup_id: i64, limit: i32) {
+        self.send_json(json!({
+            "@type": "getSupergroupMembers",
+            "@extra": format!("members:{chat_id}"),
+            "supergroup_id": supergroup_id,
+            "filter": { "@type": "supergroupMembersFilterRecent" },
+            "offset": 0,
+            "limit": limit.clamp(1, 200)
+        }));
+    }
+
+    pub fn get_user_by_id(&self, user_id: i64) {
+        self.send_json(json!({
+            "@type": "getUser",
+            "@extra": format!("mu:{user_id}"),
+            "user_id": user_id
+        }));
+    }
+
+    pub fn set_chat_notification_settings(&self, chat_id: i64, n: &ChatNotif) {
+        self.send_json(json!({
+            "@type": "setChatNotificationSettings",
+            "@extra": format!("notifc:{chat_id}"),
+            "chat_id": chat_id,
+            "notification_settings": n.to_json()
+        }));
+    }
+
+    pub fn set_chat_permissions(&self, chat_id: i64, p: &ChatPermissions) {
+        self.send_json(json!({
+            "@type": "setChatPermissions",
+            "@extra": format!("permc:{chat_id}"),
+            "chat_id": chat_id,
+            "permissions": p.to_json()
+        }));
+    }
+
+    pub fn set_chat_title(&self, chat_id: i64, title: &str) {
+        self.send_json(json!({
+            "@type": "setChatTitle",
+            "@extra": format!("gset_title:{chat_id}"),
+            "chat_id": chat_id,
+            "title": title
+        }));
+    }
+
+    pub fn set_chat_description(&self, chat_id: i64, desc: &str) {
+        self.send_json(json!({
+            "@type": "setChatDescription",
+            "@extra": format!("gset_desc:{chat_id}"),
+            "chat_id": chat_id,
+            "description": desc
+        }));
+    }
+
+    pub fn join_chat(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "joinChat",
+            "@extra": format!("join:{chat_id}"),
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn leave_chat(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "leaveChat",
+            "@extra": format!("leave:{chat_id}"),
+            "chat_id": chat_id
+        }));
+    }
+
     pub fn get_received_gifts(&self, owner_chat_id: i64, user_id: Option<i64>) {
         let owner_id = if let Some(uid) = user_id {
             json!({ "@type": "messageSenderUser", "user_id": uid })

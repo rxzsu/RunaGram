@@ -243,6 +243,16 @@ fn chat_row_view(s: &State, id: i64) -> El {
     if is_pinned {
         preview_row = preview_row.child(pin_icon(t.text_secondary));
     }
+    if s.prefs.show_unread_badges && chat.unread_mention_count > 0 {
+        preview_row = preview_row.child(
+            el().key(format!("mention-{id}"))
+                .size(20.0, 20.0)
+                .radius(10.0)
+                .fill(Color::srgb_u8(0xE5, 0x4D, 0x42))
+                .center()
+                .child(text("@").font(type_::LABEL).color(Color::WHITE)),
+        );
+    }
     if s.prefs.show_unread_badges && chat.unread_count > 0 {
         preview_row = preview_row.child(
             el().key(format!("unread-{id}"))

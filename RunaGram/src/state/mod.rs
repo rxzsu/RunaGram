@@ -1,6 +1,7 @@
 mod accounts;
 mod chat;
 mod events;
+mod group;
 mod media;
 mod profile;
 mod proxy;
@@ -14,7 +15,8 @@ use crate::prefs::AppPrefs;
 use crate::tdlib::{
     AccentSwatch, ArchiveSettings, AuthStateEvent, AutoDownloadPresets, AutoDlField, AutoDlSize,
     ChatFolderInfo,
-    ChatMessage, ChatSummary, ConnectionStatus, GiftItem, GroupFullProfile, MeProfile, NetPreset,
+    ChatMessage, ChatNotif, ChatSummary, ConnectionStatus, GiftItem, GroupFullProfile,
+    GroupMemberItem, GroupMeta, MeProfile, NetPreset,
     NotifScope, PrivacyKind, PrivacyMode, ProfileTab, SavedSound, ScopeNotif, SessionInfo,
     TdClient, TdEvent, UserFullProfile,
 };
@@ -171,6 +173,15 @@ pub struct ProfileState {
     pub user_identities: HashMap<i64, (String, String)>,
     pub user_full_profiles: HashMap<i64, UserFullProfile>,
     pub group_full_profiles: HashMap<i64, GroupFullProfile>,
+    pub group_meta: HashMap<i64, GroupMeta>,
+    pub group_members: HashMap<i64, Vec<GroupMemberItem>>,
+    pub group_members_open: bool,
+    pub group_edit_open: bool,
+    pub group_title_input: TextEdit,
+    pub group_desc_input: TextEdit,
+    pub group_title_dirty: bool,
+    pub group_desc_dirty: bool,
+    pub chat_status: String,
     pub gifts: HashMap<i64, (i32, Vec<GiftItem>)>,
     pub profile_tab_items: HashMap<(i64, ProfileTab), Vec<ChatMessage>>,
 }

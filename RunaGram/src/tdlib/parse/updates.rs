@@ -3,6 +3,45 @@ use super::*;
 pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
     let mut events = Vec::new();
     match val.get("@type").and_then(|v| v.as_str()) {
+                    Some("updateChatNotificationSettings") => {
+                        let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+                        if chat_id != 0 {
+                            let notif = ChatNotif::from_json(
+                                val.get("notification_settings").unwrap_or(&Value::Null),
+                            );
+                            events.push(TdEvent::ChatNotifChanged { chat_id, notif });
+                        }
+                    }
+                    Some("updateChatPermissions") => {
+                        let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+                        if chat_id != 0 {
+                            let permissions = ChatPermissions::from_json(
+                                val.get("permissions").unwrap_or(&Value::Null),
+                            );
+                            events.push(TdEvent::ChatPermissionsChanged {
+                                chat_id,
+                                permissions,
+                            });
+                        }
+                    }
+                    Some("updateChatTitle") => {
+                        let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+                        let title = val
+                            .get("title")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        if chat_id != 0 && !title.is_empty() {
+                            events.push(TdEvent::ChatMetaChanged { chat_id, title });
+                        }
+                    }
+                    Some("updateSupergroup") => {
+                        if let Some(sg) = val.get("supergroup")
+                            && let Some((supergroup_id, meta)) = parse_supergroup_meta(sg)
+                        {
+                            events.push(TdEvent::SupergroupMeta { supergroup_id, meta });
+                        }
+                    }
                     Some("updateScopeNotificationSettings") => {
                         if let Some(scope) = val
                             .get("scope")
@@ -222,8 +261,35 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                 .and_then(|t| t.get("basic_group_id"))
                                 .and_then(|v| v.as_i64());
 
+                            let is_channel = chat_type
+                                .filter(|t| t.get("@type").and_then(|v| v.as_str()) == Some("chatTypeSupergroup"))
+                                .and_then(|t| t.get("is_channel"))
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            let is_forum = chat
+                                .get("view_as_topics")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            let permissions = chat
+                                .get("permissions")
+                                .map(ChatPermissions::from_json)
+                                .unwrap_or_default();
+                            let notif = chat
+                                .get("notification_settings")
+                                .map(ChatNotif::from_json)
+                                .unwrap_or_default();
+                            let unread_mention_count = chat
+                                .get("unread_mention_count")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0) as i32;
+
                             if id != 0 {
                                 events.push(TdEvent::ChatUpdate(ChatSummary {
+                                    is_channel,
+                                    is_forum,
+                                    permissions,
+                                    notif,
+                                    unread_mention_count,
                                     id,
                                     user_id,
                                     supergroup_id,
@@ -627,11 +693,38 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                 .get("member_count")
                                 .and_then(|v| v.as_i64())
                                 .unwrap_or(0) as i32;
+                            let invite_link = val
+                                .get("invite_link")
+                                .and_then(|i| i.get("invite_link"))
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let linked_chat_id = val
+                                .get("linked_chat_id")
+                                .and_then(|v| v.as_i64())
+                                .filter(|&id| id != 0);
+                            let slow_mode_delay = val
+                                .get("slow_mode_delay")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0) as i32;
+                            let admin_count = val
+                                .get("administrator_count")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0) as i32;
+                            let can_get_members = val
+                                .get("can_get_members")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
                             events.push(TdEvent::GroupFullInfo {
                                 chat_id,
                                 info: GroupFullProfile {
                                     description,
                                     member_count,
+                                    invite_link,
+                                    linked_chat_id,
+                                    slow_mode_delay,
+                                    admin_count,
+                                    can_get_members,
                                 },
                             });
                         }
@@ -648,17 +741,30 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                 .and_then(|v| v.as_str())
                                 .unwrap_or("")
                                 .to_string();
-                            let member_count = val
-                                .get("members")
-                                .and_then(|v| v.as_array())
-                                .map_or(0, |a| a.len() as i32);
+                            let member_arr = val.get("members").and_then(|v| v.as_array());
+                            let member_count = member_arr.map_or(0, |a| a.len() as i32);
+                            let invite_link = val
+                                .get("invite_link")
+                                .and_then(|i| i.get("invite_link"))
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
                             events.push(TdEvent::GroupFullInfo {
                                 chat_id,
                                 info: GroupFullProfile {
                                     description,
                                     member_count,
+                                    invite_link,
+                                    linked_chat_id: None,
+                                    slow_mode_delay: 0,
+                                    admin_count: 0,
+                                    can_get_members: true,
                                 },
                             });
+                            let members: Vec<GroupMemberItem> = member_arr
+                                .map(|a| a.iter().filter_map(parse_member_item).collect())
+                                .unwrap_or_default();
+                            events.push(TdEvent::GroupMembers { chat_id, members });
                         }
                     }
                     Some("receivedGifts") => {
@@ -1012,6 +1118,57 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             events.push(TdEvent::SavedSounds(sounds));
                         }
                     }
+                    Some("chat") => {
+                        if let Some(chat_id) = val
+                            .get("@extra")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.strip_prefix("chatinfo:"))
+                            .and_then(|s| s.parse::<i64>().ok())
+                        {
+                            if let Some(ns) = val.get("notification_settings") {
+                                events.push(TdEvent::ChatNotifChanged {
+                                    chat_id,
+                                    notif: ChatNotif::from_json(ns),
+                                });
+                            }
+                            if let Some(p) = val.get("permissions") {
+                                events.push(TdEvent::ChatPermissionsChanged {
+                                    chat_id,
+                                    permissions: ChatPermissions::from_json(p),
+                                });
+                            }
+                            if let Some(title) = val.get("title").and_then(|v| v.as_str())
+                                && !title.is_empty()
+                            {
+                                events.push(TdEvent::ChatMetaChanged {
+                                    chat_id,
+                                    title: title.to_string(),
+                                });
+                            }
+                        }
+                    }
+                    Some("supergroup") => {
+                        if val.get("@extra").and_then(|v| v.as_str()).is_some()
+                            && let Some((supergroup_id, meta)) = parse_supergroup_meta(val)
+                        {
+                            events.push(TdEvent::SupergroupMeta { supergroup_id, meta });
+                        }
+                    }
+                    Some("chatMembers") => {
+                        if let Some(chat_id) = val
+                            .get("@extra")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.strip_prefix("members:"))
+                            .and_then(|s| s.parse::<i64>().ok())
+                        {
+                            let members: Vec<GroupMemberItem> = val
+                                .get("members")
+                                .and_then(|v| v.as_array())
+                                .map(|a| a.iter().filter_map(parse_member_item).collect())
+                                .unwrap_or_default();
+                            events.push(TdEvent::GroupMembers { chat_id, members });
+                        }
+                    }
                     Some("scopeNotificationSettings") => {
                         if let Some(scope) = val
                             .get("@extra")
@@ -1024,10 +1181,36 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                         }
                     }
                     Some("user") => {
-                        if val.get("@extra").and_then(|v| v.as_str()) == Some("me")
+                        let extra = val.get("@extra").and_then(|v| v.as_str());
+                        if extra == Some("me")
                             && let Some(me) = parse_me(val)
                         {
                             events.push(TdEvent::Me(me));
+                        } else if extra.is_some_and(|e| e.starts_with("mu:")) {
+                            let user_id = val.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+                            let first = val
+                                .get("first_name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("");
+                            let last = val
+                                .get("last_name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("");
+                            let name = format!("{first} {last}").trim().to_string();
+                            let username = active_username(val).unwrap_or_default();
+                            let phone = val
+                                .get("phone_number")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            if user_id != 0 {
+                                events.push(TdEvent::UserIdentity {
+                                    user_id,
+                                    name,
+                                    username,
+                                    phone,
+                                });
+                            }
                         }
                     }
                     Some("proxies") => {
@@ -1081,6 +1264,16 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                         if let Some(scope) = extra.and_then(|s| s.strip_prefix("notif_set:")) {
                             events.push(TdEvent::ScopeNotifSaved(scope.to_string()));
                         }
+                        if is_chat_manage_extra(extra) {
+                            events.push(TdEvent::ChatSettingsStatus("Сохранено".into()));
+                        }
+                        if let Some(cid) = extra
+                            .and_then(|x| x.strip_prefix("join:").or_else(|| x.strip_prefix("leave:")))
+                            .and_then(|s| s.parse::<i64>().ok())
+                        {
+                            events.push(TdEvent::ChatMembershipRefresh(cid));
+                            events.push(TdEvent::ChatSettingsStatus("Готово".into()));
+                        }
                     }
                     Some("error") => {
                         let code = val.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -1097,7 +1290,13 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                             if matches!(extra, Some("logout" | "delete_account")) {
                                 events.push(TdEvent::AuthActionFailed);
                             }
-                            if is_account_save {
+                            if is_chat_manage_extra(extra)
+                                || extra.is_some_and(|x| {
+                                    x.starts_with("join:") || x.starts_with("leave:")
+                                })
+                            {
+                                events.push(TdEvent::ChatSettingsStatus(format!("Ошибка: {msg}")));
+                            } else if is_account_save {
                                 events.push(TdEvent::AccountStatus(format!("Ошибка: {msg}")));
                             } else {
                                 events.push(TdEvent::Error(msg));
@@ -1259,4 +1458,91 @@ fn parse_auto_download(val: &Value) -> AutoDownload {
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
     }
+}
+
+fn is_chat_manage_extra(extra: Option<&str>) -> bool {
+    extra.is_some_and(|x| {
+        ["notifc:", "permc:", "gset_title:", "gset_desc:"]
+            .iter()
+            .any(|p| x.starts_with(p))
+    })
+}
+
+fn active_username(obj: &Value) -> Option<String> {
+    obj.get("usernames")
+        .and_then(|u| u.get("active_usernames"))
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            obj.get("usernames")
+                .and_then(|u| u.get("editable_username"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .filter(|s| !s.is_empty())
+        })
+}
+
+fn parse_supergroup_meta(sg: &Value) -> Option<(i64, GroupMeta)> {
+    let id = sg.get("id").and_then(|v| v.as_i64())?;
+    let status_val = sg.get("status");
+    let st_type = status_val
+        .and_then(|s| s.get("@type"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("chatMemberStatusMember");
+    let (status, can_change_info) = match st_type {
+        "chatMemberStatusCreator" => ("creator".to_string(), true),
+        "chatMemberStatusAdministrator" => {
+            let can = status_val
+                .and_then(|s| s.get("rights"))
+                .and_then(|r| r.get("can_change_info"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            ("admin".to_string(), can)
+        }
+        "chatMemberStatusMember" => ("member".to_string(), false),
+        "chatMemberStatusRestricted" => ("restricted".to_string(), false),
+        "chatMemberStatusBanned" => ("banned".to_string(), false),
+        _ => ("left".to_string(), false),
+    };
+    let username = active_username(sg).unwrap_or_default();
+    Some((
+        id,
+        GroupMeta {
+            is_channel: sg.get("is_channel").and_then(|v| v.as_bool()).unwrap_or(false),
+            is_forum: sg.get("is_forum").and_then(|v| v.as_bool()).unwrap_or(false),
+            status,
+            can_change_info,
+            username,
+        },
+    ))
+}
+
+fn parse_member_item(m: &Value) -> Option<GroupMemberItem> {
+    let uid = m
+        .get("member_id")
+        .filter(|s| {
+            s.get("@type").and_then(|v| v.as_str()) == Some("messageSenderUser")
+        })
+        .and_then(|s| s.get("user_id"))
+        .and_then(|v| v.as_i64())?;
+    let role = match m
+        .get("status")
+        .and_then(|s| s.get("@type"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("chatMemberStatusMember")
+    {
+        "chatMemberStatusCreator" => "creator",
+        "chatMemberStatusAdministrator" => "admin",
+        "chatMemberStatusRestricted" => "restricted",
+        "chatMemberStatusLeft" => "left",
+        "chatMemberStatusBanned" => "banned",
+        _ => "member",
+    };
+    Some(GroupMemberItem {
+        user_id: uid,
+        role: role.to_string(),
+    })
 }

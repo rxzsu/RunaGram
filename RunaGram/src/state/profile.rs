@@ -5,6 +5,7 @@ impl State {
         let Some(chat) = self.sidebar.chats.get(&chat_id).cloned() else {
             return;
         };
+        self.load_group_settings(chat_id);
         if let Some(td) = &self.td {
             if let Some(uid) = chat.user_id {
                 td.get_user_full_info(uid);

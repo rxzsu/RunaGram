@@ -93,6 +93,11 @@ pub struct UserFullProfile {
 pub struct GroupFullProfile {
     pub description: String,
     pub member_count: i32,
+    pub invite_link: String,
+    pub linked_chat_id: Option<i64>,
+    pub slow_mode_delay: i32,
+    pub admin_count: i32,
+    pub can_get_members: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -119,7 +124,285 @@ pub struct ChatSummary {
     pub last_read_outbox_message_id: i64,
     pub photo_file_id: Option<i32>,
     pub photo_path: Option<PathBuf>,
+    pub is_channel: bool,
+    pub is_forum: bool,
+    pub permissions: ChatPermissions,
+    pub notif: ChatNotif,
+    pub unread_mention_count: i32,
 }
+
+#[derive(Debug, Clone, Copy)]
+pub struct ChatPermissions {
+    pub can_send_basic_messages: bool,
+    pub can_send_audios: bool,
+    pub can_send_documents: bool,
+    pub can_send_photos: bool,
+    pub can_send_videos: bool,
+    pub can_send_video_notes: bool,
+    pub can_send_voice_notes: bool,
+    pub can_send_polls: bool,
+    pub can_send_other_messages: bool,
+    pub can_add_link_previews: bool,
+    pub can_react_to_messages: bool,
+    pub can_edit_tag: bool,
+    pub can_change_info: bool,
+    pub can_invite_users: bool,
+    pub can_pin_messages: bool,
+    pub can_create_topics: bool,
+}
+
+impl Default for ChatPermissions {
+    fn default() -> Self {
+        Self {
+            can_send_basic_messages: true,
+            can_send_audios: true,
+            can_send_documents: true,
+            can_send_photos: true,
+            can_send_videos: true,
+            can_send_video_notes: true,
+            can_send_voice_notes: true,
+            can_send_polls: true,
+            can_send_other_messages: true,
+            can_add_link_previews: true,
+            can_react_to_messages: true,
+            can_edit_tag: false,
+            can_change_info: false,
+            can_invite_users: true,
+            can_pin_messages: false,
+            can_create_topics: false,
+        }
+    }
+}
+
+impl ChatPermissions {
+    pub fn from_json(v: &serde_json::Value) -> Self {
+        let mut d = Self::default();
+        if let Some(obj) = v.as_object() {
+            for (k, dst) in [
+                ("can_send_basic_messages", &mut d.can_send_basic_messages),
+                ("can_send_audios", &mut d.can_send_audios),
+                ("can_send_documents", &mut d.can_send_documents),
+                ("can_send_photos", &mut d.can_send_photos),
+                ("can_send_videos", &mut d.can_send_videos),
+                ("can_send_video_notes", &mut d.can_send_video_notes),
+                ("can_send_voice_notes", &mut d.can_send_voice_notes),
+                ("can_send_polls", &mut d.can_send_polls),
+                ("can_send_other_messages", &mut d.can_send_other_messages),
+                ("can_add_link_previews", &mut d.can_add_link_previews),
+                ("can_react_to_messages", &mut d.can_react_to_messages),
+                ("can_edit_tag", &mut d.can_edit_tag),
+                ("can_change_info", &mut d.can_change_info),
+                ("can_invite_users", &mut d.can_invite_users),
+                ("can_pin_messages", &mut d.can_pin_messages),
+                ("can_create_topics", &mut d.can_create_topics),
+            ] {
+                if let Some(b) = obj.get(k).and_then(|x| x.as_bool()) {
+                    *dst = b;
+                }
+            }
+        }
+        d
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "@type": "chatPermissions",
+            "can_send_basic_messages": self.can_send_basic_messages,
+            "can_send_audios": self.can_send_audios,
+            "can_send_documents": self.can_send_documents,
+            "can_send_photos": self.can_send_photos,
+            "can_send_videos": self.can_send_videos,
+            "can_send_video_notes": self.can_send_video_notes,
+            "can_send_voice_notes": self.can_send_voice_notes,
+            "can_send_polls": self.can_send_polls,
+            "can_send_other_messages": self.can_send_other_messages,
+            "can_add_link_previews": self.can_add_link_previews,
+            "can_react_to_messages": self.can_react_to_messages,
+            "can_edit_tag": self.can_edit_tag,
+            "can_change_info": self.can_change_info,
+            "can_invite_users": self.can_invite_users,
+            "can_pin_messages": self.can_pin_messages,
+            "can_create_topics": self.can_create_topics
+        })
+    }
+
+    pub fn get(&self, key: &str) -> bool {
+        match key {
+            "can_send_basic_messages" => self.can_send_basic_messages,
+            "can_send_photos" => self.can_send_photos,
+            "can_send_videos" => self.can_send_videos,
+            "can_send_documents" => self.can_send_documents,
+            "can_send_voice_notes" => self.can_send_voice_notes,
+            "can_add_link_previews" => self.can_add_link_previews,
+            "can_invite_users" => self.can_invite_users,
+            "can_pin_messages" => self.can_pin_messages,
+            "can_change_info" => self.can_change_info,
+            _ => false,
+        }
+    }
+
+    pub fn set(&mut self, key: &str, val: bool) {
+        match key {
+            "can_send_basic_messages" => self.can_send_basic_messages = val,
+            "can_send_photos" => self.can_send_photos = val,
+            "can_send_videos" => self.can_send_videos = val,
+            "can_send_documents" => self.can_send_documents = val,
+            "can_send_voice_notes" => self.can_send_voice_notes = val,
+            "can_add_link_previews" => self.can_add_link_previews = val,
+            "can_invite_users" => self.can_invite_users = val,
+            "can_pin_messages" => self.can_pin_messages = val,
+            "can_change_info" => self.can_change_info = val,
+            _ => {}
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatNotif {
+    pub use_default_mute_for: bool,
+    pub mute_for: i64,
+    pub use_default_sound: bool,
+    pub sound_id: i64,
+    pub use_default_show_preview: bool,
+    pub show_preview: bool,
+    pub use_default_mute_stories: bool,
+    pub mute_stories: bool,
+    pub use_default_story_sound: bool,
+    pub story_sound_id: i64,
+    pub use_default_show_story_poster: bool,
+    pub show_story_poster: bool,
+    pub use_default_disable_pinned_message_notifications: bool,
+    pub disable_pinned_message_notifications: bool,
+    pub use_default_disable_mention_notifications: bool,
+    pub disable_mention_notifications: bool,
+}
+
+impl Default for ChatNotif {
+    fn default() -> Self {
+        Self {
+            use_default_mute_for: true,
+            mute_for: 0,
+            use_default_sound: true,
+            sound_id: -1,
+            use_default_show_preview: true,
+            show_preview: true,
+            use_default_mute_stories: true,
+            mute_stories: false,
+            use_default_story_sound: true,
+            story_sound_id: -1,
+            use_default_show_story_poster: true,
+            show_story_poster: true,
+            use_default_disable_pinned_message_notifications: true,
+            disable_pinned_message_notifications: false,
+            use_default_disable_mention_notifications: true,
+            disable_mention_notifications: false,
+        }
+    }
+}
+
+impl ChatNotif {
+    pub fn from_json(v: &serde_json::Value) -> Self {
+        let Some(obj) = v.as_object() else {
+            return Self::default();
+        };
+        let mut d = Self::default();
+        macro_rules! b {
+            ($field:ident, $key:literal) => {
+                if let Some(x) = obj.get($key).and_then(|v| v.as_bool()) {
+                    d.$field = x;
+                }
+            };
+        }
+        macro_rules! i {
+            ($field:ident, $key:literal) => {
+                if let Some(x) = obj.get($key).and_then(|v| v.as_i64()) {
+                    d.$field = x;
+                }
+            };
+        }
+        b!(use_default_mute_for, "use_default_mute_for");
+        i!(mute_for, "mute_for");
+        b!(use_default_sound, "use_default_sound");
+        i!(sound_id, "sound_id");
+        b!(use_default_show_preview, "use_default_show_preview");
+        b!(show_preview, "show_preview");
+        b!(use_default_mute_stories, "use_default_mute_stories");
+        b!(mute_stories, "mute_stories");
+        b!(use_default_story_sound, "use_default_story_sound");
+        i!(story_sound_id, "story_sound_id");
+        b!(use_default_show_story_poster, "use_default_show_story_poster");
+        b!(show_story_poster, "show_story_poster");
+        b!(
+            use_default_disable_pinned_message_notifications,
+            "use_default_disable_pinned_message_notifications"
+        );
+        b!(
+            disable_pinned_message_notifications,
+            "disable_pinned_message_notifications"
+        );
+        b!(
+            use_default_disable_mention_notifications,
+            "use_default_disable_mention_notifications"
+        );
+        b!(
+            disable_mention_notifications,
+            "disable_mention_notifications"
+        );
+        d
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "@type": "chatNotificationSettings",
+            "use_default_mute_for": self.use_default_mute_for,
+            "mute_for": self.mute_for,
+            "use_default_sound": self.use_default_sound,
+            "sound_id": self.sound_id,
+            "use_default_show_preview": self.show_preview_flag(),
+            "show_preview": self.show_preview,
+            "use_default_mute_stories": self.use_default_mute_stories,
+            "mute_stories": self.mute_stories,
+            "use_default_story_sound": self.use_default_story_sound,
+            "story_sound_id": self.story_sound_id,
+            "use_default_show_story_poster": self.use_default_show_story_poster,
+            "show_story_poster": self.show_story_poster,
+            "use_default_disable_pinned_message_notifications": self.use_default_disable_pinned_message_notifications,
+            "disable_pinned_message_notifications": self.disable_pinned_message_notifications,
+            "use_default_disable_mention_notifications": self.use_default_disable_mention_notifications,
+            "disable_mention_notifications": self.disable_mention_notifications
+        })
+    }
+
+    fn show_preview_flag(&self) -> bool {
+        self.use_default_show_preview
+    }
+
+    pub fn muted(&self) -> bool {
+        self.mute_for > 0
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct GroupMeta {
+    pub is_channel: bool,
+    pub is_forum: bool,
+    pub status: String,
+    pub can_change_info: bool,
+    pub username: String,
+}
+
+impl GroupMeta {
+    pub fn is_member(&self) -> bool {
+        matches!(self.status.as_str(), "creator" | "admin" | "member")
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct GroupMemberItem {
+    pub user_id: i64,
+    pub role: String,
+}
+
 
 #[derive(Debug, Clone)]
 pub struct ReactionInfo {
@@ -272,6 +555,28 @@ pub enum TdEvent {
         inactive_ttl_days: i32,
     },
     SessionsRefresh,
+    ChatNotifChanged {
+        chat_id: i64,
+        notif: ChatNotif,
+    },
+    ChatPermissionsChanged {
+        chat_id: i64,
+        permissions: ChatPermissions,
+    },
+    ChatMetaChanged {
+        chat_id: i64,
+        title: String,
+    },
+    SupergroupMeta {
+        supergroup_id: i64,
+        meta: GroupMeta,
+    },
+    GroupMembers {
+        chat_id: i64,
+        members: Vec<GroupMemberItem>,
+    },
+    ChatSettingsStatus(String),
+    ChatMembershipRefresh(i64),
     ArchiveSettings(ArchiveSettings),
     DefaultAutoDelete(i64),
     DefaultReaction(String),
