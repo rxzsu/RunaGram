@@ -124,6 +124,8 @@ pub struct ChatState {
     pub selected_msg: Option<i64>,
     pub context_menu: Option<(i64, i64, f32, f32)>, // (chat_id, msg_id, win_x, win_y)
     pub revealed_spoilers: HashSet<(i64, usize)>,
+    pub spoiler_frame: u8,
+    pub spoiler_tick_at: std::time::Instant,
     pub reply_highlight_msg: Option<(i64, std::time::Instant)>,
     pub chat_search_open: bool,
     pub chat_search_input: TextEdit,
@@ -158,6 +160,8 @@ impl Default for ChatState {
             selected_msg: None,
             context_menu: None,
             revealed_spoilers: HashSet::new(),
+            spoiler_frame: 0,
+            spoiler_tick_at: std::time::Instant::now(),
             reply_highlight_msg: None,
             chat_search_open: false,
             chat_search_input: TextEdit::new(""),
@@ -494,7 +498,7 @@ impl Default for AccountUi {
     fn default() -> Self {
         Self {
             screen: Screen::Connecting,
-            status_hint: "Подключение к TDLib…".into(),
+            status_hint: String::new(),
             auth: AuthState::default(),
             sidebar: SidebarState::default(),
             chat: ChatState::default(),
@@ -591,7 +595,7 @@ impl Default for State {
         set_accent_id(prefs.accent_color_id);
         Self {
             screen: Screen::Connecting,
-            status_hint: "Подключение к TDLib…".into(),
+            status_hint: String::new(),
             td: None,
             rx: None,
             td_tx: None,

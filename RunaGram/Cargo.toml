@@ -9,7 +9,7 @@ rune-deflate = { path = "vendor/rune/crates/rune-deflate" }
 libloading = "0.9"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-rasterlottie = { version = "0.3.0", default-features = false }
+tlottie = { git = "https://github.com/dkaraush/tlottie.git", rev = "b6488610e87b568b58786af51c06d6c81acc57e1" }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

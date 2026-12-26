@@ -99,7 +99,7 @@ pub fn message_bubble_block(
         } else if !is_sticker {
             bubble = bubble.clip_rounded(12.0);
         }
-    } else if emoji_only_animated {
+    } else if single_emoji || emoji_only_animated {
         bubble = bubble.px(4.0).py(2.0).gap(4.0);
     } else if photo_with_caption {
         bubble = bubble
@@ -180,8 +180,9 @@ pub fn message_bubble_block(
             let img = el()
                 .size(pw, ph)
                 .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
-                .on_press(move |s: &mut State| {
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                     s.media.lightbox_path = Some(click_path.clone());
+                    tx.focus("lightbox-overlay", false);
                 });
             (pw, ph, img)
         } else {
@@ -657,8 +658,111 @@ pub fn message_bubble_block(
         && msg.text.chars().count() <= 46
         && (!ts.is_empty() || is_out);
 
+    let is_code_block = !msg.text.is_empty()
+        && msg.entities.len() == 1
+        && matches!(
+            msg.entities[0].kind,
+            crate::tdlib::EntityKind::Pre | crate::tdlib::EntityKind::Code
+        )
+        && msg.entities[0].offset == 0;
+    let is_pure_spoiler = !msg.text.is_empty()
+        && msg.entities.len() == 1
+        && matches!(msg.entities[0].kind, crate::tdlib::EntityKind::Spoiler)
+        && msg.entities[0].offset == 0
+        && !s.chat.revealed_spoilers.contains(&(msg_id, 0));
+
     let msg_text_el = |fg: Color| {
-        if !msg.entities.is_empty() {
+        if is_code_block {
+            let lang = crate::markdown::detect_code_language(&msg.text);
+            let mut hl_spans = Vec::new();
+            let mut base_mono = rune::Span::new(0, msg.text.len());
+            base_mono.mono = true;
+            hl_spans.push(base_mono);
+            hl_spans.extend(crate::markdown::highlight_code_spans(&msg.text, lang));
+            let copy_code = msg.text.clone();
+            let bar_color = Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xCC);
+            let code_bg = if is_out {
+                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14)
+            } else {
+                Color::srgba_u8(0x2A, 0xAB, 0xEE, 0x12)
+            };
+            let r = rune::rich(msg.text.clone(), hl_spans)
+                .font(TextStyle::new(12.5, 400.0))
+                .color(Color::WHITE);
+            row()
+                .key(format!("code-card-{render_key}"))
+                .gap(8.0)
+                .px(10.0)
+                .py(7.0)
+                .radius(8.0)
+                .fill(code_bg)
+                .child(el().w(2.5).h_full().min_h(34.0).radius(1.25).fill(bar_color))
+                .child(
+                    col()
+                        .gap(4.0)
+                        .grow(1.0)
+                        .shrink()
+                        .child(
+                            row()
+                                .w_full()
+                                .justify_between()
+                                .center_y()
+                                .gap(16.0)
+                                .child(
+                                    text(lang)
+                                        .font(TextStyle::new(11.5, 600.0))
+                                        .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xE6)),
+                                )
+                                .child(
+                                    el().key(format!("code-copy-{render_key}"))
+                                        .role("button")
+                                        .label("Копировать код")
+                                        .px(4.0)
+                                        .py(1.0)
+                                        .radius(4.0)
+                                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x18))
+                                        .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
+                                            let _ = tx.copy(&copy_code);
+                                        })
+                                        .child(
+                                            text("</>")
+                                                .font(TextStyle::new(11.0, 600.0))
+                                                .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xD2)),
+                                        ),
+                                ),
+                        )
+                        .child(r),
+                )
+        } else if is_pure_spoiler {
+            let pw = (msg.text.chars().count() as f32 * 6.5).clamp(46.0, 220.0);
+            let ph = 18.0f32;
+            let frame = s.chat.spoiler_frame;
+            let mut shape = Shape::new();
+            let count = ((pw / 2.2) as usize).clamp(22, 95);
+            for i in 0..count {
+                let seed = (i as u32).wrapping_mul(2654435761) ^ (msg_id as u32);
+                let x = ((seed & 0xFFFF) as f32 / 65535.0) * (pw - 2.0) + 1.0;
+                let y = (((seed >> 16) & 0xFFFF) as f32 / 65535.0) * (ph - 2.0) + 1.0;
+                let wave = ((i + frame as usize * 3) % 5) as f32;
+                let alpha = (0.28 + (wave / 4.0) * 0.72).clamp(0.25, 1.0);
+                let rad = if i % 4 == 0 { 1.45 } else { 0.95 };
+                let dot_c = Color::srgba_u8(0xFF, 0xFF, 0xFF, (alpha * 255.0) as u8);
+                shape = shape.stroke_svg(
+                    &format!("M{x:.1} {y:.1} L{:.1} {y:.1}", x + 0.1),
+                    rad * 2.0,
+                    LineCap::Round,
+                    dot_c,
+                );
+            }
+            el().key(format!("spoiler-dots-{render_key}"))
+                .role("button")
+                .label("Показать спойлер")
+                .size(pw, ph)
+                .on_press(move |s: &mut State| {
+                    s.chat.revealed_spoilers.insert((msg_id, 0));
+                })
+                .shape(shape)
+        } else if !msg.entities.is_empty() {
             let (display_text, spans, links) = crate::markdown::entities_to_rich(
                 msg_id,
                 &msg.text,
@@ -666,6 +770,7 @@ pub fn message_bubble_block(
                 tg_blue(),
                 fg,
                 &s.chat.revealed_spoilers,
+                s.chat.spoiler_frame,
             );
             let mut r = rune::rich(display_text, spans)
                 .font(TextStyle::new(13.5, 400.0))
@@ -696,11 +801,15 @@ pub fn message_bubble_block(
     if let Some(px) = animated_emoji_px {
         body = body.child(
             el().key(format!("anim-em-{render_key}"))
-                .size(96.0, 96.0)
+                .size(128.0, 128.0)
                 .pixels_fit(px, SurfaceFit::Fit),
         );
     } else if single_emoji {
-        body = body.child(text(msg.text.clone()).font(type_::TITLE).color(t.text));
+        body = body.child(
+            text(msg.text.clone())
+                .font(TextStyle::new(72.0, 400.0))
+                .color(t.text),
+        );
     } else if inline_meta {
         body = body.child(
             row()

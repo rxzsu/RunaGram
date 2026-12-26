@@ -326,13 +326,22 @@ pub fn photo_lightbox(s: &State, path: &PathBuf) -> El {
 
     col()
         .key("lightbox-overlay")
+        .focusable(true)
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
-        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xD8))
+        .fill(Color::srgba_u8(0x0A, 0x0C, 0x12, 0x58))
+        .backdrop_blur(BackdropBlur::new(26.0).saturate(1.2))
         .transition(Transition::opacity())
         .motion(motion::SNAPPY)
         .on_press(|s: &mut State| s.media.lightbox_path = None)
+        .on_key(|s: &mut State, ev: &rune::KeyEvent, _tx: &mut rune::Tx| {
+            if ev.key == rune::Key::Escape {
+                s.media.lightbox_path = None;
+                return true;
+            }
+            false
+        })
         .child(
             row()
                 .w_full()
@@ -935,7 +944,7 @@ pub fn video_player_modal(s: &State, t: Theme) -> El {
             .size(VIDEO_W, VIDEO_H)
             .radius(12.0)
             .clip_rounded(12.0)
-            .fill(Color::BLACK)
+            .fill(Color::srgba_u8(0x0E, 0x10, 0x16, 0x40))
             .on_press(|s: &mut State| s.toggle_video())
             .video(p, SurfaceFit::Fit)
     } else {
@@ -1149,7 +1158,8 @@ pub fn video_player_modal(s: &State, t: Theme) -> El {
         .w_full()
         .h_full()
         .focusable(true)
-        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0xE6))
+        .fill(Color::srgba_u8(0x0A, 0x0C, 0x12, 0x64))
+        .backdrop_blur(BackdropBlur::new(26.0).saturate(1.2))
         .transition(Transition::opacity())
         .motion(motion::SNAPPY)
         .on_key(|s: &mut State, ev: &rune::KeyEvent, _| {

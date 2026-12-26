@@ -2,7 +2,7 @@ use rune::{
     ImageLimits, Lottie, LottieCache, LottieCacheConfig, LottieControl, Pixels, Waker,
     raster_rgba_contain, raster_rgba_cover,
 };
-use rasterlottie::{Animation, RenderConfig, Renderer, Rgba8};
+use tlottie::{CPURenderer, Composition, Limits, RenderOptions};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -262,7 +262,7 @@ impl LottieStore {
         self.raster_failed.contains(path)
     }
 
-    fn start_raster(&mut self, path: &Path, kind: RasterKind, max_side: f32, target_fps: f32) {
+    fn start_raster(&mut self, path: &Path, kind: RasterKind, max_side: f32, target_fps: f32, looping: bool) {
         if self.raster_workers.contains_key(path)
             || self.raster_ready.contains(path)
             || self.raster_failed.contains(path)
@@ -312,7 +312,7 @@ impl LottieStore {
                 entry,
                 max_side,
                 target_fps,
-                true,
+                looping,
             );
         });
         self.raster_workers.insert(
@@ -356,60 +356,17 @@ impl LottieStore {
         if let Some(m) = modal {
             desired.push(m);
         } else {
-            match &self.showcase.phase {
-                ShowcasePhase::Idle => {
-                    if self.showcase.plays < SHOWCASE_PLAYS
-                        && let Some(p) = self.pick_next_visible()
-                    {
-                        self.showcase.phase = ShowcasePhase::Playing {
-                            path: p.clone(),
-                            until: None,
-                        };
-                        self.showcase.last = Some(p.clone());
-                        desired.push(p);
-                        changed = true;
+            // Animate every currently visible gift card once (grid is already virtualized via
+            // `.virtual_rows`, so off-screen gifts are never queued even with 10,000+ items).
+            const MAX_VISIBLE_GIFTS: usize = 15;
+            if let Ok(g) = self.visible.lock() {
+                for p in g.iter().take(MAX_VISIBLE_GIFTS) {
+                    if !desired.iter().any(|d| d == p) {
+                        desired.push(p.clone());
                     }
                 }
-                ShowcasePhase::Playing { path, until } => {
-                    let failed = self.raster_failed.contains(path);
-                    let finished = failed || until.is_some_and(|t| now >= t);
-                    if finished {
-                        self.showcase.plays += 1;
-                        if self.showcase.plays >= SHOWCASE_PLAYS {
-                            self.showcase.phase = ShowcasePhase::Done;
-                        } else {
-                            self.showcase.phase =
-                                ShowcasePhase::Pause { until: now + SHOWCASE_PAUSE };
-                        }
-                        changed = true;
-                    } else {
-                        desired.push(path.clone());
-                        if let Some(t) = until {
-                            wake = Some(t.saturating_duration_since(now));
-                        }
-                    }
-                }
-                ShowcasePhase::Pause { until } => {
-                    if now >= *until {
-                        if let Some(p) = self.pick_next_visible() {
-                            self.showcase.phase = ShowcasePhase::Playing {
-                                path: p.clone(),
-                                until: None,
-                            };
-                            self.showcase.last = Some(p.clone());
-                            desired.push(p);
-                            changed = true;
-                        } else {
-                            let until = now + SHOWCASE_PAUSE;
-                            self.showcase.phase = ShowcasePhase::Pause { until };
-                            wake = Some(SHOWCASE_PAUSE);
-                        }
-                    } else {
-                        wake = Some(until.saturating_duration_since(now));
-                    }
-                }
-                ShowcasePhase::Done => {}
             }
+            let _ = now;
         }
 
         changed |= desired != self.live;
@@ -448,7 +405,7 @@ impl LottieStore {
                     let _ = self.tgs_tx.send(p.clone());
                 }
             } else {
-                self.start_raster(p, kind, side, fps);
+                self.start_raster(p, kind, side, fps, modal_active);
             }
         }
         for p in &live_snapshot {
@@ -808,32 +765,29 @@ fn raster_worker(
     } else {
         raw
     };
-    let Ok(text) = String::from_utf8(json) else {
+    let Ok(comp) = Composition::parse(&json, &Limits::default()) else {
         fail();
         return;
     };
-    let Ok(anim) = Animation::from_json_str(&text) else {
-        fail();
-        return;
-    };
-    let renderer = Renderer::default();
-    let Ok(prep) = renderer.prepare(&anim) else {
-        fail();
-        return;
-    };
-    let duration_secs = anim.duration_seconds();
+    let duration_secs = comp.duration_secs();
     if duration_secs <= 0.0 {
         fail();
         return;
     }
-    let native_side = anim.width.max(anim.height).max(1) as f32;
+    let in_point = comp.in_point;
+    let out_point = comp.out_point;
+    let native_side = comp.width.max(comp.height).max(1) as f32;
     let scale = (max_side / native_side).min(1.0);
-    let cfg = RenderConfig::new(Rgba8::TRANSPARENT, scale);
-    let fps = if anim.frame_rate > 0.0 {
-        anim.frame_rate
+    let w = ((comp.width as f32 * scale).round() as u32).max(1);
+    let h = ((comp.height as f32 * scale).round() as u32).max(1);
+    let fps = if comp.frame_rate > 0.0 {
+        comp.frame_rate
     } else {
         target_fps
     };
+    let mut renderer = CPURenderer::new(comp);
+    let mut u32_buf = vec![0u32; (w * h) as usize];
+    let render_opts = RenderOptions::default();
     let loop_frames = ((duration_secs * target_fps).round() as usize).clamp(1, 600);
     {
         let mut g = entry.lock().unwrap_or_else(|e| e.into_inner());
@@ -871,14 +825,16 @@ fn raster_worker(
         }
         if !published {
             let phase = idx as f32 / target_fps;
-            let frame = (anim.in_point + phase * fps)
-                .clamp(anim.in_point, (anim.out_point - 0.001).max(anim.in_point));
-            match prep.render_frame(frame, cfg) {
-                Ok(mut f) => {
-                    unpremultiply_rgba(&mut f.pixels);
-                    let w = f.width;
-                    let h = f.height;
-                    let buf: Arc<[u8]> = f.pixels.into();
+            let frame = (in_point + phase * fps)
+                .clamp(in_point, (out_point - 0.001).max(in_point));
+            match renderer.render(frame, &mut u32_buf, w, h, render_opts) {
+                Ok(()) => {
+                    let mut rgba = Vec::with_capacity(u32_buf.len() * 4);
+                    for px in &u32_buf {
+                        rgba.extend_from_slice(&px.to_le_bytes());
+                    }
+                    unpremultiply_rgba(&mut rgba);
+                    let buf: Arc<[u8]> = rgba.into();
                     {
                         let mut g = entry.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(r) = g.as_mut()

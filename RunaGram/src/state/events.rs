@@ -497,7 +497,9 @@ impl State {
                 if self.chat.selected_chat == Some(chat_id) {
                     self.mark_chat_read(chat_id);
                     let count = self.chat.messages.get(&chat_id).map_or(0, Vec::len);
-                    if !is_empty && count < 200 {
+                    // Only top up if the very first batch returned fewer than a screenful;
+                    // chaining up to 200 prepends messages above the viewport and jumps scroll.
+                    if !is_empty && count < 30 {
                         self.load_older_messages(chat_id);
                     }
                 }

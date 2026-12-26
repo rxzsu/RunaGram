@@ -35,6 +35,7 @@ pub fn read_media_from_clipboard() -> Option<Vec<PathBuf>> {
 
     unsafe {
         if OpenClipboard(ptr::null_mut()) == 0 {
+            eprintln!("[clipboard] OpenClipboard failed");
             return None;
         }
         struct Guard;

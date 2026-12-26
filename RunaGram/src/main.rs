@@ -28,7 +28,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let content = match &s.screen {
         Screen::Connecting => {
-            auth_view::auth_card(s, t, "RunaGram", &s.status_hint, el().size(0.0, 0.0))
+            el().w_full()
+                .h_full()
+                .fill(t.bg)
         }
         Screen::Error(err) => auth_view::auth_error(s, t, err),
         Screen::AuthPhone => auth_view::auth_phone(s, t),
@@ -112,20 +114,29 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .and_then(|id| s.sidebar.chats.get(&id))
         .map(|c| c.title.as_str());
     col()
+        .key("app-root")
+        .focusable(true)
         .w_full()
         .h_full()
         .min_h(0.0)
         .fill(Color::srgb_u8(0x0D, 0x0D, 0x11))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            let is_paste = ev.is_command('v')
+                || ev.is_command('м')
+                || (ev.mods.ctrl && matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("v") || t.eq_ignore_ascii_case("м")))
+                || (ev.mods.shift && ev.key == Key::Insert);
             if matches!(s.screen, Screen::Ready)
                 && s.chat.selected_chat.is_some()
                 && !s.settings.open
                 && !tx.key_repeat()
-                && ev.is_command('v')
-                && let Some(paths) = clipboard::read_media_from_clipboard()
+                && is_paste
             {
-                s.stage_attachments(paths);
-                return true;
+                eprintln!("[clipboard] paste shortcut detected: key={:?} mods={:?}", ev.key, ev.mods);
+                if let Some(paths) = clipboard::read_media_from_clipboard() {
+                    eprintln!("[clipboard] staging {} media file(s)", paths.len());
+                    s.stage_attachments(paths);
+                    return true;
+                }
             }
             if ev.key == Key::Escape {
                 if s.video_overlay.is_some() {
@@ -270,6 +281,23 @@ fn main() {
         changed |= video_changed;
         if video_wake {
             tx.wake_after(std::time::Duration::from_millis(33));
+        }
+        // Step twinkling spoiler particles smoothly when the open chat contains an unrevealed spoiler.
+        if let Some(chat_id) = s.chat.selected_chat
+            && let Some(list) = s.chat.messages.get(&chat_id)
+            && list.iter().any(|m| {
+                m.entities.iter().any(|e| {
+                    matches!(e.kind, tdlib::EntityKind::Spoiler)
+                        && !s.chat.revealed_spoilers.contains(&(m.id, e.offset))
+                })
+            })
+        {
+            if s.chat.spoiler_tick_at.elapsed() >= std::time::Duration::from_millis(160) {
+                s.chat.spoiler_tick_at = std::time::Instant::now();
+                s.chat.spoiler_frame = s.chat.spoiler_frame.wrapping_add(1) % 6;
+                changed = true;
+            }
+            tx.wake_after(std::time::Duration::from_millis(160));
         }
         changed |= gift_changed;
         if let Some(delay) = gift_wake {
