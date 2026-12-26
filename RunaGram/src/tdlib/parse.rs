@@ -21,6 +21,7 @@ pub(super) fn extract_message_preview(msg: &Value) -> String {
         Some("messageVideoNote") => "Видеосообщение".to_string(),
         Some("messageAudio") => "Аудио".to_string(),
         Some("messageSticker") => "Стикер".to_string(),
+        Some("messageGift") | Some("messageUpgradedGift") => "🎁 Подарок".to_string(),
         Some("messageAnimatedEmoji") => msg
             .get("content")
             .and_then(|c| c.get("emoji"))
@@ -74,6 +75,12 @@ pub(super) fn extract_message_text(msg: &Value) -> String {
             .get("emoji")
             .and_then(|v| v.as_str())
             .unwrap_or("🙂")
+            .to_string(),
+        Some("messageGift") | Some("messageUpgradedGift") => content
+            .get("text")
+            .and_then(|t| t.get("text"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Подарок")
             .to_string(),
         Some("messageDocument") => content
             .get("caption")
@@ -236,6 +243,27 @@ pub(super) fn extract_message_media(
                 .or_else(|| sticker.and_then(|s| s.get("sticker")));
             let (fid, path, size) = file.map(extract_td_file).unwrap_or((None, None, None));
             (fid, path, Some("sticker".to_string()), None, size, None)
+        }
+        Some("messageGift") => {
+            let sticker = content.get("gift").and_then(|g| g.get("sticker"));
+            let file = sticker
+                .and_then(|s| s.get("thumbnail"))
+                .and_then(|t| t.get("file"))
+                .or_else(|| sticker.and_then(|s| s.get("sticker")));
+            let (fid, path, size) = file.map(extract_td_file).unwrap_or((None, None, None));
+            (fid, path, Some("gift".to_string()), None, size, None)
+        }
+        Some("messageUpgradedGift") => {
+            let sticker = content
+                .get("gift")
+                .and_then(|g| g.get("model"))
+                .and_then(|m| m.get("sticker"));
+            let file = sticker
+                .and_then(|s| s.get("thumbnail"))
+                .and_then(|t| t.get("file"))
+                .or_else(|| sticker.and_then(|s| s.get("sticker")));
+            let (fid, path, size) = file.map(extract_td_file).unwrap_or((None, None, None));
+            (fid, path, Some("gift".to_string()), None, size, None)
         }
         Some("messageVideo") => {
             let Some(video) = content.get("video") else {
@@ -405,11 +433,26 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         (None, None, Vec::new())
     };
     let (sticker_file_id, sticker_path, sticker_is_tgs) =
-        if media_kind.as_deref() == Some("sticker") {
+        if matches!(media_kind.as_deref(), Some("sticker") | Some("gift")) {
             let content = msg.get("content");
             let st = content
                 .and_then(|c| c.get("sticker"))
-                .or_else(|| content.and_then(|c| c.get("animated_emoji")).and_then(|ae| ae.get("sticker")));
+                .or_else(|| {
+                    content
+                        .and_then(|c| c.get("animated_emoji"))
+                        .and_then(|ae| ae.get("sticker"))
+                })
+                .or_else(|| {
+                    content
+                        .and_then(|c| c.get("gift"))
+                        .and_then(|g| g.get("sticker"))
+                })
+                .or_else(|| {
+                    content
+                        .and_then(|c| c.get("gift"))
+                        .and_then(|g| g.get("model"))
+                        .and_then(|m| m.get("sticker"))
+                });
             let is_tgs = st
                 .and_then(|s| s.get("format"))
                 .and_then(|f| f.get("@type"))
@@ -423,6 +466,66 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         } else {
             (None, None, false)
         };
+    let gift_info = match msg.get("content").and_then(|c| c.get("@type")).and_then(|t| t.as_str()) {
+        Some("messageGift") => {
+            let c = msg.get("content")?;
+            let g = c.get("gift");
+            let star_count = g
+                .and_then(|x| x.get("star_count"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let sell_star_count = c
+                .get("sell_star_count")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let note = c
+                .get("text")
+                .and_then(|t| t.get("text"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let number = c
+                .get("unique_gift_number")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32;
+            Some(GiftMessageInfo {
+                title: String::new(),
+                star_count,
+                sell_star_count,
+                note,
+                is_upgraded: false,
+                number,
+            })
+        }
+        Some("messageUpgradedGift") => {
+            let c = msg.get("content")?;
+            let g = c.get("gift");
+            let title = g
+                .and_then(|x| x.get("title"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("Подарок")
+                .to_string();
+            let number = g
+                .and_then(|x| x.get("number"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32;
+            let note = c
+                .get("text")
+                .and_then(|t| t.get("text"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            Some(GiftMessageInfo {
+                title,
+                star_count: 0,
+                sell_star_count: 0,
+                note,
+                is_upgraded: true,
+                number,
+            })
+        }
+        _ => None,
+    };
     let reply_to_message_id = msg
         .get("reply_to")
         .filter(|r| r.get("@type").and_then(|v| v.as_str()) == Some("messageReplyToMessage"))
@@ -497,6 +600,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         reply_count,
         author_signature,
         media_album_id,
+        gift_info,
     })
 }
 

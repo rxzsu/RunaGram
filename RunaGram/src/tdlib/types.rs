@@ -81,6 +81,23 @@ pub struct GiftItem {
     pub sticker_path: Option<PathBuf>,
     pub thumb_file_id: Option<i32>,
     pub thumb_path: Option<PathBuf>,
+    // Upgraded NFT gift attributes (td_api.tl:1819)
+    pub model_name: String,
+    pub model_rarity_pm: i32,
+    pub backdrop_name: String,
+    pub backdrop_rarity_pm: i32,
+    pub backdrop_center_rgb: Option<u32>,
+    pub backdrop_edge_rgb: Option<u32>,
+    pub symbol_name: String,
+    pub symbol_rarity_pm: i32,
+    pub symbol_thumb_file_id: Option<i32>,
+    pub symbol_thumb_path: Option<PathBuf>,
+    pub owner_address: String,
+    pub owner_name: String,
+    pub total_upgraded_count: i32,
+    pub max_upgraded_count: i32,
+    pub value_currency: String,
+    pub value_amount: i64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -538,6 +555,17 @@ pub struct ChatMessage {
     pub reply_count: i32,
     pub author_signature: String,
     pub media_album_id: i64,
+    pub gift_info: Option<GiftMessageInfo>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GiftMessageInfo {
+    pub title: String,
+    pub star_count: i64,
+    pub sell_star_count: i64,
+    pub note: String,
+    pub is_upgraded: bool,
+    pub number: i32,
 }
 
 #[derive(Debug, Clone)]

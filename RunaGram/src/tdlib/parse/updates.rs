@@ -1084,31 +1084,145 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                         continue;
                                     };
                                     let sent_type = sent.get("@type").and_then(|v| v.as_str());
-                                    let (title, star_count, number, is_upgraded, sticker) =
-                                        if sent_type == Some("sentGiftUpgraded") {
-                                            let g = sent.get("gift");
-                                            let title = g
-                                                .and_then(|x| x.get("title"))
-                                                .and_then(|v| v.as_str())
-                                                .unwrap_or("Подарок")
-                                                .to_string();
-                                            let num = g
-                                                .and_then(|x| x.get("number"))
-                                                .and_then(|v| v.as_i64())
-                                                .unwrap_or(0) as i32;
-                                            let st = g
-                                                .and_then(|x| x.get("model"))
-                                                .and_then(|m| m.get("sticker"));
-                                            (title, 0i64, num, true, st)
-                                        } else {
-                                            let g = sent.get("gift");
-                                            let stars = g
-                                                .and_then(|x| x.get("star_count"))
-                                                .and_then(|v| v.as_i64())
-                                                .unwrap_or(0);
-                                            let st = g.and_then(|x| x.get("sticker"));
-                                            ("Подарок".to_string(), stars, 0i32, false, st)
-                                        };
+                                    let parse_rarity_pm = |obj: Option<&Value>| -> i32 {
+                                        obj.and_then(|o| o.get("rarity"))
+                                            .and_then(|r| r.get("per_mille"))
+                                            .and_then(|v| v.as_i64())
+                                            .unwrap_or(0) as i32
+                                    };
+                                    let (
+                                        title,
+                                        star_count,
+                                        number,
+                                        is_upgraded,
+                                        sticker,
+                                        model_name,
+                                        model_rarity_pm,
+                                        backdrop_name,
+                                        backdrop_rarity_pm,
+                                        backdrop_center_rgb,
+                                        backdrop_edge_rgb,
+                                        symbol_name,
+                                        symbol_rarity_pm,
+                                        symbol_thumb_file_id,
+                                        symbol_thumb_path,
+                                        owner_address,
+                                        owner_name,
+                                        total_upgraded_count,
+                                        max_upgraded_count,
+                                        value_currency,
+                                        value_amount,
+                                    ) = if sent_type == Some("sentGiftUpgraded") {
+                                        let g = sent.get("gift");
+                                        let title = g
+                                            .and_then(|x| x.get("title"))
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("Подарок")
+                                            .to_string();
+                                        let num = g
+                                            .and_then(|x| x.get("number"))
+                                            .and_then(|v| v.as_i64())
+                                            .unwrap_or(0) as i32;
+                                        let model = g.and_then(|x| x.get("model"));
+                                        let st = model.and_then(|m| m.get("sticker"));
+                                        let m_name = model
+                                            .and_then(|m| m.get("name"))
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("")
+                                            .to_string();
+                                        let m_pm = parse_rarity_pm(model);
+                                        let bd = g.and_then(|x| x.get("backdrop"));
+                                        let bd_name = bd
+                                            .and_then(|b| b.get("name"))
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("")
+                                            .to_string();
+                                        let bd_pm = parse_rarity_pm(bd);
+                                        let bd_colors = bd.and_then(|b| b.get("colors"));
+                                        let bd_center = bd_colors
+                                            .and_then(|c| c.get("center_color"))
+                                            .and_then(|v| v.as_i64())
+                                            .map(|n| (n as u32) & 0x00FF_FFFF);
+                                        let bd_edge = bd_colors
+                                            .and_then(|c| c.get("edge_color"))
+                                            .and_then(|v| v.as_i64())
+                                            .map(|n| (n as u32) & 0x00FF_FFFF);
+                                        let sym = g.and_then(|x| x.get("symbol"));
+                                        let sym_name = sym
+                                            .and_then(|s| s.get("name"))
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("")
+                                            .to_string();
+                                        let sym_pm = parse_rarity_pm(sym);
+                                        let (sym_tfid, sym_tpath, _) = sym
+                                            .and_then(|s| s.get("sticker"))
+                                            .and_then(|s| s.get("thumbnail"))
+                                            .and_then(|t| t.get("file"))
+                                            .map(extract_td_file)
+                                            .unwrap_or((None, None, None));
+                                        let o_addr = g
+                                            .and_then(|x| x.get("owner_address"))
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("")
+                                            .to_string();
+                                        let o_name = g
+                                            .and_then(|x| x.get("owner_name"))
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("")
+                                            .to_string();
+                                        let total_u = g
+                                            .and_then(|x| x.get("total_upgraded_count"))
+                                            .and_then(|v| v.as_i64())
+                                            .unwrap_or(0) as i32;
+                                        let max_u = g
+                                            .and_then(|x| x.get("max_upgraded_count"))
+                                            .and_then(|v| v.as_i64())
+                                            .unwrap_or(0) as i32;
+                                        let v_cur = g
+                                            .and_then(|x| x.get("value_currency"))
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("")
+                                            .to_string();
+                                        let v_amt = g
+                                            .and_then(|x| x.get("value_amount"))
+                                            .and_then(|v| v.as_i64())
+                                            .unwrap_or(0);
+                                        (
+                                            title, 0i64, num, true, st, m_name, m_pm, bd_name,
+                                            bd_pm, bd_center, bd_edge, sym_name, sym_pm, sym_tfid,
+                                            sym_tpath, o_addr, o_name, total_u, max_u, v_cur, v_amt,
+                                        )
+                                    } else {
+                                        let g = sent.get("gift");
+                                        let stars = g
+                                            .and_then(|x| x.get("star_count"))
+                                            .and_then(|v| v.as_i64())
+                                            .unwrap_or(0);
+                                        let st = g.and_then(|x| x.get("sticker"));
+                                        (
+                                            "Подарок".to_string(),
+                                            stars,
+                                            0i32,
+                                            false,
+                                            st,
+                                            String::new(),
+                                            0,
+                                            String::new(),
+                                            0,
+                                            None,
+                                            None,
+                                            String::new(),
+                                            0,
+                                            None,
+                                            None,
+                                            String::new(),
+                                            String::new(),
+                                            0,
+                                            0,
+                                            String::new(),
+                                            0,
+                                        )
+                                    };
                                     let emoji = sticker
                                         .and_then(|s| s.get("emoji"))
                                         .and_then(|v| v.as_str())
@@ -1180,6 +1294,22 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                         sticker_path,
                                         thumb_file_id,
                                         thumb_path,
+                                        model_name,
+                                        model_rarity_pm,
+                                        backdrop_name,
+                                        backdrop_rarity_pm,
+                                        backdrop_center_rgb,
+                                        backdrop_edge_rgb,
+                                        symbol_name,
+                                        symbol_rarity_pm,
+                                        symbol_thumb_file_id,
+                                        symbol_thumb_path,
+                                        owner_address,
+                                        owner_name,
+                                        total_upgraded_count,
+                                        max_upgraded_count,
+                                        value_currency,
+                                        value_amount,
                                     });
                                 }
                             }

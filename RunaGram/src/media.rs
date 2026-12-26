@@ -17,8 +17,8 @@ const MAX_LOTTIE_HANDLES: usize = 16;
 /// Gifts include heavy 512x512 Lottie models; default limit (131072) rejects some of them.
 const GIFT_MAX_TOTAL_VERTICES: usize = 524_288;
 /// Rasterized gift frame max side (px) and playback cadence per context.
-const RASTER_GRID_SIDE: f32 = 64.0;
-const RASTER_MODAL_SIDE: f32 = 128.0;
+const RASTER_GRID_SIDE: f32 = 128.0;
+const RASTER_MODAL_SIDE: f32 = 256.0;
 const RASTER_GRID_FPS: f32 = 24.0;
 const RASTER_MODAL_FPS: f32 = 30.0;
 
@@ -631,7 +631,7 @@ impl EmojiAnimStore {
                 &tx,
                 &waker_slot,
                 entry,
-                128.0,
+                256.0,
                 30.0,
                 false,
             );
@@ -789,9 +789,9 @@ fn raster_worker(
     let mut renderer = CPURenderer::new(comp);
     let mut u32_buf = vec![0u32; (w * h) as usize];
     let mut rgba_scratch = vec![0u8; u32_buf.len() * 4];
-    // Larger curve tolerance for small thumbnails/reactions gives identical visuals at lower CPU cost.
+    // Fine curve tolerance eliminates edge rippling/aliasing on curved sticker outlines.
     let render_opts = RenderOptions {
-        curve_tolerance: if max_side <= 128.0 { 0.45 } else { 0.2 },
+        curve_tolerance: 0.1,
         ..RenderOptions::default()
     };
     let loop_frames = if is_static {

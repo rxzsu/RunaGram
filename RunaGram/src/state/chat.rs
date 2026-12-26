@@ -333,6 +333,7 @@ impl State {
                 reply_count: 0,
                 author_signature: String::new(),
                 media_album_id: 0,
+                gift_info: None,
             });
             if let Some(td) = &self.td {
                 td.send_file_message(chat_id, &path_str, cap);
@@ -408,6 +409,7 @@ impl State {
                 reply_count: 0,
                 author_signature: String::new(),
                 media_album_id: 0,
+                gift_info: None,
             });
             if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
                 chat.last_message = body.clone();
@@ -455,5 +457,25 @@ impl State {
         self.chat.selected_chat = None;
         self.sidebar.chats.remove(&chat_id);
         self.rebuild_chat_order();
+    }
+
+    pub fn open_saved_messages(&mut self) {
+        let Some(me_id) = self.settings.me.as_ref().map(|m| m.id) else {
+            return;
+        };
+        if let Some(cid) = self
+            .sidebar
+            .chats
+            .values()
+            .find(|c| c.user_id == Some(me_id))
+            .map(|c| c.id)
+        {
+            self.select_chat(cid);
+            return;
+        }
+        if let Some(td) = &self.td {
+            td.create_private_chat(me_id);
+        }
+        self.select_chat(me_id);
     }
 }

@@ -70,19 +70,42 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                 .justify_between()
                 .child(account_header_btn(s, t))
                 .child(
-                    el().key("settings-open-btn")
-                        .role("button")
-                        .label("Настройки")
-                        .px(10.0)
-                        .h(28.0)
-                        .radius(14.0)
-                        .fill(t.card)
-                        .hover(t.control_off)
-                        .press_scale(0.94)
-                        .motion(motion::SNAPPY)
-                        .center()
-                        .child(text("Настройки").font(type_::LABEL).color(t.text_secondary))
-                        .on_press(|s: &mut State| s.open_settings(SettingsTab::Root)),
+                    row()
+                        .gap(6.0)
+                        .center_y()
+                        .child(
+                            el().key("saved-messages-btn")
+                                .role("button")
+                                .label("Избранное")
+                                .size(28.0, 28.0)
+                                .radius(14.0)
+                                .fill(t.card)
+                                .hover(tg_blue().alpha(0.24))
+                                .press_scale(0.92)
+                                .motion(motion::SNAPPY)
+                                .center()
+                                .child(
+                                    text("★")
+                                        .font(rune::TextStyle::new(13.0, 600.0))
+                                        .color(tg_blue()),
+                                )
+                                .on_press(|s: &mut State| s.open_saved_messages()),
+                        )
+                        .child(
+                            el().key("settings-open-btn")
+                                .role("button")
+                                .label("Настройки")
+                                .px(10.0)
+                                .h(28.0)
+                                .radius(14.0)
+                                .fill(t.card)
+                                .hover(t.control_off)
+                                .press_scale(0.94)
+                                .motion(motion::SNAPPY)
+                                .center()
+                                .child(text("Настройки").font(type_::LABEL).color(t.text_secondary))
+                                .on_press(|s: &mut State| s.open_settings(SettingsTab::Root)),
+                        ),
                 ),
         )
         .child(

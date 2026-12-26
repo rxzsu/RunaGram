@@ -65,6 +65,10 @@ impl State {
                     g.thumb_path = Some(path.clone());
                     self.media.images.request(path.clone(), true);
                 }
+                if g.symbol_thumb_file_id == Some(file_id) {
+                    g.symbol_thumb_path = Some(path.clone());
+                    self.media.images.request(path.clone(), true);
+                }
             }
         }
         for list in self.profile.profile_tab_items.values_mut() {
@@ -422,6 +426,11 @@ impl State {
                         self.media.images.request(p.clone(), true);
                     } else if let Some(fid) = g.thumb_file_id {
                         dl.push((fid, 12));
+                    }
+                    if let Some(p) = &g.symbol_thumb_path {
+                        self.media.images.request(p.clone(), true);
+                    } else if let Some(fid) = g.symbol_thumb_file_id {
+                        dl.push((fid, 10));
                     }
                 }
                 for (fid, prio) in dl {
@@ -838,7 +847,7 @@ impl State {
                     to_download.push(fid);
                 }
             }
-            if msg.media_kind.as_deref() == Some("sticker") {
+            if matches!(msg.media_kind.as_deref(), Some("sticker") | Some("gift")) {
                 if let Some(p) = &msg.sticker_path
                     && p.exists()
                 {

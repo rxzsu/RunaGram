@@ -1101,7 +1101,7 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
         g.title.clone()
     };
 
-    col()
+    let mut card = col()
         .key(format!("gift-{idx}"))
         .role("button")
         .label(g.title.clone())
@@ -1112,27 +1112,38 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
         .padding(8.0)
         .gap(6.0)
         .radius(10.0)
-        .fill(if g.is_upgraded {
-            tg_blue().alpha(0.14)
-        } else {
-            Color::srgb_u8(0x1C, 0x1E, 0x24)
-        })
-        .hover(if g.is_upgraded {
-            tg_blue().alpha(0.22)
-        } else {
-            Color::srgb_u8(0x23, 0x26, 0x2E)
-        })
         .press_scale(0.96)
         .motion(motion::SNAPPY)
         .center()
         .on_press(move |s: &mut State| {
             s.profile.selected_gift = Some(idx);
-        })
-        .child(visual)
-        .child(
-            text(badge)
-                .font(type_::LABEL)
-                .color(if g.is_upgraded {
+        });
+    if let (Some(c1), Some(c2)) = (g.backdrop_center_rgb, g.backdrop_edge_rgb) {
+        let to_c = |rgb: u32| {
+            Color::srgb_u8(
+                ((rgb >> 16) & 0xFF) as u8,
+                ((rgb >> 8) & 0xFF) as u8,
+                (rgb & 0xFF) as u8,
+            )
+        };
+        card = card.linear_gradient(std::f32::consts::PI, [(0.0, to_c(c1)), (1.0, to_c(c2))]);
+    } else {
+        card = card
+            .fill(if g.is_upgraded {
+                tg_blue().alpha(0.14)
+            } else {
+                Color::srgb_u8(0x1C, 0x1E, 0x24)
+            })
+            .hover(if g.is_upgraded {
+                tg_blue().alpha(0.22)
+            } else {
+                Color::srgb_u8(0x23, 0x26, 0x2E)
+            });
+    }
+    card.child(visual).child(
+        text(badge)
+            .font(type_::LABEL)
+            .color(if g.is_upgraded {
                     tg_blue()
                 } else {
                     t.text_secondary

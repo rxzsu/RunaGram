@@ -17,6 +17,127 @@ pub fn message_bubble_block(
 ) -> El {
     let msg_id = msg.id;
     let render_key = s.chat.stable_msg_keys.get(&msg_id).copied().unwrap_or(msg_id);
+    if let Some(gi) = &msg.gift_info {
+        let sender_name = s.sender_display_name(msg);
+        let from_label = if msg.is_outgoing || sender_name == "Вы" {
+            "вас".to_string()
+        } else {
+            sender_name.clone()
+        };
+        let top_pill_text = if gi.star_count > 0 {
+            if msg.is_outgoing {
+                format!("Вы купили подарок стоимостью {} звёзд", gi.star_count)
+            } else {
+                format!("Подарок стоимостью {} звёзд", gi.star_count)
+            }
+        } else if gi.is_upgraded {
+            "Улучшенный подарок".into()
+        } else {
+            "Подарок".into()
+        };
+        let title_text = if gi.is_upgraded && !gi.title.is_empty() {
+            if gi.number > 0 {
+                format!("{} #{}", gi.title, gi.number)
+            } else {
+                gi.title.clone()
+            }
+        } else {
+            format!("Подарок от {from_label}")
+        };
+        let sub_text = if !gi.note.is_empty() && gi.note != "Подарок" {
+            gi.note.clone()
+        } else if gi.sell_star_count > 0 {
+            format!("{sender_name} может добавить этот подарок в профиль или обменять на {} звёзд.", gi.sell_star_count)
+        } else {
+            format!("{sender_name} отправил(а) подарок.")
+        };
+        let visual = if msg.sticker_is_tgs
+            && let Some(p) = &msg.sticker_path
+            && let Some(px) = s.media.emoji_anims.pixels(p)
+        {
+            let replay_p = p.clone();
+            el().key(format!("gift-msg-anim-{render_key}"))
+                .size(104.0, 104.0)
+                .press_scale(0.95)
+                .motion(motion::SNAPPY)
+                .on_press(move |s: &mut State| {
+                    s.media.emoji_anims.replay(&replay_p);
+                })
+                .pixels_fit(px, SurfaceFit::Fit)
+        } else if let Some(p) = &msg.photo_path
+            && let Some(decoded) = s.media.images.get(p, false)
+        {
+            el().size(104.0, 104.0).pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+        } else {
+            el().size(96.0, 96.0)
+                .center()
+                .child(text("🎁").font(TextStyle::new(56.0, 400.0)).color(t.text))
+        };
+        let card = col()
+            .key(format!("gift-msg-card-{render_key}"))
+            .w(248.0)
+            .px(18.0)
+            .py(16.0)
+            .gap(8.0)
+            .radius(18.0)
+            .continuous_corners()
+            .fill(Color::srgba_u8(0x28, 0x2B, 0x33, 0xE2))
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+            .items_center()
+            .child(visual)
+            .child(
+                text(title_text)
+                    .font(TextStyle::new(15.5, 700.0))
+                    .color(Color::WHITE),
+            )
+            .child(
+                text(sub_text)
+                    .font(TextStyle::new(12.5, 400.0))
+                    .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xCC))
+                    .wrap(),
+            )
+            .child(
+                el().key(format!("gift-msg-more-{render_key}"))
+                    .role("button")
+                    .label("Подробнее о подарке")
+                    .mt(4.0)
+                    .px(18.0)
+                    .h(32.0)
+                    .radius(16.0)
+                    .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1C))
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x28))
+                    .press_scale(0.95)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .on_press(|s: &mut State| {
+                        s.profile.open = true;
+                        s.profile.profile_tab = crate::tdlib::ProfileTab::Gifts;
+                    })
+                    .child(
+                        text("Подробнее")
+                            .font(TextStyle::new(13.0, 600.0))
+                            .color(Color::WHITE),
+                    ),
+            );
+        return col()
+            .key(format!("msg-row-{render_key}"))
+            .w_full()
+            .gap(6.0)
+            .items_center()
+            .child(
+                el().px(12.0)
+                    .h(24.0)
+                    .radius(12.0)
+                    .fill(Color::srgba_u8(0x28, 0x2B, 0x33, 0xCC))
+                    .center()
+                    .child(
+                        text(top_pill_text)
+                            .font(TextStyle::new(11.5, 500.0))
+                            .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xE6)),
+                    ),
+            )
+            .child(card);
+    }
     let is_channel_post = s.sidebar.chats.get(&chat_id).is_some_and(|c| c.is_channel);
     let channel_title = if is_channel_post {
         s.sidebar.chats.get(&chat_id).map(|c| c.title.clone()).unwrap_or_default()
@@ -175,7 +296,7 @@ pub fn message_bubble_block(
         let (pw, ph, photo_el) = if let Some(path) = &msg.photo_path
             && let Some(decoded) = s.media.images.get(path, false)
         {
-            let (pw, ph) = s.media.images.fit_size(path, 460.0, 440.0);
+            let (pw, ph) = s.media.images.fit_size(path, 340.0, 260.0);
             let click_path = path.clone();
             let img = el()
                 .size(pw, ph)
@@ -782,9 +903,10 @@ pub fn message_bubble_block(
                 &s.chat.revealed_spoilers,
                 s.chat.spoiler_frame,
             );
-            let mut r = rune::rich(display_text, spans)
+            let mut r = rune::rich(display_text.clone(), spans)
                 .font(TextStyle::new(13.5, 400.0))
                 .color(fg);
+            r = attach_custom_emoji_images(s, r, &msg.text, &msg.entities, display_text.len());
             if !links.is_empty() {
                 for lk in links {
                     r = r.link(lk);
@@ -1105,15 +1227,15 @@ fn video_preview_block(s: &State, chat_id: i64, msg: &ChatMessage) -> El {
     };
     let (pw, ph, inner) = if let Some(p) = s.media.inline_videos.get(&msg_id) {
         let (pw, ph) = if let Some(path) = &msg.photo_path {
-            s.media.images.fit_size(path, 440.0, 300.0)
+            s.media.images.fit_size(path, 340.0, 250.0)
         } else {
-            (400.0, 225.0)
+            (320.0, 190.0)
         };
         (pw, ph, el().size(pw, ph).video(p, SurfaceFit::Fill))
     } else if let Some(path) = &msg.photo_path
         && let Some(decoded) = s.media.images.get(path, false)
     {
-        let (pw, ph) = s.media.images.fit_size(path, 440.0, 300.0);
+        let (pw, ph) = s.media.images.fit_size(path, 340.0, 250.0);
         (
             pw,
             ph,
@@ -1121,9 +1243,9 @@ fn video_preview_block(s: &State, chat_id: i64, msg: &ChatMessage) -> El {
         )
     } else {
         (
-            400.0,
-            225.0,
-            el().size(400.0, 225.0).fill(Color::srgb_u8(0x16, 0x19, 0x21)),
+            320.0,
+            190.0,
+            el().size(320.0, 190.0).fill(Color::srgb_u8(0x16, 0x19, 0x21)),
         )
     };
     let playing_here = s.video_overlay.as_ref().is_some_and(|v| {
@@ -1169,6 +1291,41 @@ fn video_preview_block(s: &State, chat_id: i64, msg: &ChatMessage) -> El {
                     .color(Color::WHITE),
                 ),
         )
+}
+
+fn attach_custom_emoji_images(
+    s: &State,
+    mut r: El,
+    raw_text: &str,
+    entities: &[crate::tdlib::TextEntity],
+    display_len: usize,
+) -> El {
+    // Only safe when display string length matches raw UTF-8 length (no spoiler substitution shift).
+    if display_len != raw_text.len() {
+        return r;
+    }
+    for ent in entities {
+        if let crate::tdlib::EntityKind::CustomEmoji(ce_id) = ent.kind
+            && let Some(p) = s.media.custom_emoji_paths.get(&ce_id)
+        {
+            let px_opt = s
+                .media
+                .emoji_anims
+                .pixels(p)
+                .or_else(|| s.media.images.get(p, false).map(|d| &d.pixels));
+            if let Some(px) = px_opt {
+                let start = crate::markdown::utf16_to_utf8_offset(raw_text, ent.offset);
+                let end = crate::markdown::utf16_to_utf8_offset(raw_text, ent.offset + ent.length);
+                if end > start && end <= display_len {
+                    r = r.inline_image(
+                        start..end,
+                        rune::InlineImage::new(px.clone(), 17.0, 13.5, 3.5),
+                    );
+                }
+            }
+        }
+    }
+    r
 }
 
 pub fn tg_checkmarks(read: bool, color: Color) -> El {
@@ -1313,9 +1470,10 @@ pub fn album_bubble_block(
                 &s.chat.revealed_spoilers,
                 s.chat.spoiler_frame,
             );
-            let mut r = rune::rich(display_text, spans)
+            let mut r = rune::rich(display_text.clone(), spans)
                 .font(TextStyle::new(13.5, 400.0))
                 .color(t.text);
+            r = attach_custom_emoji_images(s, r, &cm.text, &cm.entities, display_text.len());
             if !links.is_empty() {
                 for lk in links {
                     r = r.link(lk);

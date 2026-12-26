@@ -471,6 +471,14 @@ impl TdClient {
         }));
     }
 
+    pub fn create_private_chat(&self, user_id: i64) {
+        self.send_json(json!({
+            "@type": "createPrivateChat",
+            "user_id": user_id,
+            "force": false
+        }));
+    }
+
     pub fn get_proxies(&self) {
         self.send_json(json!({
             "@type": "getProxies",
