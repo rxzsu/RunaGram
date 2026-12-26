@@ -141,33 +141,46 @@ jobs:
           Expand-Archive -Path $zipPath -DestinationPath tdlib_extract -Force
           "TDLIB_TAG=$($meta.tagName)" | Add-Content -Path $env:GITHUB_ENV
 
-      - name: Package release archive & SHA256
+      - name: Build Windows installer (.exe) & SHA256
         id: pkg
         shell: pwsh
         run: |
           $tag = if ("${{ github.ref }}" -like "refs/tags/v*") { "${{ github.ref_name }}" } else { "v0.1.0-dev" }
-          $stage = "RunaGram-$tag-windows-x64"
+          $ver = $tag.TrimStart('v')
+          $stage = Join-Path $env:RUNNER_TEMP "RunaGram-stage"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item RunaGram/target/release/runagram.exe $stage/ -Force
           Get-ChildItem -Path tdlib_extract -Recurse -Filter "*.dll" | ForEach-Object {
             Copy-Item $_.FullName $stage/ -Force
           }
-          $zip = "$stage.zip"
-          Compress-Archive -Path $stage -DestinationPath $zip -Force
-          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  $zip" | Set-Content -Path "SHA256SUMS" -Encoding ascii
+
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y | Out-Null
+          }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup ISCC.exe not found" }
+
+          $outName = "RunaGram-$tag-windows-x64-setup"
+          $outExe = "$outName.exe"
+          $workDir = (Get-Location).Path
+          & $iscc "/DAppVersion=$ver" "/DStageDir=$stage" "/DOutputDir=$workDir" "/DOutputName=$outName" "RunaGram/installer.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+          $hash = (Get-FileHash -Path $outExe -Algorithm SHA256).Hash.ToLower()
+          "$hash  $outExe" | Set-Content -Path "SHA256SUMS" -Encoding ascii
           $exeMB = [math]::Round((Get-Item "$stage/runagram.exe").Length / 1MB, 2)
-          $zipMB = [math]::Round((Get-Item $zip).Length / 1MB, 2)
-          Write-Host "Packaged $zip ($zipMB MB), runagram.exe ($exeMB MB), sha256=$hash"
+          $setupMB = [math]::Round((Get-Item $outExe).Length / 1MB, 2)
+          Write-Host "Built $outExe ($setupMB MB), runagram.exe ($exeMB MB), sha256=$hash"
           "TAG=$tag" | Add-Content -Path $env:GITHUB_ENV
-          "ZIP=$zip" | Add-Content -Path $env:GITHUB_ENV
+          "ASSET=$outExe" | Add-Content -Path $env:GITHUB_ENV
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: RunaGram-windows-x64
           path: |
-            ${{ env.ZIP }}
+            ${{ env.ASSET }}
             SHA256SUMS
           retention-days: 14
 
@@ -179,6 +192,6 @@ jobs:
         run: |
           gh release view $env:TAG 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $env:TAG --generate-notes --prerelease --title "RunaGram $env:TAG"
+            gh release create $env:TAG --generate-notes --title "RunaGram $env:TAG"
           }
-          gh release upload $env:TAG $env:ZIP SHA256SUMS --clobber
+          gh release upload $env:TAG $env:ASSET SHA256SUMS --clobber
