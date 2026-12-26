@@ -774,6 +774,7 @@ fn raster_worker(
         fail();
         return;
     }
+    let is_static = comp.is_static();
     let in_point = comp.in_point;
     let out_point = comp.out_point;
     let native_side = comp.width.max(comp.height).max(1) as f32;
@@ -787,8 +788,17 @@ fn raster_worker(
     };
     let mut renderer = CPURenderer::new(comp);
     let mut u32_buf = vec![0u32; (w * h) as usize];
-    let render_opts = RenderOptions::default();
-    let loop_frames = ((duration_secs * target_fps).round() as usize).clamp(1, 600);
+    let mut rgba_scratch = vec![0u8; u32_buf.len() * 4];
+    // Larger curve tolerance for small thumbnails/reactions gives identical visuals at lower CPU cost.
+    let render_opts = RenderOptions {
+        curve_tolerance: if max_side <= 128.0 { 0.45 } else { 0.2 },
+        ..RenderOptions::default()
+    };
+    let loop_frames = if is_static {
+        1
+    } else {
+        ((duration_secs * target_fps).round() as usize).clamp(1, 600)
+    };
     {
         let mut g = entry.lock().unwrap_or_else(|e| e.into_inner());
         match &mut *g {
@@ -829,12 +839,11 @@ fn raster_worker(
                 .clamp(in_point, (out_point - 0.001).max(in_point));
             match renderer.render(frame, &mut u32_buf, w, h, render_opts) {
                 Ok(()) => {
-                    let mut rgba = Vec::with_capacity(u32_buf.len() * 4);
-                    for px in &u32_buf {
-                        rgba.extend_from_slice(&px.to_le_bytes());
+                    for (dst, px) in rgba_scratch.chunks_exact_mut(4).zip(&u32_buf) {
+                        dst.copy_from_slice(&px.to_le_bytes());
                     }
-                    unpremultiply_rgba(&mut rgba);
-                    let buf: Arc<[u8]> = rgba.into();
+                    unpremultiply_rgba(&mut rgba_scratch);
+                    let buf: Arc<[u8]> = Arc::from(rgba_scratch.as_slice());
                     {
                         let mut g = entry.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(r) = g.as_mut()
@@ -863,7 +872,7 @@ fn raster_worker(
             ));
             wake();
         }
-        if finished {
+        if finished || is_static {
             return;
         }
         let target = (tick + 1) as f32 / target_fps;

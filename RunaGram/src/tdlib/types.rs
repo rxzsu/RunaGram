@@ -537,6 +537,7 @@ pub struct ChatMessage {
     pub forward_count: i32,
     pub reply_count: i32,
     pub author_signature: String,
+    pub media_album_id: i64,
 }
 
 #[derive(Debug, Clone)]

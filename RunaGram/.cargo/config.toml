@@ -1,0 +1,4 @@
+# Silence compiler warnings from vendored path dependencies (vendor/rune).
+# To see warnings when debugging, run with: RUSTFLAGS="" cargo check
+[build]
+rustflags = ["-Awarnings"]

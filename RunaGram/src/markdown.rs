@@ -49,7 +49,6 @@ pub fn entities_to_rich(
     //    pattern, tracking exact old->new byte offset mapping for all spans/links.
     let mut display = String::with_capacity(text.len());
     let mut byte_map = vec![0usize; text.len() + 1];
-    let mut cursor = 0usize;
     let mut m_idx = 0usize;
     for (bi, ch) in text.char_indices() {
         byte_map[bi] = display.len();
@@ -61,7 +60,6 @@ pub fn entities_to_rich(
             && bi < masked_ranges[m_idx].1;
         if in_mask {
             let repl = if ch.is_whitespace() { ' ' } else { '∙' };
-            cursor += 1;
             display.push(repl);
         } else {
             display.push(ch);

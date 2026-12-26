@@ -21,6 +21,12 @@ pub(super) fn extract_message_preview(msg: &Value) -> String {
         Some("messageVideoNote") => "Видеосообщение".to_string(),
         Some("messageAudio") => "Аудио".to_string(),
         Some("messageSticker") => "Стикер".to_string(),
+        Some("messageAnimatedEmoji") => msg
+            .get("content")
+            .and_then(|c| c.get("emoji"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Эмодзи")
+            .to_string(),
         _ => String::new(),
     }
 }
@@ -64,6 +70,11 @@ pub(super) fn extract_message_text(msg: &Value) -> String {
                 emoji.to_string()
             }
         }
+        Some("messageAnimatedEmoji") => content
+            .get("emoji")
+            .and_then(|v| v.as_str())
+            .unwrap_or("🙂")
+            .to_string(),
         Some("messageDocument") => content
             .get("caption")
             .and_then(|t| t.get("text"))
@@ -214,6 +225,15 @@ pub(super) fn extract_message_media(
                     .and_then(|t| t.get("file"))
                     .or_else(|| sticker.get("sticker"))
             };
+            let (fid, path, size) = file.map(extract_td_file).unwrap_or((None, None, None));
+            (fid, path, Some("sticker".to_string()), None, size, None)
+        }
+        Some("messageAnimatedEmoji") => {
+            let sticker = content.get("animated_emoji").and_then(|ae| ae.get("sticker"));
+            let file = sticker
+                .and_then(|s| s.get("thumbnail"))
+                .and_then(|t| t.get("file"))
+                .or_else(|| sticker.and_then(|s| s.get("sticker")));
             let (fid, path, size) = file.map(extract_td_file).unwrap_or((None, None, None));
             (fid, path, Some("sticker".to_string()), None, size, None)
         }
@@ -386,7 +406,10 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
     };
     let (sticker_file_id, sticker_path, sticker_is_tgs) =
         if media_kind.as_deref() == Some("sticker") {
-            let st = msg.get("content").and_then(|c| c.get("sticker"));
+            let content = msg.get("content");
+            let st = content
+                .and_then(|c| c.get("sticker"))
+                .or_else(|| content.and_then(|c| c.get("animated_emoji")).and_then(|ae| ae.get("sticker")));
             let is_tgs = st
                 .and_then(|s| s.get("format"))
                 .and_then(|f| f.get("@type"))
@@ -437,6 +460,10 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    let media_album_id = msg
+        .get("media_album_id")
+        .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+        .unwrap_or(0);
     let entities = extract_message_entities(msg);
     let link_preview = extract_link_preview(msg);
     Some(ChatMessage {
@@ -469,6 +496,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         forward_count,
         reply_count,
         author_signature,
+        media_album_id,
     })
 }
 

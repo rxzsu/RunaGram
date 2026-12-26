@@ -668,6 +668,7 @@ fn demo_chats(s: &mut State) {
             forward_count: 0,
             reply_count: 2,
             author_signature: "nsvl".into(),
+            media_album_id: 0,
         },
     );
     s.chat.messages.insert(
@@ -707,6 +708,7 @@ fn demo_chats(s: &mut State) {
                 forward_count: 0,
                 reply_count: 0,
                 author_signature: String::new(),
+                media_album_id: 0,
             },
             ChatMessage {
                 video_file_id: None,
@@ -753,6 +755,7 @@ fn demo_chats(s: &mut State) {
                 forward_count: 0,
                 reply_count: 0,
                 author_signature: String::new(),
+                media_album_id: 0,
             },
             ChatMessage {
                 video_file_id: None,
@@ -784,6 +787,7 @@ fn demo_chats(s: &mut State) {
                 forward_count: 0,
                 reply_count: 0,
                 author_signature: String::new(),
+                media_album_id: 0,
             },
             ChatMessage {
                 video_file_id: None,
@@ -815,6 +819,7 @@ fn demo_chats(s: &mut State) {
                 forward_count: 0,
                 reply_count: 0,
                 author_signature: String::new(),
+                media_album_id: 0,
             },
             ChatMessage {
                 video_file_id: Some(99001),
@@ -846,6 +851,7 @@ fn demo_chats(s: &mut State) {
                 forward_count: 0,
                 reply_count: 0,
                 author_signature: String::new(),
+                media_album_id: 0,
             },
         ],
     );

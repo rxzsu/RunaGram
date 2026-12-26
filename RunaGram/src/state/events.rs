@@ -827,6 +827,7 @@ impl State {
     fn merge_messages(&mut self, chat_id: i64, messages: Vec<ChatMessage>) {
         let mut to_download = Vec::new();
         let mut to_decode = Vec::new();
+        let mut to_anim = Vec::new();
         let entry = self.chat.messages.entry(chat_id).or_default();
         for msg in messages {
             let is_doc = msg.media_kind.as_deref() == Some("document");
@@ -837,6 +838,19 @@ impl State {
                     to_download.push(fid);
                 }
             }
+            if msg.media_kind.as_deref() == Some("sticker") {
+                if let Some(p) = &msg.sticker_path
+                    && p.exists()
+                {
+                    if msg.sticker_is_tgs {
+                        to_anim.push(p.clone());
+                    } else {
+                        to_decode.push(p.clone());
+                    }
+                } else if let Some(fid) = msg.sticker_file_id {
+                    to_download.push(fid);
+                }
+            }
             if !entry.iter().any(|m| m.id == msg.id) {
                 entry.push(msg);
             }
@@ -844,6 +858,9 @@ impl State {
         entry.sort_by_key(|m| (m.date, m.id));
         for p in to_decode {
             self.media.images.request(p, false);
+        }
+        for p in to_anim {
+            self.media.emoji_anims.ensure_playing(&p);
         }
         for fid in to_download {
             self.request_file(fid, 12);

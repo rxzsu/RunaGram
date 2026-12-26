@@ -335,7 +335,17 @@ pub fn message_bubble_block(
             && let Some(p) = &msg.sticker_path
             && let Some(px) = s.media.emoji_anims.pixels(p)
         {
-            el().size(sticker_size, sticker_size).pixels_fit(px, SurfaceFit::Fit)
+            let replay_path = p.clone();
+            el().key(format!("sticker-tgs-{render_key}"))
+                .role("button")
+                .label("Повторить анимацию стикера")
+                .size(sticker_size, sticker_size)
+                .press_scale(0.95)
+                .motion(motion::SNAPPY)
+                .on_press(move |s: &mut State| {
+                    s.media.emoji_anims.replay(&replay_path);
+                })
+                .pixels_fit(px, SurfaceFit::Fit)
         } else if let Some(p) = &msg.sticker_path
             && let Some(decoded) = s.media.images.get(p, false)
         {
@@ -799,11 +809,25 @@ pub fn message_bubble_block(
     };
 
     if let Some(px) = animated_emoji_px {
-        body = body.child(
-            el().key(format!("anim-em-{render_key}"))
-                .size(128.0, 128.0)
-                .pixels_fit(px, SurfaceFit::Fit),
-        );
+        let replay_path = s
+            .media
+            .animated_emoji_paths
+            .get(msg.text.trim())
+            .cloned();
+        let mut anim_el = el()
+            .key(format!("anim-em-{render_key}"))
+            .role("button")
+            .label("Повторить анимацию эмодзи")
+            .size(128.0, 128.0)
+            .press_scale(0.94)
+            .motion(motion::SNAPPY)
+            .pixels_fit(px, SurfaceFit::Fit);
+        if let Some(p) = replay_path {
+            anim_el = anim_el.on_press(move |s: &mut State| {
+                s.media.emoji_anims.replay(&p);
+            });
+        }
+        body = body.child(anim_el);
     } else if single_emoji {
         body = body.child(
             text(msg.text.clone())
@@ -1157,4 +1181,245 @@ pub fn tg_checkmarks(read: bool, color: Color) -> El {
         Shape::new().stroke_svg("M1.5 6.4 L4.5 9.4 L10.2 3.0", 1.45, LineCap::Round, color)
     };
     el().size(w, 12.0).shape(s)
+}
+
+/// Renders a grouped Telegram media album (`media_album_id != 0`) as a single collage bubble.
+pub fn album_bubble_block(
+    s: &State,
+    t: Theme,
+    chat_id: i64,
+    group: &[&ChatMessage],
+    last_read_outbox: i64,
+) -> El {
+    let Some(first) = group.first() else {
+        return el().size(0.0, 0.0);
+    };
+    let last = group.last().copied().unwrap_or(first);
+    let is_channel_post = s.sidebar.chats.get(&chat_id).is_some_and(|c| c.is_channel);
+    let is_out = first.is_outgoing && !is_channel_post;
+    let render_key = s
+        .chat
+        .stable_msg_keys
+        .get(&first.id)
+        .copied()
+        .unwrap_or(first.id);
+    let total_w = 432.0f32;
+    let gap = 3.0f32;
+
+    let render_tile = |m: &ChatMessage, w: f32, h: f32| -> El {
+        let mid = m.id;
+        if let Some(p) = &m.photo_path
+            && let Some(decoded) = s.media.images.get(p, false)
+        {
+            let click_p = p.clone();
+            el().key(format!("album-tile-{mid}"))
+                .size(w, h)
+                .clip_rounded(6.0)
+                .pixels_fit(&decoded.pixels, SurfaceFit::Fill)
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                    s.media.lightbox_path = Some(click_p.clone());
+                    tx.focus("lightbox-overlay", false);
+                })
+        } else {
+            el().key(format!("album-tile-{mid}"))
+                .size(w, h)
+                .radius(6.0)
+                .fill(Color::srgb_u8(0x28, 0x2B, 0x33))
+                .center()
+                .child(text("…").font(type_::LABEL).color(t.text_secondary))
+        }
+    };
+
+    let n = group.len();
+    let mut collage = col().w(total_w).gap(gap);
+    if n == 2 {
+        let tw = (total_w - gap) * 0.5;
+        collage = collage.child(
+            row()
+                .w(total_w)
+                .gap(gap)
+                .child(render_tile(group[0], tw, 240.0))
+                .child(render_tile(group[1], tw, 240.0)),
+        );
+    } else if n == 3 {
+        let tw = (total_w - gap) * 0.5;
+        collage = collage
+            .child(render_tile(group[0], total_w, 250.0))
+            .child(
+                row()
+                    .w(total_w)
+                    .gap(gap)
+                    .child(render_tile(group[1], tw, 175.0))
+                    .child(render_tile(group[2], tw, 175.0)),
+            );
+    } else {
+        let tw = (total_w - gap) * 0.5;
+        let mut idx = 0usize;
+        if n % 2 == 1 {
+            collage = collage.child(render_tile(group[0], total_w, 220.0));
+            idx = 1;
+        }
+        while idx + 1 < n {
+            collage = collage.child(
+                row()
+                    .w(total_w)
+                    .gap(gap)
+                    .child(render_tile(group[idx], tw, 170.0))
+                    .child(render_tile(group[idx + 1], tw, 170.0)),
+            );
+            idx += 2;
+        }
+    }
+
+    let caption_msg = group.iter().find(|m| !m.text.is_empty()).copied();
+    let ts = format::format_time(last.date);
+    let meta_color = Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x8A);
+    let meta_font = TextStyle::new(11.0, 400.0);
+    let mut meta_row = row().gap(5.0).center_y();
+    let views = group.iter().map(|m| m.view_count).max().unwrap_or(0);
+    if is_channel_post && views > 0 {
+        meta_row = meta_row.child(text(format!("👁 {views}")).font(meta_font).color(meta_color));
+    }
+    if !ts.is_empty() {
+        meta_row = meta_row.child(text(ts).font(meta_font).color(meta_color));
+    }
+    if is_out {
+        let read = last.id > 0 && last_read_outbox >= last.id;
+        meta_row = meta_row.child(tg_checkmarks(read, meta_color));
+    }
+
+    let bubble_fill = if is_out {
+        Color::srgb_u8(0x1E, 0x5A, 0x8A)
+    } else {
+        Color::srgb_u8(0x1E, 0x20, 0x26)
+    };
+    let mut bubble = col()
+        .key(format!("album-{render_key}"))
+        .w(total_w)
+        .radius(14.0)
+        .clip_rounded(14.0)
+        .fill(bubble_fill)
+        .child(collage);
+
+    let mut footer = col().w_full().px(10.0).py(7.0).gap(5.0);
+    if let Some(cm) = caption_msg {
+        if !cm.entities.is_empty() {
+            let (display_text, spans, links) = crate::markdown::entities_to_rich(
+                cm.id,
+                &cm.text,
+                &cm.entities,
+                tg_blue(),
+                t.text,
+                &s.chat.revealed_spoilers,
+                s.chat.spoiler_frame,
+            );
+            let mut r = rune::rich(display_text, spans)
+                .font(TextStyle::new(13.5, 400.0))
+                .color(t.text);
+            if !links.is_empty() {
+                for lk in links {
+                    r = r.link(lk);
+                }
+                r = r.on_link(|s: &mut State, id: &str, tx: &mut rune::Tx| {
+                    if let Some(url) = id.strip_prefix("url:") {
+                        let _ = tx.open_url(url);
+                    } else if let Some(rest) = id.strip_prefix("spoiler:")
+                        && let Some((mid, off)) = rest.split_once(':')
+                        && let (Ok(mid), Ok(off)) = (mid.parse::<i64>(), off.parse::<usize>())
+                    {
+                        s.chat.revealed_spoilers.insert((mid, off));
+                    }
+                });
+            }
+            footer = footer.child(r);
+        } else {
+            footer = footer.child(
+                text(cm.text.clone())
+                    .font(TextStyle::new(13.5, 400.0))
+                    .color(t.text)
+                    .wrap(),
+            );
+        }
+    }
+    footer = footer.child(row().w_full().justify_end().child(meta_row));
+
+    if is_channel_post {
+        let post_id = first.id;
+        let reply_count = group.iter().map(|m| m.reply_count).max().unwrap_or(0);
+        let comment_lbl = if reply_count > 0 {
+            format!("{reply_count} коммент.")
+        } else {
+            "Прокомментировать".into()
+        };
+        footer = footer.child(
+            row()
+                .key(format!("album-comment-{render_key}"))
+                .role("button")
+                .label("Прокомментировать публикацию")
+                .w_full()
+                .h(30.0)
+                .pt(4.0)
+                .center_y()
+                .justify_between()
+                .border_sides([1.0, 0.0, 0.0, 0.0], Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                .on_press(move |s: &mut State| s.open_channel_comments(chat_id, post_id))
+                .child(
+                    row()
+                        .gap(6.0)
+                        .center_y()
+                        .child(text("💬").font(TextStyle::new(12.0, 400.0)).color(tg_blue()))
+                        .child(
+                            text(comment_lbl)
+                                .font(TextStyle::new(12.5, 500.0))
+                                .color(tg_blue()),
+                        ),
+                )
+                .child(text("›").font(TextStyle::new(15.0, 500.0)).color(tg_blue().alpha(0.7))),
+        );
+    }
+    bubble = bubble.child(footer);
+
+    let wrapped = if is_channel_post {
+        let fwd_ids: Vec<i64> = group.iter().map(|m| m.id).collect();
+        row()
+            .gap(6.0)
+            .items_end()
+            .child(bubble)
+            .child(
+                el().key(format!("album-fwd-{render_key}"))
+                    .role("button")
+                    .label("Переслать альбом")
+                    .size(28.0, 28.0)
+                    .radius(14.0)
+                    .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xB8))
+                    .hover(Color::srgba_u8(0x2A, 0xAB, 0xEE, 0x35))
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        s.chat.forward_draft = Some((chat_id, fwd_ids.clone()));
+                    })
+                    .child(
+                        el().size(13.0, 13.0).shape(Shape::new().stroke_svg(
+                            "M3.0 9.5 Q4.0 4.5 10.5 4.5 L8.0 2.0 M10.5 4.5 L8.0 7.0",
+                            1.5,
+                            LineCap::Round,
+                            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xCC),
+                        )),
+                    ),
+            )
+    } else {
+        bubble
+    };
+
+    if is_out {
+        row()
+            .key(format!("album-row-{render_key}"))
+            .w_full()
+            .justify_end()
+            .child(wrapped)
+    } else {
+        row()
+            .key(format!("album-row-{render_key}"))
+            .w_full()
+            .child(wrapped)
+    }
 }

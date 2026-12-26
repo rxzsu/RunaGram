@@ -89,11 +89,11 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         col().child(text(title).font(type_::TITLE).color(t.text).truncate())
     };
 
-    let glass_bar = BackdropBlur::new(20.0)
+    let glass_bar = BackdropBlur::new(22.0)
         .saturate(1.75)
         .contrast(1.10)
-        .brightness(1.06);
-    let glass_fill = Color::srgba_u8(0x16, 0x18, 0x1F, 0x70);
+        .brightness(1.02);
+    let glass_fill = Color::srgba_u8(0x14, 0x16, 0x1D, 0xB4);
     let glass_border = Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1E);
 
     let back_btn = el()
@@ -375,7 +375,9 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
     let active_match_id = s.chat.chat_search_matches.get(s.chat.chat_search_index).copied();
     if let Some(list) = s.chat.messages.get(&chat_id) {
         let mut last_day: Option<i64> = None;
-        for msg in list {
+        let mut i = 0usize;
+        while i < list.len() {
+            let msg = &list[i];
             let dkey = format::day_key(msg.date);
             if msg.date > 0 && last_day != Some(dkey) {
                 last_day = Some(dkey);
@@ -400,6 +402,31 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                         ),
                 );
             }
+            if msg.media_album_id != 0
+                && (msg.photo_file_id.is_some() || msg.photo_path.is_some())
+            {
+                let album_id = msg.media_album_id;
+                let mut group = vec![msg];
+                let mut j = i + 1;
+                while j < list.len()
+                    && list[j].media_album_id == album_id
+                    && (list[j].photo_file_id.is_some() || list[j].photo_path.is_some())
+                {
+                    group.push(&list[j]);
+                    j += 1;
+                }
+                if group.len() >= 2 {
+                    msg_col = msg_col.child(crate::bubble::album_bubble_block(
+                        s,
+                        t,
+                        chat_id,
+                        &group,
+                        last_read_outbox,
+                    ));
+                    i = j;
+                    continue;
+                }
+            }
             let is_match = active_match_id == Some(msg.id);
             msg_col = msg_col.child(message_bubble_block(
                 s,
@@ -410,6 +437,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 last_read_outbox,
                 is_match,
             ));
+            i += 1;
         }
     }
 
@@ -563,7 +591,37 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 ),
         );
     }
-    let composer = composer.child(send_btn);
+    let can_post_channel = !is_channel
+        || s.profile
+            .group_meta
+            .get(&chat_id)
+            .is_some_and(|m| m.status == "creator" || m.status == "admin");
+    let composer = if !can_post_channel {
+        let muted = s.sidebar.chats.get(&chat_id).is_some_and(|c| c.notif.muted());
+        el().key("channel-mute-bar")
+            .role("button")
+            .label(if muted { "Включить звук" } else { "Выключить звук" })
+            .w_full()
+            .h(44.0)
+            .radius(22.0)
+            .continuous_corners()
+            .backdrop_blur(glass_bar)
+            .fill(glass_fill)
+            .border(1.0, glass_border)
+            .shadow(10.0, 24.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
+            .hover(Color::srgba_u8(0x22, 0x26, 0x32, 0xCC))
+            .press_scale(0.99)
+            .motion(motion::SNAPPY)
+            .center()
+            .on_press(move |s: &mut State| s.toggle_chat_notif_mute(chat_id))
+            .child(
+                text(if muted { "ВКЛ. ЗВУК" } else { "ВЫКЛ. ЗВУК" })
+                    .font(rune::TextStyle::new(13.0, 600.0))
+                    .color(t.text),
+            )
+    } else {
+        composer.child(send_btn)
+    };
 
     let mut bottom_overlay = col()
         .key("bottom-glass-overlay")
