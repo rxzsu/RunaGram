@@ -546,6 +546,45 @@ impl State {
                     self.chat.stable_msg_keys.insert(msg.id, stable_key);
                     entry[pos] = msg;
                 } else {
+                    if !msg.is_outgoing && self.chat.selected_chat != Some(chat_id)
+                        && let Some(chat) = self.sidebar.chats.get(&chat_id)
+                        && !chat.notif.muted()
+                    {
+                        let allow = if chat.user_id.is_some() {
+                            self.prefs.notify_private
+                        } else if chat.is_channel {
+                            self.prefs.notify_channels
+                        } else {
+                            self.prefs.notify_groups
+                        };
+                        if allow {
+                            let body = if !msg.text.is_empty() {
+                                msg.text.clone()
+                            } else {
+                                msg.media_kind
+                                    .as_deref()
+                                    .map(|k| match k {
+                                        "photo" => "Фото",
+                                        "video" => "Видео",
+                                        "video_note" => "Видеосообщение",
+                                        "voice" => "Голосовое сообщение",
+                                        "sticker" => "Стикер",
+                                        "gift" => "🎁 Подарок",
+                                        "document" => "Файл",
+                                        _ => "Новое сообщение",
+                                    })
+                                    .unwrap_or("Новое сообщение")
+                                    .to_string()
+                            };
+                            let notif = rune_notify::Notification::new(
+                                format!("msg-{chat_id}-{}", msg.id),
+                                chat.title.clone(),
+                            )
+                            .body(body)
+                            .sound(self.prefs.notify_sound);
+                            let _ = rune_notify::post(&notif);
+                        }
+                    }
                     entry.push(msg);
                     entry.sort_by_key(|m| (m.date, m.id));
                 }

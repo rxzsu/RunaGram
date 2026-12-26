@@ -714,7 +714,52 @@ fn chats_detail(s: &State, t: Theme) -> El {
 }
 
 fn notifications_detail(s: &State, t: Theme) -> El {
-    let mut out = col().w_full().gap(12.0);
+    let mut out = col()
+        .w_full()
+        .gap(12.0)
+        .child(section_label("Системные уведомления Windows", t))
+        .child(list_card(vec![
+            switch_row(
+                "sys-notif-private",
+                "Личные чаты (ЛС)",
+                s.prefs.notify_private,
+                |s: &mut State| {
+                    s.prefs.notify_private = !s.prefs.notify_private;
+                    let _ = crate::prefs::save_prefs(&s.prefs);
+                },
+                t,
+            ),
+            switch_row(
+                "sys-notif-groups",
+                "Группы",
+                s.prefs.notify_groups,
+                |s: &mut State| {
+                    s.prefs.notify_groups = !s.prefs.notify_groups;
+                    let _ = crate::prefs::save_prefs(&s.prefs);
+                },
+                t,
+            ),
+            switch_row(
+                "sys-notif-channels",
+                "Каналы",
+                s.prefs.notify_channels,
+                |s: &mut State| {
+                    s.prefs.notify_channels = !s.prefs.notify_channels;
+                    let _ = crate::prefs::save_prefs(&s.prefs);
+                },
+                t,
+            ),
+            switch_row(
+                "sys-notif-sound",
+                "Звук уведомлений",
+                s.prefs.notify_sound,
+                |s: &mut State| {
+                    s.prefs.notify_sound = !s.prefs.notify_sound;
+                    let _ = crate::prefs::save_prefs(&s.prefs);
+                },
+                t,
+            ),
+        ]));
     for scope in NotifScope::ALL {
         let card = match s.settings.notifs.get(scope.key()) {
             Some(n) => {

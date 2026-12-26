@@ -29,6 +29,14 @@ pub struct AppPrefs {
     pub online_dot: bool,
     #[serde(default = "default_accent")]
     pub accent_color_id: i32,
+    #[serde(default = "yes")]
+    pub notify_private: bool,
+    #[serde(default)]
+    pub notify_groups: bool,
+    #[serde(default)]
+    pub notify_channels: bool,
+    #[serde(default = "yes")]
+    pub notify_sound: bool,
 }
 
 impl Default for AppPrefs {
@@ -42,6 +50,10 @@ impl Default for AppPrefs {
             show_folders: true,
             online_dot: true,
             accent_color_id: default_accent(),
+            notify_private: true,
+            notify_groups: false,
+            notify_channels: false,
+            notify_sound: true,
         }
     }
 }

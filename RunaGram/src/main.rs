@@ -248,6 +248,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn main() {
+    let _ = rune_notify::register(&rune_notify::Identity::new("rxzsu.RunaGram", "RunaGram"));
     let mut spec = AppSpec::new("RunaGram", (1120.0, 720.0), State::default, view);
     spec.scenes = demo::SCENES;
     spec.setup = Some(|s: &mut State, waker| {

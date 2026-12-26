@@ -149,6 +149,7 @@ dependencies = [
  "libloading",
  "rune",
  "rune-deflate",
+ "rune-notify",
  "serde",
  "serde_json",
  "tlottie",
@@ -468,6 +469,18 @@ name = "rune-motion"
 version = "0.1.0"
 dependencies = [
  "rune-alloc",
+]
+
+[[package]]
+name = "rune-notify"
+version = "0.0.1"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-dbus",
+ "rune-objc",
+ "rune-win32",
+ "wasm-bindgen",
 ]
 
 [[package]]
