@@ -429,9 +429,70 @@ impl State {
 
     pub fn open_channel_comments(&mut self, chat_id: i64, post_message_id: i64) {
         self.chat.comments_thread = Some((chat_id, post_message_id, 0, Vec::new()));
+        self.chat.comment_input = TextEdit::new("");
         if let Some(td) = &self.td {
             td.get_message_thread(chat_id, post_message_id);
         }
+    }
+
+    pub fn send_channel_comment(&mut self) {
+        let body = self.chat.comment_input.text.trim().to_string();
+        if body.is_empty() {
+            return;
+        }
+        let Some((thread_chat_id, _post_id, thread_id, list)) = self.chat.comments_thread.as_mut()
+        else {
+            return;
+        };
+        if *thread_id == 0 {
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let temp_id = self.chat.next_temp_id;
+        self.chat.next_temp_id -= 1;
+        let (plain, entities) = crate::markdown::parse_markdown(&body);
+        let c_id = *thread_chat_id;
+        let t_id = *thread_id;
+        list.push(ChatMessage {
+            id: temp_id,
+            chat_id: c_id,
+            sender_user_id: self.settings.me.as_ref().map(|m| m.id),
+            sender_chat_id: None,
+            text: plain,
+            date: now,
+            is_outgoing: true,
+            photo_file_id: None,
+            photo_path: None,
+            video_file_id: None,
+            video_path: None,
+            media_kind: None,
+            file_name: None,
+            file_size: None,
+            duration: None,
+            reply_to_message_id: None,
+            reactions: Vec::new(),
+            entities,
+            link_preview: None,
+            voice_file_id: None,
+            voice_path: None,
+            waveform: Vec::new(),
+            sticker_file_id: None,
+            sticker_path: None,
+            sticker_is_tgs: false,
+            view_count: 0,
+            forward_count: 0,
+            reply_count: 0,
+            author_signature: String::new(),
+            media_album_id: 0,
+            gift_info: None,
+        });
+        if let Some(td) = &self.td {
+            td.send_thread_message(c_id, t_id, &body);
+        }
+        self.chat.comment_input = TextEdit::new("");
     }
 
     pub fn open_channel_event_log(&mut self, chat_id: i64) {

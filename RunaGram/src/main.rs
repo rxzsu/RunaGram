@@ -247,8 +247,25 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         })
 }
 
+fn pending_notif_clicks() -> &'static std::sync::Mutex<std::collections::VecDeque<i64>> {
+    static Q: std::sync::OnceLock<std::sync::Mutex<std::collections::VecDeque<i64>>> =
+        std::sync::OnceLock::new();
+    Q.get_or_init(|| std::sync::Mutex::new(std::collections::VecDeque::new()))
+}
+
 fn main() {
     let _ = rune_notify::register(&rune_notify::Identity::new("rxzsu.RunaGram", "RunaGram"));
+    rune_notify::on_click(|click| {
+        if let Some(cid) = click
+            .info
+            .iter()
+            .find(|(k, _)| k == "chat_id")
+            .and_then(|(_, v)| v.parse::<i64>().ok())
+            && let Ok(mut q) = pending_notif_clicks().lock()
+        {
+            q.push_back(cid);
+        }
+    });
     let mut spec = AppSpec::new("RunaGram", (1120.0, 720.0), State::default, view);
     spec.scenes = demo::SCENES;
     spec.setup = Some(|s: &mut State, waker| {
@@ -262,6 +279,13 @@ fn main() {
             changed = true;
         }
         changed |= s.drain_events();
+        if let Ok(mut q) = pending_notif_clicks().lock()
+            && let Some(cid) = q.pop_front()
+        {
+            s.select_chat(cid);
+            tx.focus("composer-input", false);
+            changed = true;
+        }
         changed |= s.sync_phone_format();
         let gifts_open = s.profile.open
             && s.profile.profile_tab == tdlib::ProfileTab::Gifts

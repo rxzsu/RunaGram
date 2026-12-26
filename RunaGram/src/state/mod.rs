@@ -118,7 +118,8 @@ pub struct ChatState {
     pub forward_draft: Option<(i64, Vec<i64>)>,
     pub emoji_picker_open: bool,
     pub silent_send: bool,
-    pub comments_thread: Option<(i64, i64, i64, Vec<ChatMessage>)>, // (origin_chat_id, post_id, thread_id, messages)
+    pub comments_thread: Option<(i64, i64, i64, Vec<ChatMessage>)>, // (thread_chat_id, post_id, thread_id, messages)
+    pub comment_input: TextEdit,
     pub reply_to: Option<(i64, String)>,
     pub editing: Option<(i64, String)>,
     pub selected_msg: Option<i64>,
@@ -155,6 +156,7 @@ impl Default for ChatState {
             emoji_picker_open: false,
             silent_send: false,
             comments_thread: None,
+            comment_input: TextEdit::new(""),
             reply_to: None,
             editing: None,
             selected_msg: None,

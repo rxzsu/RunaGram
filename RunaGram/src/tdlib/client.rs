@@ -479,6 +479,26 @@ impl TdClient {
         }));
     }
 
+    pub fn send_thread_message(&self, chat_id: i64, thread_id: i64, text: &str) {
+        let (plain, entities) = crate::markdown::parse_markdown(text);
+        self.send_json(json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "topic_id": {
+                "@type": "messageTopicThread",
+                "message_thread_id": thread_id
+            },
+            "input_message_content": {
+                "@type": "inputMessageText",
+                "text": {
+                    "@type": "formattedText",
+                    "text": plain,
+                    "entities": crate::markdown::entities_to_td_json(&entities)
+                }
+            }
+        }));
+    }
+
     pub fn get_proxies(&self) {
         self.send_json(json!({
             "@type": "getProxies",

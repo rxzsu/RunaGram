@@ -1474,6 +1474,43 @@ pub fn comments_modal(s: &State, t: Theme) -> El {
                 .min_h(0.0)
                 .scroll(rune::ScrollSpec::default())
                 .child(list),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .pt(4.0)
+                .child(
+                    rune::text_input(&s.chat.comment_input, type_::BODY)
+                        .key("comment-input")
+                        .label("Комментарий")
+                        .placeholder("Написать комментарий…", t.text_secondary)
+                        .color(t.text)
+                        .grow(1.0)
+                        .shrink()
+                        .h(38.0)
+                        .px(12.0)
+                        .py(8.0)
+                        .radius(19.0)
+                        .fill(Color::srgba_u8(0x22, 0x25, 0x2E, 0xE6))
+                        .on_edit(|s: &mut State| &mut s.chat.comment_input)
+                        .on_submit(|s: &mut State, _tx: &mut rune::Tx| s.send_channel_comment()),
+                )
+                .child(
+                    el().key("comment-send-btn")
+                        .role("button")
+                        .label("Отправить комментарий")
+                        .px(14.0)
+                        .h(38.0)
+                        .radius(19.0)
+                        .fill(tg_blue())
+                        .press_scale(0.94)
+                        .motion(motion::SNAPPY)
+                        .center()
+                        .on_press(|s: &mut State| s.send_channel_comment())
+                        .child(text("→").font(TextStyle::new(15.0, 700.0)).color(Color::WHITE)),
+                ),
         );
 
     el().key("comments-backdrop")

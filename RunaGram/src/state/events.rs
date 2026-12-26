@@ -581,6 +581,7 @@ impl State {
                                 chat.title.clone(),
                             )
                             .body(body)
+                            .info("chat_id", chat_id.to_string())
                             .sound(self.prefs.notify_sound);
                             let _ = rune_notify::post(&notif);
                         }
