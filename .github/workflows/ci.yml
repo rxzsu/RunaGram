@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RUNE_COMMIT: "a0965e8561524d713f4d509bae93ca9874de1e9c"
+  RUNE_COMMIT: "3458ffb4d0e221a688368a8b9f0b9e6d72a5f90d"
   TDLIB_REPO: "rxzsu/tdjson-builds"
   CARGO_TERM_COLOR: always
 
