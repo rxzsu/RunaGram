@@ -39,6 +39,15 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                         if let Some(sg) = val.get("supergroup")
                             && let Some((supergroup_id, meta)) = parse_supergroup_meta(sg)
                         {
+                            if let Some(ce_id) = sg
+                                .get("emoji_status")
+                                .and_then(extract_emoji_status_id)
+                            {
+                                events.push(TdEvent::GroupEmojiStatus {
+                                    supergroup_id,
+                                    custom_emoji_id: ce_id,
+                                });
+                            }
                             if let Some(arr) = sg
                                 .get("usernames")
                                 .and_then(|u| u.get("collectible_usernames"))
@@ -675,6 +684,25 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                         status: format_user_status(st),
                                     });
                                 }
+                                if user
+                                    .get("is_premium")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false)
+                                {
+                                    events.push(TdEvent::UserIsPremium {
+                                        user_id,
+                                        is_premium: true,
+                                    });
+                                }
+                                if let Some(ce_id) = user
+                                    .get("emoji_status")
+                                    .and_then(extract_emoji_status_id)
+                                {
+                                    events.push(TdEvent::UserEmojiStatus {
+                                        user_id,
+                                        custom_emoji_id: ce_id,
+                                    });
+                                }
                                 if let Some(es_type) = user
                                     .get("emoji_status")
                                     .and_then(|e| e.get("type"))
@@ -1047,6 +1075,25 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                 .and_then(|v| v.as_str())
                                 .filter(|s| !s.is_empty())
                                 .map(String::from);
+                            let bot_menu_button = val
+                                .get("bot_info")
+                                .and_then(|b| b.get("menu_button"))
+                                .and_then(|mb| {
+                                    let txt = mb.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                                    let url = mb.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                                    if !url.is_empty() {
+                                        Some((
+                                            if txt.is_empty() {
+                                                "Открыть".to_string()
+                                            } else {
+                                                txt.to_string()
+                                            },
+                                            url.to_string(),
+                                        ))
+                                    } else {
+                                        None
+                                    }
+                                });
                             let first_audio = val
                                 .get("first_profile_audio")
                                 .and_then(parse_profile_audio);
@@ -1066,7 +1113,20 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                     ton_wallet_gram_amount,
                                     ton_wallet_address,
                                     first_audio,
+                                    bot_menu_button,
                                 },
+                            });
+                        }
+                    }
+                    Some("webAppInfo") => {
+                        if let Some(url) = val
+                            .get("url")
+                            .and_then(|u| u.get("url"))
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
+                        {
+                            events.push(TdEvent::WebAppOpened {
+                                url: url.to_string(),
                             });
                         }
                     }
@@ -2090,23 +2150,36 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                     .and_then(|v| v.as_str())
                                     .and_then(|s| s.parse::<i64>().ok())
                                     .unwrap_or(0);
-                                let is_tgs = st
+                                let fmt = st
                                     .get("format")
                                     .and_then(|f| f.get("@type"))
-                                    .and_then(|v| v.as_str())
-                                    == Some("stickerFormatTgs");
-                                let file = st.get("sticker");
+                                    .and_then(|v| v.as_str());
+                                let file = if fmt == Some("stickerFormatWebm") {
+                                    st.get("thumbnail")
+                                        .and_then(|th| th.get("file"))
+                                        .or_else(|| st.get("sticker"))
+                                } else {
+                                    st.get("sticker")
+                                };
                                 let fid = file
                                     .and_then(|f| f.get("id"))
                                     .and_then(|v| v.as_i64())
                                     .unwrap_or(0) as i32;
-                                let path = file
-                                    .and_then(|f| f.get("local"))
-                                    .and_then(|l| l.get("path"))
-                                    .and_then(|v| v.as_str())
-                                    .filter(|s| !s.is_empty())
-                                    .map(PathBuf::from);
-                                if is_tgs && cid != 0 && fid != 0 {
+                                let local = file.and_then(|f| f.get("local"));
+                                let done = local
+                                    .and_then(|l| l.get("is_downloading_completed"))
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false);
+                                let path = if done {
+                                    local
+                                        .and_then(|l| l.get("path"))
+                                        .and_then(|v| v.as_str())
+                                        .filter(|s| !s.is_empty())
+                                        .map(PathBuf::from)
+                                } else {
+                                    None
+                                };
+                                if cid != 0 && fid != 0 {
                                     out.push((cid, fid, path));
                                 }
                             }
@@ -2662,6 +2735,21 @@ fn parse_profile_audio(val: &Value) -> Option<ProfileAudioItem> {
         cover_file_id,
         cover_path,
     })
+}
+
+fn extract_emoji_status_id(emoji_status: &Value) -> Option<i64> {
+    let ty = emoji_status.get("type")?;
+    match ty.get("@type").and_then(|v| v.as_str()) {
+        Some("emojiStatusTypeCustomEmoji") => ty
+            .get("custom_emoji_id")
+            .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+            .filter(|&id| id != 0),
+        Some("emojiStatusTypeUpgradedGift") => ty
+            .get("model_custom_emoji_id")
+            .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+            .filter(|&id| id != 0),
+        _ => None,
+    }
 }
 
 fn parse_user_rating(val: &Value) -> Option<UserRatingInfo> {

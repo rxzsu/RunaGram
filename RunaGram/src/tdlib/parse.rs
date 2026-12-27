@@ -21,7 +21,19 @@ pub(super) fn extract_message_preview(msg: &Value) -> String {
         Some("messageVideoNote") => "Видеосообщение".to_string(),
         Some("messageAudio") => "Аудио".to_string(),
         Some("messageSticker") => "Стикер".to_string(),
-        Some("messageGift") | Some("messageUpgradedGift") => "🎁 Подарок".to_string(),
+        Some("messageGift") | Some("messageUpgradedGift") => "Подарок".to_string(),
+        Some("messageGiftedStars") => {
+            let stars = msg
+                .get("content")
+                .and_then(|c| c.get("star_count"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            if stars > 0 {
+                format!("Подарок · ★ {stars}")
+            } else {
+                "Подарок".to_string()
+            }
+        }
         Some("messageAnimatedEmoji") => msg
             .get("content")
             .and_then(|c| c.get("emoji"))
@@ -76,6 +88,17 @@ pub(super) fn extract_message_text(msg: &Value) -> String {
             .and_then(|v| v.as_str())
             .unwrap_or("🙂")
             .to_string(),
+        Some("messageGiftedStars") => {
+            let stars = content
+                .get("star_count")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            if stars > 0 {
+                format!("Подарок · {stars} звёзд")
+            } else {
+                "Подарок".to_string()
+            }
+        }
         Some("messageGift") | Some("messageUpgradedGift") => content
             .get("text")
             .and_then(|t| t.get("text"))
@@ -243,6 +266,15 @@ pub(super) fn extract_message_media(
                 .or_else(|| sticker.and_then(|s| s.get("sticker")));
             let (fid, path, size) = file.map(extract_td_file).unwrap_or((None, None, None));
             (fid, path, Some("sticker".to_string()), None, size, None)
+        }
+        Some("messageGiftedStars") => {
+            let sticker = content.get("sticker");
+            let file = sticker
+                .and_then(|s| s.get("thumbnail"))
+                .and_then(|t| t.get("file"))
+                .or_else(|| sticker.and_then(|s| s.get("sticker")));
+            let (fid, path, size) = file.map(extract_td_file).unwrap_or((None, None, None));
+            (fid, path, Some("gift".to_string()), None, size, None)
         }
         Some("messageGift") => {
             let sticker = content.get("gift").and_then(|g| g.get("sticker"));
@@ -467,6 +499,24 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
             (None, None, false)
         };
     let gift_info = match msg.get("content").and_then(|c| c.get("@type")).and_then(|t| t.as_str()) {
+        Some("messageGiftedStars") => {
+            let c = msg.get("content")?;
+            let star_count = c.get("star_count").and_then(|v| v.as_i64()).unwrap_or(0);
+            let title = if star_count > 0 {
+                format!("{star_count} звёзд")
+            } else {
+                "Подарок".to_string()
+            };
+            Some(GiftMessageInfo {
+                title,
+                star_count,
+                sell_star_count: 0,
+                number: 0,
+                is_upgraded: false,
+                note: "Используйте звёзды, чтобы открывать контент и получать услуги в Telegram."
+                    .to_string(),
+            })
+        }
         Some("messageGift") => {
             let c = msg.get("content")?;
             let g = c.get("gift");
@@ -569,6 +619,32 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         .unwrap_or(0);
     let entities = extract_message_entities(msg);
     let link_preview = extract_link_preview(msg);
+    let forward_origin = msg
+        .get("forward_info")
+        .and_then(|f| f.get("origin"))
+        .and_then(|o| match o.get("@type").and_then(|v| v.as_str()) {
+            Some("messageOriginUser") => o
+                .get("sender_user_id")
+                .and_then(|v| v.as_i64())
+                .filter(|&id| id != 0)
+                .map(ForwardOrigin::User),
+            Some("messageOriginChat") => o
+                .get("sender_chat_id")
+                .and_then(|v| v.as_i64())
+                .filter(|&id| id != 0)
+                .map(ForwardOrigin::Chat),
+            Some("messageOriginChannel") => o
+                .get("chat_id")
+                .and_then(|v| v.as_i64())
+                .filter(|&id| id != 0)
+                .map(ForwardOrigin::Channel),
+            Some("messageOriginHiddenUser") => o
+                .get("sender_name")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(|s| ForwardOrigin::Hidden(s.to_string())),
+            _ => None,
+        });
     Some(ChatMessage {
         video_file_id,
         video_path,
@@ -601,6 +677,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         author_signature,
         media_album_id,
         gift_info,
+        forward_origin,
     })
 }
 

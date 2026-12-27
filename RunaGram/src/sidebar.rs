@@ -214,12 +214,17 @@ fn chat_row_view(s: &State, id: i64) -> El {
         t.text_secondary
     };
     let typing = s.chat.chat_actions.get(&chat.id).cloned();
-    let title_inner = row().grow(1.0).shrink().min_w(0.0).center_y().gap(5.0).child(
+    let mut title_inner = row().grow(1.0).shrink().min_w(0.0).center_y().gap(5.0).child(
         text(chat.title.clone())
             .font(type_::LABEL)
             .color(t.text)
             .truncate(),
     );
+    if let Some(st_el) =
+        crate::profile_panel::status_emoji_el(s, chat.user_id, chat.supergroup_id, 15.0)
+    {
+        title_inner = title_inner.child(st_el);
+    }
     let title_inner = if is_muted {
         title_inner.child(muted_icon(t.text_secondary.alpha(0.7)))
     } else {
@@ -242,7 +247,28 @@ fn chat_row_view(s: &State, id: i64) -> El {
     } else {
         t.text_secondary
     };
-    let mut preview_row = row().w_full().center_y().gap(5.0).child(
+    let mut preview_row = row().w_full().center_y().gap(5.0);
+    if typing.is_none()
+        && let Some(last_m) = s.chat.messages.get(&id).and_then(|l| l.last())
+        && let Some(tp) = &last_m.photo_path
+        && matches!(
+            last_m.media_kind.as_deref(),
+            Some("photo" | "video" | "gif" | "video_note")
+        )
+        && let Some(dec) = s
+            .media
+            .images
+            .get(tp, false)
+            .or_else(|| s.media.images.get(tp, true))
+    {
+        preview_row = preview_row.child(
+            el().size(16.0, 16.0)
+                .radius(3.0)
+                .clip_rounded(3.0)
+                .pixels_fit(&dec.pixels, SurfaceFit::Fit),
+        );
+    }
+    preview_row = preview_row.child(
         el().grow(1.0).shrink().min_w(0.0).child(
             text(preview_text)
                 .font(type_::BODY)

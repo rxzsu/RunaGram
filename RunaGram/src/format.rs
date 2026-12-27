@@ -170,8 +170,18 @@ pub fn format_chat_time(ts: i64) -> String {
     if day == today {
         return format_time(ts);
     }
-    if day == today - 1 {
-        return "Вчера".to_string();
+    if day >= today - 6 && day < today {
+        // 1970-01-01 (day 0) was Thursday (3 in Mon=0..Sun=6).
+        let wd = match (day + 3).rem_euclid(7) {
+            0 => "Пн",
+            1 => "Вт",
+            2 => "Ср",
+            3 => "Чт",
+            4 => "Пт",
+            5 => "Сб",
+            _ => "Вс",
+        };
+        return wd.to_string();
     }
     let (year, month, d) = civil_from_days(day);
     let (now_year, _, _) = civil_from_days(today);

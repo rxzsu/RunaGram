@@ -597,10 +597,14 @@ impl EmojiAnimStore {
     }
 
     pub fn ensure_playing(&mut self, path: &Path) {
-        if self.workers.contains_key(path) || self.failed.contains(path) || !path.exists() {
+        let is_tgs = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("tgs"));
+        if !is_tgs || self.workers.contains_key(path) || self.failed.contains(path) || !path.exists() {
             return;
         }
-        const MAX_EMOJI_ANIMS: usize = 18;
+        const MAX_EMOJI_ANIMS: usize = 128;
         while self.order.len() >= MAX_EMOJI_ANIMS {
             let old = self.order.remove(0);
             if let Some(stop) = self.workers.remove(&old) {

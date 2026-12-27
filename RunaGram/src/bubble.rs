@@ -193,7 +193,7 @@ pub fn message_bubble_block(
     };
     let mut bubble = col()
         .key(format!("msg-{render_key}"))
-        .max_w(480.0)
+        .max_w(if photo_with_caption { 340.0 } else { 480.0 })
         .radius(12.0)
         .press_scale(0.985)
         .motion(motion::SNAPPY)
@@ -243,6 +243,149 @@ pub fn message_bubble_block(
             } else {
                 Color::srgb_u8(0x25, 0x28, 0x30)
             });
+    }
+
+    if let Some(origin) = &msg.forward_origin {
+        let (fwd_name, target_chat, target_user) = match origin {
+            crate::tdlib::ForwardOrigin::User(uid) => {
+                let n = s
+                    .profile
+                    .user_names
+                    .get(uid)
+                    .cloned()
+                    .unwrap_or_else(|| format!("ID {uid}"));
+                (n, None, Some(*uid))
+            }
+            crate::tdlib::ForwardOrigin::Chat(cid)
+            | crate::tdlib::ForwardOrigin::Channel(cid) => {
+                let n = s
+                    .sidebar
+                    .chats
+                    .get(cid)
+                    .map(|c| c.title.clone())
+                    .unwrap_or_else(|| format!("Канал {cid}"));
+                (n, Some(*cid), None)
+            }
+            crate::tdlib::ForwardOrigin::Hidden(name) => (name.clone(), None, None),
+        };
+        let clickable = target_chat.is_some() || target_user.is_some();
+        let fwd_color = if is_out {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xE6)
+        } else {
+            tg_blue()
+        };
+        let fwd_photo_path = match origin {
+            crate::tdlib::ForwardOrigin::Chat(cid)
+            | crate::tdlib::ForwardOrigin::Channel(cid) => s
+                .sidebar
+                .chats
+                .get(cid)
+                .and_then(|c| c.photo_path.as_ref())
+                .cloned(),
+            crate::tdlib::ForwardOrigin::User(uid) => s
+                .sidebar
+                .chats
+                .values()
+                .find(|c| c.user_id == Some(*uid))
+                .and_then(|c| c.photo_path.as_ref())
+                .cloned(),
+            crate::tdlib::ForwardOrigin::Hidden(_) => None,
+        };
+        let fwd_avatar = if let Some(p) = &fwd_photo_path
+            && let Some(dec) = s
+                .media
+                .images
+                .get(p, true)
+                .or_else(|| s.media.images.get(p, false))
+        {
+            el().size(16.0, 16.0)
+                .radius(8.0)
+                .clip_rounded(8.0)
+                .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+        } else {
+            let init = fwd_name
+                .chars()
+                .next()
+                .unwrap_or('?')
+                .to_uppercase()
+                .to_string();
+            el().size(16.0, 16.0)
+                .radius(8.0)
+                .fill(if is_out {
+                    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x28)
+                } else {
+                    tg_blue().alpha(0.32)
+                })
+                .center()
+                .child(
+                    text(init)
+                        .font(rune::TextStyle::new(9.5, 700.0))
+                        .color(Color::WHITE),
+                )
+        };
+        let mut fwd_el = col()
+            .key(format!("fwd-{render_key}"))
+            .px(if photo_only || photo_with_caption { 12.0 } else { 0.0 })
+            .pt(if photo_only || photo_with_caption { 8.0 } else { 0.0 })
+            .pb(if photo_with_caption { 6.0 } else { 2.0 })
+            .gap(2.0)
+            .child(
+                text("Переслано от")
+                    .font(rune::TextStyle::new(11.0, 500.0))
+                    .color(if is_out {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xB8)
+                    } else {
+                        fwd_color.alpha(0.88)
+                    }),
+            )
+            .child(
+                row()
+                    .gap(5.0)
+                    .center_y()
+                    .child(fwd_avatar)
+                    .child(
+                        text(fwd_name.clone())
+                            .font(rune::TextStyle::new(12.5, 700.0))
+                            .color(if clickable {
+                                fwd_color
+                            } else if is_out {
+                                Color::WHITE
+                            } else {
+                                t.text
+                            })
+                            .truncate(),
+                    ),
+            );
+        if clickable {
+            fwd_el = fwd_el
+                .role("button")
+                .label(format!("Открыть {fwd_name}"))
+                .radius(6.0)
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+                .on_press(move |s: &mut State| {
+                    if let Some(cid) = target_chat {
+                        s.select_chat(cid);
+                        s.profile.open = true;
+                        s.request_profile_data(cid);
+                    } else if let Some(uid) = target_user {
+                        if let Some(cid) = s
+                            .sidebar
+                            .chats
+                            .values()
+                            .find(|c| c.user_id == Some(uid))
+                            .map(|c| c.id)
+                        {
+                            s.select_chat(cid);
+                            s.profile.open = true;
+                            s.request_profile_data(cid);
+                        } else if let Some(td) = &s.td {
+                            td.create_private_chat(uid);
+                            s.profile.open = true;
+                        }
+                    }
+                });
+        }
+        bubble = bubble.child(fwd_el);
     }
 
     let ts = format::format_time(msg.date);
@@ -965,35 +1108,145 @@ pub fn message_bubble_block(
                 })
                 .shape(shape)
         } else if !msg.entities.is_empty() {
-            let (display_text, spans, links) = crate::markdown::entities_to_rich(
-                msg_id,
-                &msg.text,
-                &msg.entities,
-                tg_blue(),
-                fg,
-                &s.chat.revealed_spoilers,
-                s.chat.spoiler_frame,
-            );
-            let mut r = rune::rich(display_text.clone(), spans)
-                .font(TextStyle::new(13.5, 400.0))
-                .color(fg);
-            r = attach_custom_emoji_images(s, r, &msg.text, &msg.entities, display_text.len());
-            if !links.is_empty() {
-                for lk in links {
-                    r = r.link(lk);
-                }
-                r = r.on_link(|s: &mut State, id: &str, tx: &mut rune::Tx| {
-                    if let Some(url) = id.strip_prefix("url:") {
-                        let _ = tx.open_url(url);
-                    } else if let Some(rest) = id.strip_prefix("spoiler:")
-                        && let Some((mid, off)) = rest.split_once(':')
-                        && let (Ok(mid), Ok(off)) = (mid.parse::<i64>(), off.parse::<usize>())
-                    {
-                        s.chat.revealed_spoilers.insert((mid, off));
+            let has_quote = msg
+                .entities
+                .iter()
+                .any(|e| matches!(e.kind, crate::tdlib::EntityKind::BlockQuote));
+            let build_rich = |slice_text: &str, slice_entities: &[crate::tdlib::TextEntity]| {
+                let (display_text, spans, links) = crate::markdown::entities_to_rich(
+                    msg_id,
+                    slice_text,
+                    slice_entities,
+                    tg_blue(),
+                    fg,
+                    &s.chat.revealed_spoilers,
+                    s.chat.spoiler_frame,
+                );
+                let mut r = rune::rich(display_text.clone(), spans)
+                    .font(TextStyle::new(13.5, 400.0))
+                    .color(fg);
+                r = attach_custom_emoji_images(
+                    s,
+                    r,
+                    slice_text,
+                    slice_entities,
+                    display_text.len(),
+                );
+                if !links.is_empty() {
+                    for lk in links {
+                        r = r.link(lk);
                     }
-                });
+                    r = r.on_link(|s: &mut State, id: &str, tx: &mut rune::Tx| {
+                        if let Some(url) = id.strip_prefix("url:") {
+                            let _ = tx.open_url(url);
+                        } else if let Some(rest) = id.strip_prefix("spoiler:")
+                            && let Some((mid, off)) = rest.split_once(':')
+                            && let (Ok(mid), Ok(off)) = (mid.parse::<i64>(), off.parse::<usize>())
+                        {
+                            s.chat.revealed_spoilers.insert((mid, off));
+                        }
+                    });
+                }
+                r
+            };
+            if !has_quote {
+                build_rich(&msg.text, &msg.entities)
+            } else {
+                let mut quotes: Vec<(usize, usize)> = msg
+                    .entities
+                    .iter()
+                    .filter(|e| matches!(e.kind, crate::tdlib::EntityKind::BlockQuote))
+                    .map(|e| (e.offset, e.offset + e.length))
+                    .collect();
+                quotes.sort_by_key(|r| r.0);
+                let total_u16 = msg.text.encode_utf16().count();
+                let mut parts: Vec<(usize, usize, bool)> = Vec::new();
+                let mut cur = 0usize;
+                for (qs, qe) in quotes {
+                    let qs = qs.min(total_u16);
+                    let qe = qe.min(total_u16);
+                    if qs > cur {
+                        parts.push((cur, qs, false));
+                    }
+                    if qe > qs {
+                        parts.push((qs, qe, true));
+                    }
+                    cur = cur.max(qe);
+                }
+                if cur < total_u16 {
+                    parts.push((cur, total_u16, false));
+                }
+                let mut out_col = col().w_full().gap(4.0);
+                for (ps, pe, is_q) in parts {
+                    let b_start = crate::markdown::utf16_to_utf8_offset(&msg.text, ps);
+                    let b_end = crate::markdown::utf16_to_utf8_offset(&msg.text, pe);
+                    if b_end <= b_start {
+                        continue;
+                    }
+                    let raw_slice = &msg.text[b_start..b_end];
+                    let trimmed = raw_slice.trim_matches('\n');
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    let leading_u16 =
+                        raw_slice[..raw_slice.len() - raw_slice.trim_start_matches('\n').len()]
+                            .encode_utf16()
+                            .count();
+                    let adj_start = ps + leading_u16;
+                    let adj_end = adj_start + trimmed.encode_utf16().count();
+                    let sub_entities: Vec<crate::tdlib::TextEntity> = msg
+                        .entities
+                        .iter()
+                        .filter(|e| {
+                            !matches!(e.kind, crate::tdlib::EntityKind::BlockQuote)
+                                && e.offset >= adj_start
+                                && e.offset + e.length <= adj_end
+                        })
+                        .map(|e| crate::tdlib::TextEntity {
+                            offset: e.offset - adj_start,
+                            length: e.length,
+                            kind: e.kind.clone(),
+                        })
+                        .collect();
+                    let rich_el = build_rich(trimmed, &sub_entities);
+                    if is_q {
+                        out_col = out_col.child(
+                            el().w_full()
+                                .radius(8.0)
+                                .clip_rounded(8.0)
+                                .fill(Color::srgba_u8(0x2A, 0x9D, 0xF4, 0x16))
+                                .child(
+                                    row()
+                                        .w_full()
+                                        .gap(8.0)
+                                        .pr(10.0)
+                                        .items_stretch()
+                                        .child(
+                                            el().w(3.0)
+                                                .min_h(24.0)
+                                                .fill(tg_blue()),
+                                        )
+                                        .child(
+                                            el().grow(1.0)
+                                                .shrink()
+                                                .min_w(0.0)
+                                                .py(6.0)
+                                                .child(rich_el),
+                                        )
+                                        .child(
+                                            text("”")
+                                                .font(TextStyle::new(18.0, 700.0))
+                                                .color(tg_blue().alpha(0.72))
+                                                .pt(2.0),
+                                        ),
+                                ),
+                        );
+                    } else {
+                        out_col = out_col.child(rich_el);
+                    }
+                }
+                out_col
             }
-            r
         } else {
             text(msg.text.clone())
                 .font(TextStyle::new(13.5, 400.0))

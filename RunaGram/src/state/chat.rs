@@ -342,6 +342,7 @@ impl State {
                 author_signature: String::new(),
                 media_album_id: 0,
                 gift_info: None,
+                forward_origin: None,
             });
             if let Some(td) = &self.td {
                 td.send_file_message(chat_id, &path_str, cap);
@@ -419,6 +420,7 @@ impl State {
                 author_signature: String::new(),
                 media_album_id: 0,
                 gift_info: None,
+                forward_origin: None,
             });
             if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
                 chat.last_message = body.clone();
@@ -498,6 +500,7 @@ impl State {
             author_signature: String::new(),
             media_album_id: 0,
             gift_info: None,
+            forward_origin: None,
         });
         if let Some(td) = &self.td {
             td.send_thread_message(c_id, t_id, &body);

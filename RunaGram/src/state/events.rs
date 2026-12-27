@@ -166,6 +166,7 @@ impl State {
         for cid in matched_custom {
             self.media.custom_emoji_paths.insert(cid, path.clone());
             self.media.emoji_anims.ensure_playing(path);
+            self.media.images.request(path.clone(), false);
         }
         let mut ready_inline_vids: Vec<(i64, PathBuf)> = Vec::new();
         for msgs in self.chat.messages.values() {
@@ -424,6 +425,49 @@ impl State {
                 self.profile
                     .user_emoji_status_bg
                     .insert(user_id, (center_rgb, edge_rgb));
+            }
+            TdEvent::UserEmojiStatus {
+                user_id,
+                custom_emoji_id,
+            } => {
+                self.profile
+                    .user_emoji_status
+                    .insert(user_id, custom_emoji_id);
+                if !self.media.custom_emoji_paths.contains_key(&custom_emoji_id)
+                    && self.media.custom_emoji_requested.insert(custom_emoji_id)
+                    && let Some(td) = &self.td
+                {
+                    td.get_custom_emoji_stickers(vec![custom_emoji_id]);
+                }
+            }
+            TdEvent::UserIsPremium {
+                user_id,
+                is_premium,
+            } => {
+                if is_premium {
+                    self.profile.user_is_premium.insert(user_id);
+                } else {
+                    self.profile.user_is_premium.remove(&user_id);
+                }
+            }
+            TdEvent::GroupEmojiStatus {
+                supergroup_id,
+                custom_emoji_id,
+            } => {
+                self.profile
+                    .group_emoji_status
+                    .insert(supergroup_id, custom_emoji_id);
+                if !self.media.custom_emoji_paths.contains_key(&custom_emoji_id)
+                    && self.media.custom_emoji_requested.insert(custom_emoji_id)
+                    && let Some(td) = &self.td
+                {
+                    td.get_custom_emoji_stickers(vec![custom_emoji_id]);
+                }
+            }
+            TdEvent::WebAppOpened { url } => {
+                eprintln!("[webapp] open url len={}", url.len());
+                let _ = rune::open_path(&url);
+                self.profile.chat_status = "Мини-приложение открыто в браузере".into();
             }
             TdEvent::PublicChatResolved { chat_id } => {
                 self.profile.chat_status.clear();
@@ -919,8 +963,9 @@ impl State {
                     {
                         self.media.custom_emoji_paths.insert(cid, p.clone());
                         self.media.emoji_anims.ensure_playing(&p);
+                        self.media.images.request(p, false);
                     } else {
-                        self.request_file(fid, 8);
+                        self.request_file(fid, 20);
                     }
                 }
             }

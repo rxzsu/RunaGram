@@ -143,8 +143,7 @@ pub fn entities_to_rich(
                 sp.color = Some(accent);
             }
             EntityKind::BlockQuote => {
-                sp.italic = true;
-                sp.color = Some(base_fg.alpha(0.85));
+                sp.color = Some(base_fg.alpha(0.95));
             }
             EntityKind::CustomEmoji(_) => {
                 sp.color = Some(accent);

@@ -154,7 +154,45 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .child(text("⋯").font(type_::TITLE).color(t.text_secondary))
         .on_press(|s: &mut State| s.profile.open = !s.profile.open);
 
-    let header_pill = row()
+    let active_chat = s.sidebar.chats.get(&chat_id);
+    let webapp_btn = active_chat
+        .and_then(|c| c.user_id)
+        .and_then(|uid| {
+            s.profile
+                .user_full_profiles
+                .get(&uid)
+                .and_then(|u| u.bot_menu_button.as_ref().map(|(l, url)| (uid, l.clone(), url.clone())))
+        })
+        .map(|(bot_uid, label, url)| {
+            let short = if label.chars().count() > 14 {
+                format!("{}…", label.chars().take(12).collect::<String>())
+            } else {
+                label.clone()
+            };
+            el().key("header-webapp-btn")
+                .role("button")
+                .label(format!("Открыть мини-приложение {label}"))
+                .h(30.0)
+                .px(12.0)
+                .radius(15.0)
+                .fill(tg_blue())
+                .hover(tg_blue().alpha(0.88))
+                .press_scale(0.95)
+                .motion(motion::SNAPPY)
+                .center()
+                .on_press(move |s: &mut State| {
+                    if let Some(td) = &s.td {
+                        td.open_web_app(chat_id, bot_uid, &url);
+                    }
+                })
+                .child(
+                    text(short)
+                        .font(rune::TextStyle::new(12.0, 600.0))
+                        .color(Color::WHITE),
+                )
+        });
+
+    let mut header_pill = row()
         .key("chat-header")
         .w_full()
         .h(52.0)
@@ -177,10 +215,21 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 .center_y()
                 .on_press(|s: &mut State| s.profile.open = !s.profile.open)
                 .child(header_avatar)
-                .child(header_meta),
-        )
-        .child(search_btn)
-        .child(more_btn);
+                .child(header_meta)
+                .child(
+                    crate::profile_panel::status_emoji_el(
+                        s,
+                        active_chat.and_then(|c| c.user_id),
+                        active_chat.and_then(|c| c.supergroup_id),
+                        18.0,
+                    )
+                    .unwrap_or_else(|| el().size(0.0, 0.0)),
+                ),
+        );
+    if let Some(wb) = webapp_btn {
+        header_pill = header_pill.child(wb);
+    }
+    let header_pill = header_pill.child(search_btn).child(more_btn);
 
     let mut top_overlay = col()
         .key("top-glass-overlay")

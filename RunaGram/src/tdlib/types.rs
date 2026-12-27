@@ -134,6 +134,7 @@ pub struct UserFullProfile {
     pub ton_wallet_gram_amount: Option<i64>,
     pub ton_wallet_address: Option<String>,
     pub first_audio: Option<ProfileAudioItem>,
+    pub bot_menu_button: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -589,6 +590,14 @@ pub struct LinkPreviewInfo {
 }
 
 #[derive(Debug, Clone)]
+pub enum ForwardOrigin {
+    User(i64),
+    Chat(i64),
+    Channel(i64),
+    Hidden(String),
+}
+
+#[derive(Debug, Clone)]
 pub struct ChatMessage {
     pub id: i64,
     pub chat_id: i64,
@@ -621,6 +630,7 @@ pub struct ChatMessage {
     pub author_signature: String,
     pub media_album_id: i64,
     pub gift_info: Option<GiftMessageInfo>,
+    pub forward_origin: Option<ForwardOrigin>,
 }
 
 #[derive(Debug, Clone)]
@@ -678,6 +688,21 @@ pub enum TdEvent {
         user_id: i64,
         center_rgb: u32,
         edge_rgb: u32,
+    },
+    UserEmojiStatus {
+        user_id: i64,
+        custom_emoji_id: i64,
+    },
+    UserIsPremium {
+        user_id: i64,
+        is_premium: bool,
+    },
+    GroupEmojiStatus {
+        supergroup_id: i64,
+        custom_emoji_id: i64,
+    },
+    WebAppOpened {
+        url: String,
     },
     PublicChatResolved {
         chat_id: i64,

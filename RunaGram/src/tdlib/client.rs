@@ -402,6 +402,39 @@ impl TdClient {
         }));
     }
 
+    pub fn open_web_app(&self, chat_id: i64, bot_user_id: i64, url: &str) {
+        self.send_json(json!({
+            "@type": "openWebApp",
+            "@extra": "webapp",
+            "chat_id": chat_id,
+            "bot_user_id": bot_user_id,
+            "url": url,
+            "parameters": {
+                "@type": "webAppOpenParameters",
+                "theme": {
+                    "@type": "themeParameters",
+                    "background_color": 0x13151B_i32,
+                    "secondary_background_color": 0x1C1E24_i32,
+                    "header_background_color": 0x1C1E24_i32,
+                    "bottom_bar_background_color": 0x1C1E24_i32,
+                    "section_background_color": 0x1C1E24_i32,
+                    "section_separator_color": 0x2A2D36_i32,
+                    "text_color": 0xFFFFFF_i32,
+                    "accent_text_color": 0x2AABEE_i32,
+                    "section_header_text_color": 0x2AABEE_i32,
+                    "subtitle_text_color": 0x9BA1B0_i32,
+                    "destructive_text_color": 0xF07A72_i32,
+                    "hint_color": 0x9BA1B0_i32,
+                    "link_color": 0x2AABEE_i32,
+                    "button_color": 0x2AABEE_i32,
+                    "button_text_color": 0xFFFFFF_i32
+                },
+                "application_name": "RunaGram",
+                "mode": { "@type": "webAppOpenModeFullSize" }
+            }
+        }));
+    }
+
     pub fn get_custom_emoji_stickers(&self, ids: Vec<i64>) {
         if ids.is_empty() {
             return;

@@ -8,6 +8,54 @@ use rune::{
     open_path, row, text, text_input,
 };
 
+pub fn status_emoji_el(
+    s: &State,
+    user_id: Option<i64>,
+    supergroup_id: Option<i64>,
+    size: f32,
+) -> Option<El> {
+    let ce_id = user_id
+        .and_then(|uid| s.profile.user_emoji_status.get(&uid).copied())
+        .or_else(|| supergroup_id.and_then(|sgid| s.profile.group_emoji_status.get(&sgid).copied()));
+    if let Some(id) = ce_id {
+        if let Some(path) = s.media.custom_emoji_paths.get(&id) {
+            if let Some(pix) = s.media.emoji_anims.pixels(path) {
+                return Some(el().size(size, size).pixels_fit(pix, SurfaceFit::Fit));
+            }
+            if let Some(pix) = s.media.lottie.pixels(path) {
+                return Some(el().size(size, size).pixels_fit(pix, SurfaceFit::Fit));
+            }
+            if let Some(dec) = s
+                .media
+                .images
+                .get(path, true)
+                .or_else(|| s.media.images.get(path, false))
+            {
+                return Some(
+                    el().size(size, size)
+                        .pixels_fit(&dec.pixels, SurfaceFit::Fit),
+                );
+            }
+        }
+        // User has a custom/NFT emoji status; do not fall back to the generic Premium star.
+        return None;
+    }
+    if let Some(uid) = user_id
+        && s.profile.user_is_premium.contains(&uid)
+    {
+        return Some(
+            el().size(size, size)
+                .center()
+                .child(
+                    text("★")
+                        .font(TextStyle::new(size * 0.92, 700.0))
+                        .color(tg_blue()),
+                ),
+        );
+    }
+    None
+}
+
 pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     let chat = s.sidebar.chats.get(&chat_id)?;
     let avatar_size = 112.0;
@@ -169,6 +217,48 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             move |s: &mut State| s.toggle_chat_membership(chat_id),
         ));
     } else {
+        if let Some((btn_label, btn_url)) = user_full
+            .and_then(|u| u.bot_menu_button.as_ref())
+            .cloned()
+            && let Some(bot_uid) = chat.user_id
+        {
+            let lbl_static = if btn_label.chars().count() > 14 {
+                format!("{}…", btn_label.chars().take(12).collect::<String>())
+            } else {
+                btn_label.clone()
+            };
+            header_actions = header_actions.child(
+                col()
+                    .key("profile-act-webapp")
+                    .role("button")
+                    .label(format!("Открыть {btn_label}"))
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .h(58.0)
+                    .gap(5.0)
+                    .radius(10.0)
+                    .continuous_corners()
+                    .fill(tg_blue().alpha(0.24))
+                    .border(1.0, tg_blue().alpha(0.45))
+                    .hover(tg_blue().alpha(0.34))
+                    .press_scale(0.96)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        if let Some(td) = &s.td {
+                            td.open_web_app(chat_id, bot_uid, &btn_url);
+                        }
+                    })
+                    .child(text("⌘").font(TextStyle::new(16.0, 600.0)).color(Color::WHITE))
+                    .child(
+                        text(lbl_static)
+                            .font(type_::LABEL)
+                            .color(Color::WHITE)
+                            .truncate(),
+                    ),
+            );
+        }
         if !username.is_empty() {
             let uname_copy = username.to_string();
             header_actions = header_actions.child(action_btn_tx(
@@ -358,10 +448,19 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                 .gap(3.0)
                 .center()
                 .child(
-                    text(chat.title.clone())
-                        .font(TextStyle::new(20.0, 700.0))
-                        .color(t.text)
-                        .truncate(),
+                    row()
+                        .gap(6.0)
+                        .center()
+                        .child(
+                            text(chat.title.clone())
+                                .font(TextStyle::new(20.0, 700.0))
+                                .color(t.text)
+                                .truncate(),
+                        )
+                        .child(
+                            status_emoji_el(s, chat.user_id, chat.supergroup_id, 20.0)
+                                .unwrap_or_else(|| el().size(0.0, 0.0)),
+                        ),
                 )
                 .child(status_row),
         )
