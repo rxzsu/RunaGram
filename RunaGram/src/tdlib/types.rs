@@ -108,7 +108,10 @@ pub struct ProfileAudioItem {
     pub file_name: String,
     pub duration: i32,
     pub file_id: Option<i32>,
+    pub file_size: Option<i64>,
     pub local_path: Option<PathBuf>,
+    pub cover_file_id: Option<i32>,
+    pub cover_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -129,6 +132,7 @@ pub struct UserFullProfile {
     pub pending_rating: Option<UserRatingInfo>,
     pub pending_rating_date: i64,
     pub ton_wallet_gram_amount: Option<i64>,
+    pub ton_wallet_address: Option<String>,
     pub first_audio: Option<ProfileAudioItem>,
 }
 
@@ -674,6 +678,12 @@ pub enum TdEvent {
         user_id: i64,
         center_rgb: u32,
         edge_rgb: u32,
+    },
+    PublicChatResolved {
+        chat_id: i64,
+    },
+    ProfileResolveFailed {
+        message: String,
     },
     GroupFullInfo {
         chat_id: i64,

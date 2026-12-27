@@ -220,6 +220,10 @@ name = "rune-alloc"
 version = "0.1.0"
 
 [[package]]
+name = "rune-audio"
+version = "0.1.0"
+
+[[package]]
 name = "rune-codecs"
 version = "0.1.0"
 dependencies = [
@@ -434,6 +438,7 @@ dependencies = [
  "bytemuck",
  "js-sys",
  "libc",
+ "rune-audio",
  "rune-core",
  "rune-dbus",
  "rune-gpu",

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-rune = { path = "vendor/rune/crates/rune", default-features = true, features = ["native-file-dialog"] }
+rune = { path = "vendor/rune/crates/rune", default-features = true, features = ["native-file-dialog", "audio-decode"] }
 rune-deflate = { path = "vendor/rune/crates/rune-deflate" }
 rune-notify = { path = "vendor/rune/crates/rune-notify" }
 libloading = "0.9"

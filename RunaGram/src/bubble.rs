@@ -421,11 +421,14 @@ pub fn message_bubble_block(
                 .center()
                 .child(text("Кружок").font(type_::LABEL).color(t.text_secondary))
         };
-        let dur_lbl = msg
-            .duration
-            .filter(|d| *d > 0)
-            .map(|d| format!("{:02}:{:02}", d / 60, d % 60))
-            .unwrap_or_else(|| "0:00".into());
+        let total_s = msg.duration.unwrap_or(0).max(0) as f64;
+        let rem_s = if let Some(p) = s.media.inline_videos.get(&msg_id) {
+            let dur = p.duration().unwrap_or(total_s);
+            (dur - p.time()).max(0.0).ceil() as i32
+        } else {
+            total_s as i32
+        };
+        let dur_lbl = format!("{:02}:{:02}", rem_s / 60, rem_s % 60);
         let note_el = el()
             .key(format!("video-note-{msg_id}"))
             .size(size, size)
@@ -593,7 +596,9 @@ pub fn message_bubble_block(
             s.media
                 .active_voice
                 .as_ref()
-                .map(|(_, _, p)| p.time() as i32)
+                .map(|(_, _, p)| {
+                    (p.frame_position() as f64 / p.sample_rate().max(1) as f64) as i32
+                })
                 .unwrap_or(0)
         } else {
             0
@@ -1254,6 +1259,17 @@ fn video_preview_block(s: &State, chat_id: i64, msg: &ChatMessage) -> El {
     } else {
         meta_lbl
     };
+    let pill_lbl = if let Some(p) = s.media.inline_videos.get(&msg_id) {
+        let total_s = msg.duration.unwrap_or(0).max(0) as f64;
+        let dur = p.duration().unwrap_or(total_s);
+        let rem = (dur - p.time()).max(0.0).ceil() as i32;
+        format!("{:02}:{:02}", rem / 60, rem % 60)
+    } else {
+        msg.duration
+            .filter(|d| *d > 0)
+            .map(|d| format!("{:02}:{:02}", d / 60, d % 60))
+            .unwrap_or_else(|| "Видео".into())
+    };
     el()
         .key(format!("video-preview-{msg_id}"))
         .size(pw, ph)
@@ -1277,14 +1293,9 @@ fn video_preview_block(s: &State, chat_id: i64, msg: &ChatMessage) -> El {
                 .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x8A))
                 .center()
                 .child(
-                    text(
-                        msg.duration
-                            .filter(|d| *d > 0)
-                            .map(|d| format!("{:02}:{:02}", d / 60, d % 60))
-                            .unwrap_or_else(|| "Видео".into()),
-                    )
-                    .font(TextStyle::new(11.0, 600.0))
-                    .color(Color::WHITE),
+                    text(pill_lbl)
+                        .font(TextStyle::new(11.0, 600.0))
+                        .color(Color::WHITE),
                 ),
         )
 }

@@ -6,7 +6,15 @@ impl State {
     pub fn select_chat(&mut self, chat_id: i64) {
         self.chat.selected_chat = Some(chat_id);
         self.chat.selected_msg = None;
+        self.profile.open = false;
         self.profile.selected_gift = None;
+        self.profile.rating_modal_open = false;
+        self.profile.playlist_open = false;
+        self.profile.gram_card_open = false;
+        for (_, p) in self.media.inline_videos.drain() {
+            p.pause();
+        }
+        self.sync_inline_videos_for_chat(chat_id);
         self.media.lottie.trim_unused();
         self.chat.reply_to = None;
         self.chat.editing = None;
@@ -343,6 +351,7 @@ impl State {
             tx.scroll_to_bottom("messages");
             tx.launch_rising("attach-btn", format!("msg-{tid}"), 18.0);
             self.chat.composer = TextEdit::new("");
+            tx.focus("composer-input", false);
         }
     }
 
@@ -425,6 +434,7 @@ impl State {
             }
         }
         self.chat.composer = TextEdit::new("");
+        tx.focus("composer-input", false);
     }
 
     pub fn open_channel_comments(&mut self, chat_id: i64, post_message_id: i64) {

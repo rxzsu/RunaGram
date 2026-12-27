@@ -996,6 +996,12 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                     v.as_i64()
                                         .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
                                 });
+                            let ton_wallet_address = val
+                                .get("ton_wallet_card")
+                                .and_then(|w| w.get("address"))
+                                .and_then(|v| v.as_str())
+                                .filter(|s| !s.is_empty())
+                                .map(String::from);
                             let first_audio = val
                                 .get("first_profile_audio")
                                 .and_then(parse_profile_audio);
@@ -1013,6 +1019,7 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                     pending_rating,
                                     pending_rating_date,
                                     ton_wallet_gram_amount,
+                                    ton_wallet_address,
                                     first_audio,
                                 },
                             });
@@ -1852,6 +1859,12 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                         }
                     }
                     Some("chat") => {
+                        if val.get("@extra").and_then(|v| v.as_str()) == Some("openprofile")
+                            && let Some(chat_id) = val.get("id").and_then(|v| v.as_i64())
+                            && chat_id != 0
+                        {
+                            events.push(TdEvent::PublicChatResolved { chat_id });
+                        }
                         if let Some(chat_id) = val
                             .get("@extra")
                             .and_then(|v| v.as_str())
@@ -2138,6 +2151,9 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                 .unwrap_or("TDLib error")
                                 .to_string();
                             eprintln!("[TDLib] error: {msg}");
+                            if extra == Some("openprofile") {
+                                events.push(TdEvent::ProfileResolveFailed { message: msg.clone() });
+                            }
                             if matches!(extra, Some("logout" | "delete_account")) {
                                 events.push(TdEvent::AuthActionFailed);
                             }
@@ -2539,7 +2555,41 @@ fn parse_profile_audio(val: &Value) -> Option<ProfileAudioItem> {
         .and_then(|f| f.get("id"))
         .and_then(|v| v.as_i64())
         .map(|id| id as i32);
+    let file_size = audio_file
+        .and_then(|f| {
+            f.get("size")
+                .and_then(|v| v.as_i64())
+                .filter(|&n| n > 0)
+                .or_else(|| f.get("expected_size").and_then(|v| v.as_i64()))
+        })
+        .filter(|&n| n > 0);
     let local_path = audio_file
+        .and_then(|f| f.get("local"))
+        .and_then(|l| {
+            let done = l
+                .get("is_downloading_completed")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let p = l.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            if done && !p.is_empty() {
+                Some(PathBuf::from(p))
+            } else {
+                None
+            }
+        });
+    let cover_file = val
+        .get("album_cover_thumbnail")
+        .or_else(|| {
+            val.get("external_album_covers")
+                .and_then(|a| a.as_array())
+                .and_then(|arr| arr.first())
+        })
+        .and_then(|th| th.get("file"));
+    let cover_file_id = cover_file
+        .and_then(|f| f.get("id"))
+        .and_then(|v| v.as_i64())
+        .map(|id| id as i32);
+    let cover_path = cover_file
         .and_then(|f| f.get("local"))
         .and_then(|l| {
             let done = l
@@ -2562,7 +2612,10 @@ fn parse_profile_audio(val: &Value) -> Option<ProfileAudioItem> {
         file_name,
         duration,
         file_id,
+        file_size,
         local_path,
+        cover_file_id,
+        cover_path,
     })
 }
 

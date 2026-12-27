@@ -1,6 +1,47 @@
 use super::*;
 use rune::open_path;
 
+fn open_audio_clip_player(
+    path: &std::path::Path,
+    waker: Option<rune::Waker>,
+) -> Option<rune::AudioClipPlayer> {
+    let ext_hint = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| if e.eq_ignore_ascii_case("oga") { "ogg" } else { e });
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("[audio] read failed {}: {e}", path.display());
+            return None;
+        }
+    };
+    let clip = match rune::AudioClip::decode_with_hint(bytes, ext_hint, rune::AudioTrim::Auto) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("[audio] decode failed {}: {e}", path.display());
+            return None;
+        }
+    };
+    let player = match rune::AudioClipPlayer::open(clip) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("[audio] open failed {}: {e}", path.display());
+            return None;
+        }
+    };
+    player.set_muted(false);
+    player.set_volume(1.0);
+    if let Some(w) = waker {
+        player.set_waker(w);
+    }
+    Some(player)
+}
+
+fn clip_time_secs(p: &rune::AudioClipPlayer) -> f64 {
+    p.frame_position() as f64 / p.sample_rate().max(1) as f64
+}
+
 impl State {
     pub fn toggle_voice_note(&mut self, chat_id: i64, msg_id: i64) {
         let info = self
@@ -26,35 +67,19 @@ impl State {
         if let Some((_, _, old)) = self.media.active_voice.take() {
             old.pause();
         }
+        if let Some((_, _, old)) = self.media.active_audio.take() {
+            old.pause();
+        }
         if let Some(path) = path_opt
             && path.exists()
         {
-            // Windows Media Foundation rejects `.oga` by extension; alias it to `.ogg` (hardlink or copy).
-            let play_path = if path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("oga"))
-            {
-                let ogg = path.with_extension("ogg");
-                if !ogg.exists() {
-                    if std::fs::hard_link(&path, &ogg).is_err() {
-                        let _ = std::fs::copy(&path, &ogg);
-                    }
-                }
-                if ogg.exists() { ogg } else { path.clone() }
-            } else {
-                path.clone()
-            };
-            eprintln!("[voice] play msg={msg_id} path={}", play_path.display());
-            let p = rune::Player::file(&play_path);
-            let rate = self.media.voice_rates.get(&msg_id).copied().unwrap_or(1.0);
-            p.set_rate(rate);
-            p.set_muted(false);
-            if let Some(w) = self.td_waker.clone() {
-                p.set_waker(w);
+            eprintln!("[voice] play msg={msg_id} path={}", path.display());
+            if let Some(p) = open_audio_clip_player(&path, self.td_waker.clone()) {
+                let rate = self.media.voice_rates.get(&msg_id).copied().unwrap_or(1.0);
+                p.set_rate(rate);
+                p.play();
+                self.media.active_voice = Some((chat_id, msg_id, p));
             }
-            p.play();
-            self.media.active_voice = Some((chat_id, msg_id, p));
         } else if let Some(fid) = fid_opt
             && fid != 0
         {
@@ -71,11 +96,131 @@ impl State {
             return (false, false);
         };
         let playing = p.is_playing();
-        let dur = p.duration().unwrap_or(0.0);
-        let cur = p.time();
+        let dur = p.duration().as_secs_f64();
+        let cur = clip_time_secs(p);
         if !playing && dur > 0.1 && cur >= dur - 0.15 {
             self.media.active_voice = None;
             return (true, false);
+        }
+        (playing, playing)
+    }
+
+    pub fn play_profile_audio(&mut self, user_id: i64, idx: usize) {
+        let info = self
+            .profile
+            .profile_audios
+            .get(&user_id)
+            .and_then(|list| list.get(idx))
+            .map(|a| (a.file_id, a.local_path.clone()));
+        let Some((fid_opt, path_opt)) = info else {
+            return;
+        };
+        if let Some((uid, i, p)) = &self.media.active_audio
+            && *uid == user_id
+            && *i == idx
+        {
+            if p.is_playing() {
+                p.pause();
+            } else {
+                p.play();
+            }
+            return;
+        }
+        if let Some((_, _, old)) = self.media.active_voice.take() {
+            old.pause();
+        }
+        if let Some((_, _, old)) = self.media.active_audio.take() {
+            old.pause();
+        }
+        if let Some(path) = path_opt
+            && path.exists()
+        {
+            eprintln!("[audio] play uid={user_id} idx={idx} path={}", path.display());
+            if let Some(p) = open_audio_clip_player(&path, self.td_waker.clone()) {
+                p.play();
+                self.media.active_audio = Some((user_id, idx, p));
+                self.media.pending_audio_play = None;
+            }
+        } else if let Some(fid) = fid_opt
+            && fid != 0
+        {
+            self.media.pending_audio_play = Some((user_id, idx, fid));
+            self.request_file(fid, 30);
+        }
+    }
+
+    pub fn toggle_audio_play_pause(&mut self) {
+        if let Some((_, _, p)) = &self.media.active_audio {
+            if p.is_playing() {
+                p.pause();
+            } else {
+                p.play();
+            }
+        }
+    }
+
+    pub fn stop_audio(&mut self) {
+        if let Some((_, _, p)) = self.media.active_audio.take() {
+            p.pause();
+        }
+        self.media.pending_audio_play = None;
+    }
+
+    pub fn audio_seek_frac(&mut self, frac: f64) {
+        if let Some((_, _, p)) = &self.media.active_audio {
+            let dur = p.duration().as_secs_f64();
+            if dur > 0.1 {
+                p.seek(std::time::Duration::from_secs_f64(dur * frac.clamp(0.0, 1.0)));
+            }
+        }
+    }
+
+    pub fn audio_step(&mut self, delta: isize) {
+        let Some((uid, cur_idx, _)) = &self.media.active_audio else {
+            return;
+        };
+        let uid = *uid;
+        let cur_idx = *cur_idx;
+        let len = self
+            .profile
+            .profile_audios
+            .get(&uid)
+            .map(|l| l.len())
+            .unwrap_or(0);
+        if len == 0 {
+            return;
+        }
+        let next_idx = if self.media.audio_shuffle && len > 1 {
+            let seed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos() as usize)
+                .unwrap_or(1);
+            let mut pick = seed % len;
+            if pick == cur_idx {
+                pick = (pick + 1) % len;
+            }
+            pick
+        } else {
+            ((cur_idx as isize + delta).rem_euclid(len as isize)) as usize
+        };
+        self.play_profile_audio(uid, next_idx);
+    }
+
+    pub fn poll_audio(&mut self) -> (bool, bool) {
+        let Some((_, _, p)) = &self.media.active_audio else {
+            return (false, false);
+        };
+        let playing = p.is_playing();
+        let dur = p.duration().as_secs_f64();
+        let cur = clip_time_secs(p);
+        if !playing && dur > 0.1 && cur >= dur - 0.25 {
+            if self.media.audio_repeat {
+                p.seek(std::time::Duration::ZERO);
+                p.play();
+                return (true, true);
+            }
+            self.audio_step(1);
+            return (true, true);
         }
         (playing, playing)
     }
@@ -116,6 +261,38 @@ impl State {
         }
         p.play();
         self.media.inline_videos.insert(msg_id, p);
+    }
+
+    pub fn sync_inline_videos_for_chat(&mut self, chat_id: i64) {
+        const MAX_INLINE_VIDEOS: usize = 4;
+        let candidates: Vec<(i64, std::path::PathBuf)> = self
+            .chat
+            .messages
+            .get(&chat_id)
+            .map(|list| {
+                list.iter()
+                    .rev()
+                    .filter(|m| {
+                        matches!(
+                            m.media_kind.as_deref(),
+                            Some("video" | "video_note" | "gif")
+                        )
+                    })
+                    .filter_map(|m| {
+                        let p = m.video_path.as_ref()?;
+                        if p.exists() {
+                            Some((m.id, p.clone()))
+                        } else {
+                            None
+                        }
+                    })
+                    .take(MAX_INLINE_VIDEOS)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for (mid, path) in candidates {
+            self.ensure_inline_video(mid, &path);
+        }
     }
 
     pub fn open_document(&mut self, file_id: Option<i32>, path: Option<PathBuf>) {
@@ -346,8 +523,9 @@ impl State {
     }
 
     pub fn poll_video(&mut self) -> (bool, bool) {
+        let inline_playing = self.media.inline_videos.values().any(|p| p.is_playing());
         let Some(v) = self.video_overlay.as_ref() else {
-            return (false, false);
+            return (inline_playing, inline_playing);
         };
         let Some(p) = &v.player else {
             return (false, false);

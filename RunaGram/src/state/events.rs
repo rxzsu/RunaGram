@@ -14,6 +14,38 @@ impl State {
         if need_avatar {
             self.media.images.request(path.clone(), true);
         }
+        let mut need_cover = false;
+        for list in self.profile.profile_audios.values_mut() {
+            for a in list.iter_mut() {
+                if a.file_id == Some(file_id) {
+                    a.local_path = Some(path.clone());
+                }
+                if a.cover_file_id == Some(file_id) {
+                    a.cover_path = Some(path.clone());
+                    need_cover = true;
+                }
+            }
+        }
+        for p in self.profile.user_full_profiles.values_mut() {
+            if let Some(a) = p.first_audio.as_mut() {
+                if a.file_id == Some(file_id) {
+                    a.local_path = Some(path.clone());
+                }
+                if a.cover_file_id == Some(file_id) {
+                    a.cover_path = Some(path.clone());
+                    need_cover = true;
+                }
+            }
+        }
+        if need_cover {
+            self.media.images.request(path.clone(), true);
+        }
+        if let Some((uid, idx, fid)) = self.media.pending_audio_play
+            && fid == file_id
+        {
+            self.media.pending_audio_play = None;
+            self.play_profile_audio(uid, idx);
+        }
         if self
             .settings
             .me
@@ -372,14 +404,14 @@ impl State {
                 }
             }
             TdEvent::UserProfileAudios { user_id, audios } => {
-                if let Some(td) = &self.td {
-                    for a in &audios {
-                        if a.local_path.is_none()
-                            && let Some(fid) = a.file_id
-                            && self.media.requested_files.insert(fid)
-                        {
-                            td.download_file(fid, 10);
-                        }
+                for a in &audios {
+                    if let Some(cp) = &a.cover_path {
+                        self.media.images.request(cp.clone(), true);
+                    } else if let Some(cid) = a.cover_file_id
+                        && self.media.requested_files.insert(cid)
+                        && let Some(td) = &self.td
+                    {
+                        td.download_file(cid, 16);
                     }
                 }
                 self.profile.profile_audios.insert(user_id, audios);
@@ -392,6 +424,17 @@ impl State {
                 self.profile
                     .user_emoji_status_bg
                     .insert(user_id, (center_rgb, edge_rgb));
+            }
+            TdEvent::PublicChatResolved { chat_id } => {
+                self.profile.chat_status.clear();
+                self.select_chat(chat_id);
+                self.profile.open = true;
+                self.request_profile_data(chat_id);
+            }
+            TdEvent::ProfileResolveFailed { message } => {
+                eprintln!("[profile] resolve failed: {message}");
+                self.profile.chat_status =
+                    "Такого пользователя или канала не существует".into();
             }
             TdEvent::GroupFullInfo { chat_id, info } => {
                 if !self.profile.group_desc_dirty {
@@ -547,6 +590,9 @@ impl State {
                     self.chat.history_exhausted.insert(chat_id);
                 }
                 self.merge_messages(chat_id, messages);
+                if self.chat.selected_chat == Some(chat_id) {
+                    self.sync_inline_videos_for_chat(chat_id);
+                }
                 if let Some(list) = self.chat.messages.get(&chat_id).cloned() {
                     for m in list.iter().rev().take(40) {
                         self.prefetch_animated_emojis_for_message(m);
@@ -690,6 +736,9 @@ impl State {
                 messages,
             } => {
                 self.merge_messages(chat_id, messages);
+                if self.chat.selected_chat == Some(chat_id) {
+                    self.sync_inline_videos_for_chat(chat_id);
+                }
                 if let Some(list) = self.chat.messages.get(&chat_id).cloned() {
                     for m in list.iter().rev().take(40) {
                         self.prefetch_animated_emojis_for_message(m);

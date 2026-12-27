@@ -111,6 +111,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.profile.rating_modal_open {
         body_stack = body_stack.child(overlays::rating_modal(s, t));
     }
+    if s.profile.gram_card_open {
+        body_stack = body_stack.child(overlays::gram_card_modal(s, t));
+    }
     if s.settings.wallet_open {
         body_stack = body_stack.child(overlays::wallet_modal(s, t));
     }
@@ -225,6 +228,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     s.chat.chat_search_last_query.clear();
                     return true;
                 }
+                if s.profile.gram_card_open {
+                    s.profile.gram_card_open = false;
+                    return true;
+                }
                 if s.profile.rating_modal_open {
                     s.profile.rating_modal_open = false;
                     return true;
@@ -253,6 +260,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             cx.is_maximized(),
             active_title,
         ))
+        .child(
+            if let Some(bar) = overlays::audio_mini_player(s, t) {
+                bar
+            } else {
+                el().size(0.0, 0.0)
+            },
+        )
         .child(body_stack)
         .on_key(|s: &mut State, ev: &KeyEvent, _tx: &mut Tx| {
             if ev.key == Key::Escape {
@@ -332,6 +346,11 @@ fn main() {
         changed |= voice_changed;
         if voice_wake {
             tx.wake_after(std::time::Duration::from_millis(100));
+        }
+        let (audio_changed, audio_wake) = s.poll_audio();
+        changed |= audio_changed;
+        if audio_wake {
+            tx.wake_after(std::time::Duration::from_millis(200));
         }
         // Step twinkling spoiler particles smoothly when the open chat contains an unrevealed spoiler.
         if let Some(chat_id) = s.chat.selected_chat

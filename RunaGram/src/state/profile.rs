@@ -61,4 +61,16 @@ impl State {
         }
         self.profile.open = true;
     }
+
+    pub fn open_profile_by_username(&mut self, username: &str) {
+        let clean = username.trim_start_matches('@');
+        if clean.is_empty() {
+            return;
+        }
+        eprintln!("[profile] resolve @{clean}");
+        self.profile.chat_status = format!("Поиск @{clean}…");
+        if let Some(td) = &self.td {
+            td.search_public_chat_open_profile(clean);
+        }
+    }
 }

@@ -279,13 +279,21 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         hero_pills = hero_pills.child(
             row()
                 .key("profile-gram-pill")
+                .role("button")
+                .label(format!("Баланс: {formatted_gram} GRAM"))
                 .h(26.0)
                 .px(10.0)
                 .gap(4.0)
                 .radius(13.0)
                 .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
                 .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                .press_scale(0.96)
+                .motion(motion::SNAPPY)
                 .center_y()
+                .on_press(|s: &mut State| {
+                    s.profile.gram_card_open = true;
+                })
                 .child(
                     text("Баланс:")
                         .font(TextStyle::new(11.5, 400.0))
@@ -369,6 +377,54 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         .px(24.0)
         .pt(16.0)
         .pb(32.0);
+
+    if !s.profile.chat_status.is_empty() {
+        let is_err = s.profile.chat_status.contains("не существует")
+            || s.profile.chat_status.starts_with("Ошибка");
+        content = content.child(
+            row()
+                .key("profile-status-banner")
+                .w_full()
+                .px(14.0)
+                .py(10.0)
+                .radius(10.0)
+                .fill(if is_err {
+                    Color::srgba_u8(0xE5, 0x48, 0x4D, 0x1E)
+                } else {
+                    tg_blue().alpha(0.16)
+                })
+                .border(
+                    1.0,
+                    if is_err {
+                        Color::srgba_u8(0xE5, 0x48, 0x4D, 0x40)
+                    } else {
+                        tg_blue().alpha(0.35)
+                    },
+                )
+                .center_y()
+                .justify_between()
+                .child(
+                    text(s.profile.chat_status.clone())
+                        .font(TextStyle::new(12.5, 500.0))
+                        .color(if is_err {
+                            Color::srgb_u8(0xFF, 0x8F, 0x8F)
+                        } else {
+                            Color::srgb_u8(0xD8, 0xEE, 0xFF)
+                        }),
+                )
+                .child(
+                    el().key("profile-status-close")
+                        .role("button")
+                        .label("Скрыть уведомление")
+                        .size(22.0, 22.0)
+                        .radius(11.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                        .center()
+                        .on_press(|s: &mut State| s.profile.chat_status.clear())
+                        .child(text("✕").font(TextStyle::new(11.0, 600.0)).color(t.text_secondary)),
+                ),
+        );
+    }
 
     if let Some(pcid) = user_full.and_then(|u| u.personal_chat_id)
         && let Some(ch) = s.sidebar.chats.get(&pcid)
@@ -476,13 +532,12 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     }
 
     if !bio.is_empty() {
-        content = content.child(info_card(
+        content = content.child(bio_info_card(
             "profile-info-bio",
             if is_group { "Описание" } else { "О себе" },
             bio,
             info_icon(t.text_secondary),
             t,
-            false,
         ));
     }
     if !phone.is_empty() {
@@ -537,7 +592,6 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                 );
             for (idx, n) in names.iter().enumerate() {
                 let copy_u = format!("@{n}");
-                let copied_msg = format!("@{n} скопирован");
                 let label_u = if idx + 1 < names.len() {
                     format!("@{n},")
                 } else {
@@ -549,9 +603,8 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                         .label(format!("NFT юзернейм @{n}"))
                         .hover(tg_blue().alpha(0.14))
                         .radius(4.0)
-                        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                            s.profile.chat_status = copied_msg.clone();
-                            let _ = tx.copy(&copy_u);
+                        .on_press(move |s: &mut State, _tx: &mut rune::Tx| {
+                            s.open_profile_by_username(&copy_u);
                         })
                         .child(
                             text(label_u)
@@ -1324,6 +1377,86 @@ fn member_row(s: &State, t: Theme, user_id: i64, role: &str) -> El {
         r = r.child(text(role_lbl).font(type_::LABEL).color(role_col));
     }
     r
+}
+
+fn bio_info_card(key: &'static str, label: &str, value: &str, icon: El, t: Theme) -> El {
+    let mut lines_col = col().w_full().min_w(0.0).gap(2.0);
+    for (li, line) in value.split('\n').enumerate() {
+        let mut flow = row().w_full().gap(4.0).flex_wrap().center_y();
+        let mut buf = String::new();
+        let flush_buf = |flow: El, buf: &mut String| {
+            if !buf.is_empty() {
+                let s = std::mem::take(buf);
+                flow.child(text(s).font(type_::BODY).color(t.text))
+            } else {
+                flow
+            }
+        };
+        for (ti, tok) in line.split(' ').enumerate() {
+            if tok.is_empty() {
+                continue;
+            }
+            let stripped =
+                tok.trim_end_matches(|c: char| matches!(c, ',' | '.' | ';' | ':' | ')' | ']'));
+            let trail = &tok[stripped.len()..];
+            if stripped.starts_with('@')
+                && stripped.len() > 2
+                && stripped[1..]
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                flow = flush_buf(flow, &mut buf);
+                let uname = stripped.to_string();
+                let uname_click = uname.clone();
+                flow = flow.child(
+                    el().key(format!("bio-m-{li}-{ti}-{uname}"))
+                        .role("button")
+                        .label(format!("Открыть профиль {uname}"))
+                        .hover(tg_blue().alpha(0.18))
+                        .radius(4.0)
+                        .on_press(move |s: &mut State| {
+                            s.open_profile_by_username(&uname_click);
+                        })
+                        .child(text(uname).font(type_::BODY).color(tg_blue())),
+                );
+                if !trail.is_empty() {
+                    flow = flow.child(text(trail.to_string()).font(type_::BODY).color(t.text));
+                }
+            } else {
+                if !buf.is_empty() {
+                    buf.push(' ');
+                }
+                buf.push_str(tok);
+            }
+        }
+        flow = flush_buf(flow, &mut buf);
+        lines_col = lines_col.child(flow);
+    }
+    row()
+        .key(key)
+        .w_full()
+        .min_w(0.0)
+        .px(16.0)
+        .py(12.0)
+        .gap(16.0)
+        .radius(10.0)
+        .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05))
+        .center_y()
+        .child(icon)
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(2.0)
+                .child(lines_col)
+                .child(
+                    text(label.to_string())
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                ),
+        )
 }
 
 fn info_card(key: &'static str, label: &str, value: &str, icon: El, t: Theme, accent: bool) -> El {

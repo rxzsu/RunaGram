@@ -807,6 +807,18 @@ impl TdClient {
         }));
     }
 
+    pub fn search_public_chat_open_profile(&self, username: &str) {
+        let clean = username.trim_start_matches('@');
+        if clean.is_empty() {
+            return;
+        }
+        self.send_json(json!({
+            "@type": "searchPublicChat",
+            "@extra": "openprofile",
+            "username": clean
+        }));
+    }
+
     pub fn get_chat(&self, chat_id: i64) {
         self.send_json(json!({
             "@type": "getChat",
@@ -955,7 +967,13 @@ impl TdClient {
         let content = if is_image {
             json!({
                 "@type": "inputMessagePhoto",
-                "photo": { "@type": "inputFileLocal", "path": path },
+                "photo": {
+                    "@type": "inputPhoto",
+                    "photo": { "@type": "inputFileLocal", "path": path },
+                    "added_sticker_file_ids": [],
+                    "width": 0,
+                    "height": 0
+                },
                 "caption": { "@type": "formattedText", "text": caption },
                 "show_caption_above_media": false,
                 "has_spoiler": false
@@ -980,7 +998,11 @@ impl TdClient {
         } else {
             json!({
                 "@type": "inputMessageDocument",
-                "document": { "@type": "inputFileLocal", "path": path },
+                "document": {
+                    "@type": "inputDocument",
+                    "document": { "@type": "inputFileLocal", "path": path },
+                    "disable_content_type_detection": false
+                },
                 "caption": { "@type": "formattedText", "text": caption }
             })
         };
