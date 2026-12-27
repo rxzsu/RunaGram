@@ -503,6 +503,41 @@ pub struct TextEntity {
     pub kind: EntityKind,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct WalletStateInfo {
+    pub address: String,
+    pub gram_amount: i64,
+    pub is_being_created: bool,
+    pub is_backup_enabled: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct WalletTxItem {
+    pub id: String,
+    pub date: i64,
+    pub peer: String,
+    pub amount: i64,
+    pub kind: String,
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct WalletStakingInfo {
+    pub annual_rate: f64,
+    pub staked_amount: i64,
+    pub expected_monthly: i64,
+    pub total_profit: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct WalletNftItem {
+    pub address: String,
+    pub name: String,
+    pub description: String,
+    pub thumb_file_id: Option<i32>,
+    pub thumb_path: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone)]
 pub struct InstalledBackground {
     pub id: i64,
@@ -756,6 +791,18 @@ pub enum TdEvent {
         message_id: i64,
         thread_id: i64,
         messages: Vec<ChatMessage>,
+    },
+    TonWalletState(WalletStateInfo),
+    TonWalletTransactions {
+        gram_amount: i64,
+        txs: Vec<WalletTxItem>,
+    },
+    TonWalletStaking(WalletStakingInfo),
+    TonWalletNfts(Vec<WalletNftItem>),
+    CollectibleUsernames {
+        is_user: bool,
+        id: i64,
+        names: Vec<String>,
     },
     BoolOption {
         name: String,

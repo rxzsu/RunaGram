@@ -70,41 +70,23 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                 .justify_between()
                 .child(account_header_btn(s, t))
                 .child(
-                    row()
-                        .gap(6.0)
-                        .center_y()
+                    el().key("sidebar-menu-btn")
+                        .role("button")
+                        .label("Меню")
+                        .size(34.0, 34.0)
+                        .radius(17.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                        .press_scale(0.92)
+                        .motion(motion::SNAPPY)
+                        .center()
+                        .on_press(|s: &mut State| s.accounts_open = !s.accounts_open)
                         .child(
-                            el().key("saved-messages-btn")
-                                .role("button")
-                                .label("Избранное")
-                                .size(28.0, 28.0)
-                                .radius(14.0)
-                                .fill(t.card)
-                                .hover(tg_blue().alpha(0.24))
-                                .press_scale(0.92)
-                                .motion(motion::SNAPPY)
-                                .center()
-                                .child(
-                                    text("★")
-                                        .font(rune::TextStyle::new(13.0, 600.0))
-                                        .color(tg_blue()),
-                                )
-                                .on_press(|s: &mut State| s.open_saved_messages()),
-                        )
-                        .child(
-                            el().key("settings-open-btn")
-                                .role("button")
-                                .label("Настройки")
-                                .px(10.0)
-                                .h(28.0)
-                                .radius(14.0)
-                                .fill(t.card)
-                                .hover(t.control_off)
-                                .press_scale(0.94)
-                                .motion(motion::SNAPPY)
-                                .center()
-                                .child(text("Настройки").font(type_::LABEL).color(t.text_secondary))
-                                .on_press(|s: &mut State| s.open_settings(SettingsTab::Root)),
+                            el().size(18.0, 18.0).shape(
+                                Shape::new()
+                                    .stroke_svg("M3.0 5.0 L15.0 5.0", 1.7, LineCap::Round, t.text_secondary)
+                                    .stroke_svg("M3.0 9.0 L15.0 9.0", 1.7, LineCap::Round, t.text_secondary)
+                                    .stroke_svg("M3.0 13.0 L15.0 13.0", 1.7, LineCap::Round, t.text_secondary),
+                            ),
                         ),
                 ),
         )

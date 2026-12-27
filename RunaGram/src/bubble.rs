@@ -605,11 +605,7 @@ pub fn message_bubble_block(
         } else {
             0.0
         };
-        let rate = if s.media.voice_rate > 0.1 {
-            s.media.voice_rate
-        } else {
-            1.0
-        };
+        let rate = s.media.voice_rates.get(&msg_id).copied().unwrap_or(1.0);
         let rate_lbl = if (rate - 1.5).abs() < 0.05 {
             "1.5×"
         } else if (rate - 2.0).abs() < 0.05 {
@@ -676,7 +672,7 @@ pub fn message_bubble_block(
             .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
             .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x26))
             .center()
-            .on_press(|s: &mut State| s.cycle_voice_speed())
+            .on_press(move |s: &mut State| s.cycle_voice_speed(msg_id))
             .child(
                 text(rate_lbl)
                     .font(TextStyle::new(10.0, 600.0))

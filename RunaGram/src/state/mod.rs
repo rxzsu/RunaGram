@@ -191,6 +191,8 @@ pub struct ProfileState {
     pub user_bios: HashMap<i64, String>,
     pub user_names: HashMap<i64, String>,
     pub user_identities: HashMap<i64, (String, String)>,
+    pub user_collectibles: HashMap<i64, Vec<String>>,
+    pub group_collectibles: HashMap<i64, Vec<String>>,
     pub user_full_profiles: HashMap<i64, UserFullProfile>,
     pub group_full_profiles: HashMap<i64, GroupFullProfile>,
     pub group_meta: HashMap<i64, GroupMeta>,
@@ -232,7 +234,8 @@ pub struct MediaState {
     pub upload_progress: HashMap<i32, f32>,
     pub inline_videos: HashMap<i64, rune::Player>,
     pub active_voice: Option<(i64, i64, rune::Player)>,
-    pub voice_rate: f32,
+    pub pending_voice_play: Option<(i64, i64, i32)>,
+    pub voice_rates: HashMap<i64, f32>,
     pub custom_emoji_files: HashMap<i64, i32>,
     pub custom_emoji_paths: HashMap<i64, PathBuf>,
     pub custom_emoji_requested: HashSet<i64>,
@@ -361,6 +364,17 @@ pub struct SettingsState {
     pub custom_accents: Vec<AccentSwatch>,
     pub confirm: Option<SettingsConfirm>,
     pub delete_password: TextEdit,
+    pub wallet_open: bool,
+    pub wallet_mode: u8, // 0 = overview, 1 = deposit, 2 = send
+    pub wallet_tab: u8,  // 0 = transactions, 1 = collections
+    pub wallet_send_to: TextEdit,
+    pub wallet_send_amount: TextEdit,
+    pub wallet_send_comment: TextEdit,
+    pub wallet_send_status: String,
+    pub wallet_state: Option<crate::tdlib::WalletStateInfo>,
+    pub wallet_txs: Vec<crate::tdlib::WalletTxItem>,
+    pub wallet_staking: Option<crate::tdlib::WalletStakingInfo>,
+    pub wallet_nfts: Vec<crate::tdlib::WalletNftItem>,
 }
 
 impl Default for SettingsState {
@@ -405,6 +419,17 @@ impl Default for SettingsState {
             custom_accents: Vec::new(),
             confirm: None,
             delete_password: TextEdit::new(""),
+            wallet_open: false,
+            wallet_mode: 0,
+            wallet_tab: 0,
+            wallet_send_to: TextEdit::new(""),
+            wallet_send_amount: TextEdit::new(""),
+            wallet_send_comment: TextEdit::new(""),
+            wallet_send_status: String::new(),
+            wallet_state: None,
+            wallet_txs: Vec::new(),
+            wallet_staking: None,
+            wallet_nfts: Vec::new(),
         }
     }
 }

@@ -71,6 +71,12 @@ impl State {
                 }
             }
         }
+        for nft in &mut self.settings.wallet_nfts {
+            if nft.thumb_file_id == Some(file_id) {
+                nft.thumb_path = Some(path.clone());
+                self.media.images.request(path.clone(), true);
+            }
+        }
         for list in self.profile.profile_tab_items.values_mut() {
             for msg in list.iter_mut() {
                 if msg.photo_file_id == Some(file_id) {
@@ -111,6 +117,12 @@ impl State {
         for cid in matched_wp_chats {
             self.media.chat_wallpaper_paths.insert(cid, path.clone());
             self.media.images.request(path.clone(), false);
+        }
+        if let Some((cid, mid, pending_fid)) = self.media.pending_voice_play
+            && pending_fid == file_id
+        {
+            self.media.pending_voice_play = None;
+            self.toggle_voice_note(cid, mid);
         }
         let matched_custom: Vec<i64> = self
             .media
@@ -197,6 +209,8 @@ impl State {
                         td.load_chats(50);
                         td.get_me();
                         td.get_installed_backgrounds(true);
+                        td.load_ton_wallet_state();
+                        td.get_ton_transactions(20);
                     }
                 }
                 AuthStateEvent::Closed => {
@@ -867,6 +881,44 @@ impl State {
                     *list = messages;
                 }
             }
+            TdEvent::TonWalletState(ws) => {
+                self.settings.wallet_state = Some(ws);
+            }
+            TdEvent::TonWalletTransactions { gram_amount, txs } => {
+                if let Some(ws) = self.settings.wallet_state.as_mut() {
+                    ws.gram_amount = gram_amount;
+                } else {
+                    self.settings.wallet_state = Some(crate::tdlib::WalletStateInfo {
+                        gram_amount,
+                        ..Default::default()
+                    });
+                }
+                self.settings.wallet_txs = txs;
+            }
+            TdEvent::TonWalletStaking(st) => {
+                self.settings.wallet_staking = Some(st);
+            }
+            TdEvent::TonWalletNfts(mut nfts) => {
+                let mut dl = Vec::new();
+                for n in &mut nfts {
+                    if let Some(p) = &n.thumb_path {
+                        self.media.images.request(p.clone(), true);
+                    } else if let Some(fid) = n.thumb_file_id {
+                        dl.push(fid);
+                    }
+                }
+                self.settings.wallet_nfts = nfts;
+                for fid in dl {
+                    self.request_file(fid, 10);
+                }
+            }
+            TdEvent::CollectibleUsernames { is_user, id, names } => {
+                if is_user {
+                    self.profile.user_collectibles.insert(id, names);
+                } else {
+                    self.profile.group_collectibles.insert(id, names);
+                }
+            }
             TdEvent::Error(err) => {
                 self.status_hint = err;
             }
@@ -899,6 +951,12 @@ impl State {
                 } else if let Some(fid) = msg.sticker_file_id {
                     to_download.push(fid);
                 }
+            }
+            if msg.media_kind.as_deref() == Some("voice")
+                && msg.voice_path.is_none()
+                && let Some(fid) = msg.voice_file_id
+            {
+                to_download.push(fid);
             }
             if !entry.iter().any(|m| m.id == msg.id) {
                 entry.push(msg);

@@ -255,6 +255,71 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             true,
         ));
     }
+    let collectibles: Option<&Vec<String>> = if let Some(uid) = chat.user_id {
+        s.profile.user_collectibles.get(&uid)
+    } else if let Some(sgid) = chat.supergroup_id {
+        s.profile.group_collectibles.get(&sgid)
+    } else {
+        None
+    };
+    if let Some(names) = collectibles
+        && !names.is_empty()
+    {
+        let mut pills = row().w_full().gap(6.0).wrap();
+        for n in names {
+            let copy_u = format!("@{n}");
+            pills = pills.child(
+                row()
+                    .key(format!("nft-uname-{n}"))
+                    .role("button")
+                    .label(format!("NFT юзернейм @{n}"))
+                    .px(10.0)
+                    .h(26.0)
+                    .gap(5.0)
+                    .radius(13.0)
+                    .fill(tg_blue().alpha(0.16))
+                    .border(1.0, tg_blue().alpha(0.4))
+                    .hover(tg_blue().alpha(0.26))
+                    .center_y()
+                    .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
+                        let _ = tx.copy(&copy_u);
+                    })
+                    .child(
+                        text(format!("@{n}"))
+                            .font(TextStyle::new(12.0, 600.0))
+                            .color(tg_blue()),
+                    )
+                    .child(
+                        el().px(4.0)
+                            .h(14.0)
+                            .radius(4.0)
+                            .fill(tg_blue().alpha(0.32))
+                            .center()
+                            .child(
+                                text("NFT")
+                                    .font(TextStyle::new(9.0, 700.0))
+                                    .color(Color::WHITE),
+                            ),
+                    ),
+            );
+        }
+        content = content.child(
+            col()
+                .w_full()
+                .max_w(780.0)
+                .px(14.0)
+                .py(10.0)
+                .gap(6.0)
+                .radius(10.0)
+                .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+                .child(
+                    text("Коллекционные юзернеймы (NFT)")
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                )
+                .child(pills),
+        );
+    }
     if !birthdate.is_empty() {
         content = content.child(info_card(
             "profile-info-birthdate",

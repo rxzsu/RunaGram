@@ -105,6 +105,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.profile.stats_open {
         body_stack = body_stack.child(overlays::channel_stats_modal(s, t));
     }
+    if s.settings.wallet_open {
+        body_stack = body_stack.child(overlays::wallet_modal(s, t));
+    }
     if s.video_overlay.is_some() {
         body_stack = body_stack.child(overlays::video_player_modal(s, t));
     }
@@ -187,6 +190,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 }
                 if s.profile.stats_open {
                     s.profile.stats_open = false;
+                    return true;
+                }
+                if s.settings.wallet_open {
+                    s.settings.wallet_open = false;
                     return true;
                 }
                 if s.chat.emoji_picker_open {
@@ -306,6 +313,11 @@ fn main() {
         changed |= video_changed;
         if video_wake {
             tx.wake_after(std::time::Duration::from_millis(33));
+        }
+        let (voice_changed, voice_wake) = s.poll_voice();
+        changed |= voice_changed;
+        if voice_wake {
+            tx.wake_after(std::time::Duration::from_millis(100));
         }
         // Step twinkling spoiler particles smoothly when the open chat contains an unrevealed spoiler.
         if let Some(chat_id) = s.chat.selected_chat

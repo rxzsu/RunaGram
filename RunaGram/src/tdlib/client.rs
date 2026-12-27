@@ -422,6 +422,47 @@ impl TdClient {
         }));
     }
 
+    pub fn load_ton_wallet_state(&self) {
+        self.send_json(json!({
+            "@type": "loadTonWalletState",
+            "@extra": "load_ton_wallet"
+        }));
+    }
+
+    pub fn get_ton_wallet_transactions(&self, limit: i32) {
+        self.send_json(json!({
+            "@type": "getTonWalletTransactions",
+            "offset": "",
+            "limit": limit,
+            "@extra": "ton_wallet_txs"
+        }));
+    }
+
+    pub fn get_ton_transactions(&self, limit: i32) {
+        self.send_json(json!({
+            "@type": "getTonTransactions",
+            "offset": "",
+            "limit": limit,
+            "@extra": "ton_txs"
+        }));
+    }
+
+    pub fn get_ton_wallet_staking_info(&self) {
+        self.send_json(json!({
+            "@type": "getTonWalletStakingInfo",
+            "@extra": "ton_staking"
+        }));
+    }
+
+    pub fn get_ton_wallet_nfts(&self, limit: i32) {
+        self.send_json(json!({
+            "@type": "getTonWalletNfts",
+            "offset": "",
+            "limit": limit,
+            "@extra": "ton_nfts"
+        }));
+    }
+
     pub fn get_chat_event_log(&self, chat_id: i64, limit: i32) {
         self.send_json(json!({
             "@type": "getChatEventLog",
@@ -476,6 +517,18 @@ impl TdClient {
             "@type": "createPrivateChat",
             "user_id": user_id,
             "force": false
+        }));
+    }
+
+    pub fn create_new_supergroup_chat(&self, title: &str, is_channel: bool) {
+        self.send_json(json!({
+            "@type": "createNewSupergroupChat",
+            "title": title,
+            "is_forum": false,
+            "is_channel": is_channel,
+            "description": "",
+            "message_auto_delete_time": 0,
+            "for_import": false
         }));
     }
 

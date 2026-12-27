@@ -29,12 +29,25 @@ impl State {
         if let Some(path) = path_opt
             && path.exists()
         {
-            let p = rune::Player::file(&path);
-            let rate = if self.media.voice_rate > 0.1 {
-                self.media.voice_rate
+            // Windows Media Foundation rejects `.oga` by extension; alias it to `.ogg` (hardlink or copy).
+            let play_path = if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("oga"))
+            {
+                let ogg = path.with_extension("ogg");
+                if !ogg.exists() {
+                    if std::fs::hard_link(&path, &ogg).is_err() {
+                        let _ = std::fs::copy(&path, &ogg);
+                    }
+                }
+                if ogg.exists() { ogg } else { path.clone() }
             } else {
-                1.0
+                path.clone()
             };
+            eprintln!("[voice] play msg={msg_id} path={}", play_path.display());
+            let p = rune::Player::file(&play_path);
+            let rate = self.media.voice_rates.get(&msg_id).copied().unwrap_or(1.0);
             p.set_rate(rate);
             p.set_muted(false);
             if let Some(w) = self.td_waker.clone() {
@@ -45,16 +58,30 @@ impl State {
         } else if let Some(fid) = fid_opt
             && fid != 0
         {
+            eprintln!("[voice] downloading msg={msg_id} fid={fid}");
+            self.media.pending_voice_play = Some((chat_id, msg_id, fid));
             self.request_file(fid, 28);
+        } else {
+            eprintln!("[voice] missing file for msg={msg_id}");
         }
     }
 
-    pub fn cycle_voice_speed(&mut self) {
-        let cur = if self.media.voice_rate > 0.1 {
-            self.media.voice_rate
-        } else {
-            1.0
+    pub fn poll_voice(&mut self) -> (bool, bool) {
+        let Some((_, _, p)) = &self.media.active_voice else {
+            return (false, false);
         };
+        let playing = p.is_playing();
+        let dur = p.duration().unwrap_or(0.0);
+        let cur = p.time();
+        if !playing && dur > 0.1 && cur >= dur - 0.15 {
+            self.media.active_voice = None;
+            return (true, false);
+        }
+        (playing, playing)
+    }
+
+    pub fn cycle_voice_speed(&mut self, msg_id: i64) {
+        let cur = self.media.voice_rates.get(&msg_id).copied().unwrap_or(1.0);
         let next = if (cur - 1.0).abs() < 0.05 {
             1.5
         } else if (cur - 1.5).abs() < 0.05 {
@@ -62,8 +89,10 @@ impl State {
         } else {
             1.0
         };
-        self.media.voice_rate = next;
-        if let Some((_, _, p)) = &self.media.active_voice {
+        self.media.voice_rates.insert(msg_id, next);
+        if let Some((_, mid, p)) = &self.media.active_voice
+            && *mid == msg_id
+        {
             p.set_rate(next);
         }
     }

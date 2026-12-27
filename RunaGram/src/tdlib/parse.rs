@@ -426,7 +426,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         let wf = vn
             .and_then(|v| v.get("waveform"))
             .and_then(|v| v.as_str())
-            .map(|s| s.as_bytes().to_vec())
+            .map(decode_td_waveform)
             .unwrap_or_default();
         (fid, path, wf)
     } else {
@@ -751,6 +751,44 @@ pub(super) fn parse_me(user: &Value) -> Option<MeProfile> {
         photo_file_id,
         photo_path,
     })
+}
+
+/// Decodes TDLib's base64-encoded 5-bit packed voice waveform (`voiceNote.waveform:bytes`, `td_api.tl:670`)
+/// into a vector of bar amplitudes in `0..=31`.
+fn decode_td_waveform(b64: &str) -> Vec<u8> {
+    let mut raw = Vec::with_capacity(b64.len() * 3 / 4);
+    let mut buf = 0u32;
+    let mut bits = 0u32;
+    for b in b64.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\r' | b'\n' | b' ' => continue,
+            _ => return Vec::new(),
+        };
+        buf = (buf << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            raw.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    let total_bits = raw.len() * 8;
+    let count = total_bits / 5;
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let bit_pos = i * 5;
+        let byte_idx = bit_pos / 8;
+        let bit_off = bit_pos % 8;
+        let lo = raw[byte_idx] as u16;
+        let hi = raw.get(byte_idx + 1).copied().unwrap_or(0) as u16;
+        let sample = (((lo | (hi << 8)) >> bit_off) & 0x1F) as u8;
+        out.push(sample);
+    }
+    out
 }
 
 mod updates;
