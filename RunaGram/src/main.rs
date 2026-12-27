@@ -105,6 +105,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.profile.stats_open {
         body_stack = body_stack.child(overlays::channel_stats_modal(s, t));
     }
+    if s.profile.playlist_open {
+        body_stack = body_stack.child(overlays::profile_playlist_modal(s, t));
+    }
+    if s.profile.rating_modal_open {
+        body_stack = body_stack.child(overlays::rating_modal(s, t));
+    }
     if s.settings.wallet_open {
         body_stack = body_stack.child(overlays::wallet_modal(s, t));
     }
@@ -217,6 +223,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     s.chat.chat_search_matches.clear();
                     s.chat.chat_search_index = 0;
                     s.chat.chat_search_last_query.clear();
+                    return true;
+                }
+                if s.profile.rating_modal_open {
+                    s.profile.rating_modal_open = false;
+                    return true;
+                }
+                if s.profile.playlist_open {
+                    s.profile.playlist_open = false;
                     return true;
                 }
                 if s.profile.selected_gift.take().is_some() {

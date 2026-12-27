@@ -170,6 +170,7 @@ fn settings_scene(s: &mut State) {
         crate::tdlib::UserFullProfile {
             bio: "Нативный Telegram-клиент на Rust и Rune.".into(),
             birthdate: String::new(),
+            ..Default::default()
         },
     );
     s.settings.me = Some(me);
@@ -590,6 +591,7 @@ fn demo_chats(s: &mut State) {
                     star_count: 0,
                     number: 1024,
                     is_upgraded: true,
+                    is_pinned: true,
                     is_private: true,
                     date: 1_793_459_820,
                     text: String::new(),
@@ -622,6 +624,7 @@ fn demo_chats(s: &mut State) {
                     star_count: 50,
                     number: 0,
                     is_upgraded: false,
+                    is_pinned: false,
                     is_private: false,
                     date: 1_793_459_820,
                     text: "С релизом!".into(),
@@ -654,6 +657,7 @@ fn demo_chats(s: &mut State) {
                     star_count: 0,
                     number: 42,
                     is_upgraded: true,
+                    is_pinned: true,
                     is_private: true,
                     date: 1_793_459_820,
                     text: String::new(),

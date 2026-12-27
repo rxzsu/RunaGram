@@ -606,6 +606,16 @@ impl TdClient {
         }));
     }
 
+    pub fn get_user_profile_audios(&self, user_id: i64, offset: i32, limit: i32) {
+        self.send_json(json!({
+            "@type": "getUserProfileAudios",
+            "@extra": format!("paudios:{user_id}"),
+            "user_id": user_id,
+            "offset": offset,
+            "limit": limit
+        }));
+    }
+
     pub fn get_chat_pinned_message(&self, chat_id: i64) {
         self.send_json(json!({
             "@type": "getChatPinnedMessage",

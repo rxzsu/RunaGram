@@ -17,7 +17,7 @@ use crate::tdlib::{
     ChatFolderInfo,
     ChatMessage, ChatNotif, ChatSummary, ConnectionStatus, GiftItem, GroupFullProfile,
     GroupMemberItem, GroupMeta, MeProfile, NetPreset,
-    NotifScope, PrivacyKind, PrivacyMode, ProfileTab, SavedSound, ScopeNotif, SessionInfo,
+    NotifScope, PrivacyKind, PrivacyMode, ProfileAudioItem, ProfileTab, SavedSound, ScopeNotif, SessionInfo,
     TdClient, TdEvent, UserFullProfile,
 };
 use rune::{Color, Live, TextEdit, Waker};
@@ -186,6 +186,12 @@ impl Default for ChatState {
 pub struct ProfileState {
     pub open: bool,
     pub selected_gift: Option<usize>,
+    pub gift_filter: Option<String>,
+    pub playlist_open: bool,
+    pub rating_modal_open: bool,
+    pub rating_show_pending: bool,
+    pub profile_audios: HashMap<i64, Vec<ProfileAudioItem>>,
+    pub user_emoji_status_bg: HashMap<i64, (u32, u32)>,
     pub profile_tab: ProfileTab,
     pub user_statuses: HashMap<i64, String>,
     pub user_bios: HashMap<i64, String>,

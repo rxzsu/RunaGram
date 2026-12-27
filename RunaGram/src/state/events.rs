@@ -346,7 +346,20 @@ impl State {
                 }
                 let bio = info.bio.clone();
                 let birthdate = info.birthdate.clone();
+                let personal_chat_id = info.personal_chat_id;
                 self.profile.user_full_profiles.insert(user_id, info);
+                if let Some(pcid) = personal_chat_id
+                    && let Some(td) = &self.td
+                {
+                    if !self.sidebar.chats.contains_key(&pcid) {
+                        td.get_chat(pcid);
+                    }
+                    if let Some(sgid) = self.sidebar.chats.get(&pcid).and_then(|c| c.supergroup_id)
+                        && !self.profile.group_full_profiles.contains_key(&pcid)
+                    {
+                        td.get_supergroup_full_info(pcid, sgid);
+                    }
+                }
                 if self.settings.me.as_ref().is_some_and(|m| m.id == user_id) {
                     if !self.settings.bio_loaded {
                         self.settings.bio_input = TextEdit::new(bio);
@@ -357,6 +370,28 @@ impl State {
                         self.settings.birth_loaded = true;
                     }
                 }
+            }
+            TdEvent::UserProfileAudios { user_id, audios } => {
+                if let Some(td) = &self.td {
+                    for a in &audios {
+                        if a.local_path.is_none()
+                            && let Some(fid) = a.file_id
+                            && self.media.requested_files.insert(fid)
+                        {
+                            td.download_file(fid, 10);
+                        }
+                    }
+                }
+                self.profile.profile_audios.insert(user_id, audios);
+            }
+            TdEvent::UserEmojiStatusBg {
+                user_id,
+                center_rgb,
+                edge_rgb,
+            } => {
+                self.profile
+                    .user_emoji_status_bg
+                    .insert(user_id, (center_rgb, edge_rgb));
             }
             TdEvent::GroupFullInfo { chat_id, info } => {
                 if !self.profile.group_desc_dirty {

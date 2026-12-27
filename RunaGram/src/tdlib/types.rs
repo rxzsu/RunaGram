@@ -72,6 +72,7 @@ pub struct GiftItem {
     pub star_count: i64,
     pub number: i32,
     pub is_upgraded: bool,
+    pub is_pinned: bool,
     pub is_private: bool,
     pub date: i64,
     pub text: String,
@@ -101,9 +102,34 @@ pub struct GiftItem {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct ProfileAudioItem {
+    pub title: String,
+    pub performer: String,
+    pub file_name: String,
+    pub duration: i32,
+    pub file_id: Option<i32>,
+    pub local_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct UserRatingInfo {
+    pub level: i32,
+    pub is_maximum_level_reached: bool,
+    pub rating: i64,
+    pub current_level_rating: i64,
+    pub next_level_rating: i64,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct UserFullProfile {
     pub bio: String,
     pub birthdate: String,
+    pub personal_chat_id: Option<i64>,
+    pub rating: Option<UserRatingInfo>,
+    pub pending_rating: Option<UserRatingInfo>,
+    pub pending_rating_date: i64,
+    pub ton_wallet_gram_amount: Option<i64>,
+    pub first_audio: Option<ProfileAudioItem>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -639,6 +665,15 @@ pub enum TdEvent {
     UserFullInfo {
         user_id: i64,
         info: UserFullProfile,
+    },
+    UserProfileAudios {
+        user_id: i64,
+        audios: Vec<ProfileAudioItem>,
+    },
+    UserEmojiStatusBg {
+        user_id: i64,
+        center_rgb: u32,
+        edge_rgb: u32,
     },
     GroupFullInfo {
         chat_id: i64,

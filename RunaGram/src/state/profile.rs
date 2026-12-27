@@ -10,6 +10,7 @@ impl State {
             if let Some(uid) = chat.user_id {
                 td.get_user_full_info(uid);
                 td.get_received_gifts(chat_id, Some(uid));
+                td.get_user_profile_audios(uid, 0, 50);
             } else {
                 if let Some(sgid) = chat.supergroup_id {
                     td.get_supergroup_full_info(chat_id, sgid);
@@ -34,5 +35,30 @@ impl State {
                 td.search_profile_tab(chat_id, tab);
             }
         }
+    }
+
+    pub fn open_my_profile(&mut self) {
+        let Some(me_id) = self.settings.me.as_ref().map(|m| m.id) else {
+            return;
+        };
+        if let Some(cid) = self
+            .sidebar
+            .chats
+            .values()
+            .find(|c| c.user_id == Some(me_id))
+            .map(|c| c.id)
+        {
+            self.select_chat(cid);
+            self.profile.open = true;
+            self.profile.selected_gift = None;
+            self.profile.rating_modal_open = false;
+            self.profile.playlist_open = false;
+            self.request_profile_data(cid);
+            return;
+        }
+        if let Some(td) = &self.td {
+            td.create_private_chat(me_id);
+        }
+        self.profile.open = true;
     }
 }

@@ -630,6 +630,31 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                         status: format_user_status(st),
                                     });
                                 }
+                                if let Some(es_type) = user
+                                    .get("emoji_status")
+                                    .and_then(|e| e.get("type"))
+                                    .filter(|t| {
+                                        t.get("@type").and_then(|v| v.as_str())
+                                            == Some("emojiStatusTypeUpgradedGift")
+                                    })
+                                    && let Some(bc) = es_type.get("backdrop_colors")
+                                {
+                                    let center_rgb = bc
+                                        .get("center_color")
+                                        .and_then(|v| v.as_i64())
+                                        .unwrap_or(0) as u32;
+                                    let edge_rgb = bc
+                                        .get("edge_color")
+                                        .and_then(|v| v.as_i64())
+                                        .unwrap_or(0) as u32;
+                                    if center_rgb != 0 || edge_rgb != 0 {
+                                        events.push(TdEvent::UserEmojiStatusBg {
+                                            user_id,
+                                            center_rgb,
+                                            edge_rgb,
+                                        });
+                                    }
+                                }
                                 if let Some(arr) = user
                                     .get("usernames")
                                     .and_then(|u| u.get("collectible_usernames"))
@@ -953,14 +978,61 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                     }
                                 })
                                 .unwrap_or_default();
+                            let personal_chat_id = val
+                                .get("personal_chat_id")
+                                .and_then(|v| v.as_i64())
+                                .filter(|&id| id != 0);
+                            let rating = val.get("rating").and_then(parse_user_rating);
+                            let pending_rating =
+                                val.get("pending_rating").and_then(parse_user_rating);
+                            let pending_rating_date = val
+                                .get("pending_rating_date")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0);
+                            let ton_wallet_gram_amount = val
+                                .get("ton_wallet_card")
+                                .and_then(|w| w.get("gram_amount"))
+                                .and_then(|v| {
+                                    v.as_i64()
+                                        .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
+                                });
+                            let first_audio = val
+                                .get("first_profile_audio")
+                                .and_then(parse_profile_audio);
                             events.push(TdEvent::UserBio {
                                 user_id,
                                 bio: bio.clone(),
                             });
                             events.push(TdEvent::UserFullInfo {
                                 user_id,
-                                info: UserFullProfile { bio, birthdate },
+                                info: UserFullProfile {
+                                    bio,
+                                    birthdate,
+                                    personal_chat_id,
+                                    rating,
+                                    pending_rating,
+                                    pending_rating_date,
+                                    ton_wallet_gram_amount,
+                                    first_audio,
+                                },
                             });
+                        }
+                    }
+                    Some("audios") => {
+                        if let Some(user_id) = val
+                            .get("@extra")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.strip_prefix("paudios:"))
+                            .and_then(|s| s.parse::<i64>().ok())
+                        {
+                            let audios = val
+                                .get("audios")
+                                .and_then(|a| a.as_array())
+                                .map(|arr| {
+                                    arr.iter().filter_map(parse_profile_audio).collect::<Vec<_>>()
+                                })
+                                .unwrap_or_default();
+                            events.push(TdEvent::UserProfileAudios { user_id, audios });
                         }
                     }
                     Some("supergroupFullInfo") => {
@@ -1506,12 +1578,17 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                         })
                                         .and_then(|s| s.get("chat_id"))
                                         .and_then(|v| v.as_i64());
+                                    let is_pinned = item
+                                        .get("is_pinned")
+                                        .and_then(|v| v.as_bool())
+                                        .unwrap_or(false);
                                     gifts.push(GiftItem {
                                         title,
                                         emoji,
                                         star_count,
                                         number,
                                         is_upgraded,
+                                        is_pinned,
                                         is_private,
                                         date,
                                         text,
@@ -2431,5 +2508,83 @@ fn parse_stat_graph(v: Option<&Value>, is_stacked_bar: bool, is_step: bool) -> O
         series,
         is_stacked_bar,
         is_step,
+    })
+}
+
+fn parse_profile_audio(val: &Value) -> Option<ProfileAudioItem> {
+    if val.is_null() {
+        return None;
+    }
+    let title = val
+        .get("title")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let performer = val
+        .get("performer")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let file_name = val
+        .get("file_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let duration = val
+        .get("duration")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0) as i32;
+    let audio_file = val.get("audio");
+    let file_id = audio_file
+        .and_then(|f| f.get("id"))
+        .and_then(|v| v.as_i64())
+        .map(|id| id as i32);
+    let local_path = audio_file
+        .and_then(|f| f.get("local"))
+        .and_then(|l| {
+            let done = l
+                .get("is_downloading_completed")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let p = l.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            if done && !p.is_empty() {
+                Some(PathBuf::from(p))
+            } else {
+                None
+            }
+        });
+    if title.is_empty() && performer.is_empty() && file_name.is_empty() {
+        return None;
+    }
+    Some(ProfileAudioItem {
+        title,
+        performer,
+        file_name,
+        duration,
+        file_id,
+        local_path,
+    })
+}
+
+fn parse_user_rating(val: &Value) -> Option<UserRatingInfo> {
+    if val.is_null() {
+        return None;
+    }
+    let level = val.get("level").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+    let is_maximum_level_reached = val
+        .get("is_maximum_level_reached")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let parse_i64 = |k: &str| {
+        val.get(k)
+            .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+            .unwrap_or(0)
+    };
+    Some(UserRatingInfo {
+        level,
+        is_maximum_level_reached,
+        rating: parse_i64("rating"),
+        current_level_rating: parse_i64("current_level_rating"),
+        next_level_rating: parse_i64("next_level_rating"),
     })
 }
