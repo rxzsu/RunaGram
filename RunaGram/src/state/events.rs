@@ -881,6 +881,21 @@ impl State {
                     self.media.upload_progress.insert(file_id, progress);
                 }
             }
+            TdEvent::FileTransferProgress {
+                file_id,
+                is_upload,
+                current,
+                total,
+                active,
+            } => {
+                if !active || (total > 0 && current >= total) {
+                    self.media.file_transfers.remove(&file_id);
+                } else {
+                    self.media
+                        .file_transfers
+                        .insert(file_id, (is_upload, current, total));
+                }
+            }
             TdEvent::DefaultBackgroundFill(rgb) => {
                 self.media.default_wallpaper_rgb = Some(rgb);
             }

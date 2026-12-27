@@ -559,17 +559,22 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                     Some("updateFile") => {
                         if let Some(file) = val.get("file") {
                             let file_id = file.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                            let expected = file
+                                .get("expected_size")
+                                .and_then(|v| v.as_i64())
+                                .filter(|&n| n > 0)
+                                .or_else(|| file.get("size").and_then(|v| v.as_i64()))
+                                .unwrap_or(0);
                             if let Some(remote) = file.get("remote") {
                                 let uploading = remote
                                     .get("is_uploading_active")
                                     .and_then(|v| v.as_bool())
                                     .unwrap_or(false);
+                                let upload_done = remote
+                                    .get("is_uploading_completed")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false);
                                 if uploading {
-                                    let expected = file
-                                        .get("expected_size")
-                                        .and_then(|v| v.as_i64())
-                                        .or_else(|| file.get("size").and_then(|v| v.as_i64()))
-                                        .unwrap_or(0);
                                     let uploaded = remote
                                         .get("uploaded_size")
                                         .and_then(|v| v.as_i64())
@@ -580,13 +585,53 @@ pub(crate) fn parse_update(val: &Value) -> Vec<TdEvent> {
                                         0.0
                                     };
                                     events.push(TdEvent::FileUploadProgress { file_id, progress });
+                                    events.push(TdEvent::FileTransferProgress {
+                                        file_id,
+                                        is_upload: true,
+                                        current: uploaded,
+                                        total: expected,
+                                        active: true,
+                                    });
+                                } else if upload_done {
+                                    events.push(TdEvent::FileTransferProgress {
+                                        file_id,
+                                        is_upload: true,
+                                        current: expected,
+                                        total: expected,
+                                        active: false,
+                                    });
                                 }
                             }
                             if let Some(local) = file.get("local") {
+                                let downloading = local
+                                    .get("is_downloading_active")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false);
                                 let done = local
                                     .get("is_downloading_completed")
                                     .and_then(|v| v.as_bool())
                                     .unwrap_or(false);
+                                if downloading && !done {
+                                    let downloaded = local
+                                        .get("downloaded_size")
+                                        .and_then(|v| v.as_i64())
+                                        .unwrap_or(0);
+                                    events.push(TdEvent::FileTransferProgress {
+                                        file_id,
+                                        is_upload: false,
+                                        current: downloaded,
+                                        total: expected,
+                                        active: true,
+                                    });
+                                } else if done {
+                                    events.push(TdEvent::FileTransferProgress {
+                                        file_id,
+                                        is_upload: false,
+                                        current: expected,
+                                        total: expected,
+                                        active: false,
+                                    });
+                                }
                                 if done
                                     && let Some(p) = local.get("path").and_then(|v| v.as_str())
                                     && !p.is_empty()

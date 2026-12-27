@@ -288,6 +288,18 @@ fn pending_notif_clicks() -> &'static std::sync::Mutex<std::collections::VecDequ
     Q.get_or_init(|| std::sync::Mutex::new(std::collections::VecDeque::new()))
 }
 
+fn main_window_handle() -> &'static std::sync::Mutex<Option<rune::WindowHandle>> {
+    static W: std::sync::OnceLock<std::sync::Mutex<Option<rune::WindowHandle>>> =
+        std::sync::OnceLock::new();
+    W.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+fn last_taskbar_state() -> &'static std::sync::Mutex<Option<rune::Taskbar>> {
+    static T: std::sync::OnceLock<std::sync::Mutex<Option<rune::Taskbar>>> =
+        std::sync::OnceLock::new();
+    T.get_or_init(|| std::sync::Mutex::new(None))
+}
+
 fn main() {
     let _ = rune_notify::register(&rune_notify::Identity::new("rxzsu.RunaGram", "RunaGram"));
     rune_notify::on_click(|click| {
@@ -373,9 +385,43 @@ fn main() {
         if let Some(delay) = gift_wake {
             tx.wake_after(delay);
         }
+        // Sync Windows taskbar progress bar with active file downloads/uploads.
+        let progress = if let Some((_, cur, total)) = s.media.file_transfers.values().next() {
+            if *total > 0 {
+                rune::TaskbarProgress::Value((*cur as f32 / *total as f32).clamp(0.0, 1.0))
+            } else {
+                rune::TaskbarProgress::Busy
+            }
+        } else {
+            rune::TaskbarProgress::None
+        };
+        let desired = rune::Taskbar::new().progress(progress);
+        let should_apply = last_taskbar_state()
+            .lock()
+            .ok()
+            .map(|mut prev| {
+                if prev.as_ref() != Some(&desired) {
+                    *prev = Some(desired.clone());
+                    true
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(false);
+        if should_apply
+            && let Ok(guard) = main_window_handle().lock()
+            && let Some(win) = guard.as_ref()
+        {
+            win.set_taskbar(desired);
+        }
         changed
     });
     App::new(spec)
+        .on_window(|win: &rune::WindowHandle| {
+            if let Ok(mut guard) = main_window_handle().lock() {
+                *guard = Some(win.clone());
+            }
+        })
         .titlebar(Titlebar::new(title_bar::TITLEBAR_HEIGHT).controls(false))
         .chrome(Chrome {
             full_size_content: true,

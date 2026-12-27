@@ -239,6 +239,7 @@ pub struct MediaState {
     pub default_wallpaper_rgb: Option<u32>,
     pub installed_backgrounds: Vec<crate::tdlib::InstalledBackground>,
     pub upload_progress: HashMap<i32, f32>,
+    pub file_transfers: HashMap<i32, (bool, i64, i64)>,
     pub inline_videos: HashMap<i64, rune::Player>,
     pub active_voice: Option<(i64, i64, rune::AudioClipPlayer)>,
     pub pending_voice_play: Option<(i64, i64, i32)>,

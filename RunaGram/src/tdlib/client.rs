@@ -635,6 +635,21 @@ impl TdClient {
         }));
     }
 
+    pub fn cancel_download_file(&self, file_id: i32) {
+        self.send_json(json!({
+            "@type": "cancelDownloadFile",
+            "file_id": file_id,
+            "only_if_pending": false
+        }));
+    }
+
+    pub fn cancel_upload_file(&self, file_id: i32) {
+        self.send_json(json!({
+            "@type": "cancelPreliminaryUploadFile",
+            "file_id": file_id
+        }));
+    }
+
     pub fn view_messages(&self, chat_id: i64, message_ids: Vec<i64>) {
         if message_ids.is_empty() {
             return;

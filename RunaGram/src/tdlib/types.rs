@@ -820,6 +820,13 @@ pub enum TdEvent {
         file_id: i32,
         progress: f32,
     },
+    FileTransferProgress {
+        file_id: i32,
+        is_upload: bool,
+        current: i64,
+        total: i64,
+        active: bool,
+    },
     DefaultBackgroundFill(u32),
     InstalledBackgrounds(Vec<InstalledBackground>),
     CustomEmojiStickers(Vec<(i64, i32, Option<PathBuf>)>),

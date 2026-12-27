@@ -729,16 +729,86 @@ pub fn message_bubble_block(
         } else {
             tg_blue()
         };
-        let doc_meta = if fsize.is_empty() {
+        let transfer = doc_fid.and_then(|fid| s.media.file_transfers.get(&fid).copied());
+        let doc_meta = if let Some((_, cur, total)) = transfer {
+            if total >= 1024 * 1024 {
+                format!(
+                    "{:.1} / {:.1} MB",
+                    cur as f64 / (1024.0 * 1024.0),
+                    total as f64 / (1024.0 * 1024.0)
+                )
+            } else if total > 0 {
+                format!(
+                    "{:.0} / {:.0} KB",
+                    cur as f64 / 1024.0,
+                    total as f64 / 1024.0
+                )
+            } else {
+                format!("{:.1} MB", cur as f64 / (1024.0 * 1024.0))
+            }
+        } else if fsize.is_empty() {
             ext.clone()
         } else {
             format!("{fsize} · {ext}")
         };
+        let doc_icon_el = if let Some((_, cur, total)) = transfer {
+            let frac = if total > 0 {
+                (cur as f32 / total as f32).clamp(0.04, 0.995)
+            } else {
+                0.15
+            };
+            let cx = 22.0_f32;
+            let cy = 22.0_f32;
+            let r = 18.0_f32;
+            let start = -std::f32::consts::FRAC_PI_2;
+            let sweep = frac * std::f32::consts::TAU;
+            let end = start + sweep;
+            let x0 = cx + r * start.cos();
+            let y0 = cy + r * start.sin();
+            let x1 = cx + r * end.cos();
+            let y1 = cy + r * end.sin();
+            let large = if sweep > std::f32::consts::PI { 1 } else { 0 };
+            let arc_path = format!("M{x0:.2} {y0:.2} A{r:.1} {r:.1} 0 {large} 1 {x1:.2} {y1:.2}");
+            let ring = Shape::new()
+                .stroke_svg(
+                    &arc_path,
+                    2.6,
+                    LineCap::Round,
+                    Color::srgb_u8(0x2A, 0x9D, 0xF4),
+                )
+                .stroke_svg(
+                    "M16.5 16.5 L27.5 27.5",
+                    2.0,
+                    LineCap::Round,
+                    Color::srgb_u8(0x2A, 0x9D, 0xF4),
+                )
+                .stroke_svg(
+                    "M27.5 16.5 L16.5 27.5",
+                    2.0,
+                    LineCap::Round,
+                    Color::srgb_u8(0x2A, 0x9D, 0xF4),
+                );
+            el().size(44.0, 44.0)
+                .radius(22.0)
+                .fill(Color::WHITE)
+                .shape(ring)
+        } else {
+            el().size(44.0, 44.0)
+                .radius(22.0)
+                .fill(badge_fill)
+                .center()
+                .child(text(ext).font(type_::LABEL).color(Color::WHITE))
+        };
+        let is_transferring = transfer.is_some();
         body = body.child(
             row()
                 .key(format!("doc-{render_key}"))
                 .role("button")
-                .label(format!("Открыть файл {fname}"))
+                .label(if is_transferring {
+                    format!("Отменить загрузку {fname}")
+                } else {
+                    format!("Открыть файл {fname}")
+                })
                 .gap(12.0)
                 .center_y()
                 .pr(6.0)
@@ -748,15 +818,15 @@ pub fn message_bubble_block(
                 .press_scale(0.98)
                 .motion(motion::SNAPPY)
                 .on_press(move |s: &mut State| {
-                    s.open_document(doc_fid, doc_path.clone());
+                    if is_transferring
+                        && let Some(fid) = doc_fid
+                    {
+                        s.cancel_file_transfer(fid);
+                    } else {
+                        s.open_document(doc_fid, doc_path.clone());
+                    }
                 })
-                .child(
-                    el().size(44.0, 44.0)
-                        .radius(22.0)
-                        .fill(badge_fill)
-                        .center()
-                        .child(text(ext).font(type_::LABEL).color(Color::WHITE)),
-                )
+                .child(doc_icon_el)
                 .child(
                     col()
                         .shrink()

@@ -307,7 +307,22 @@ impl State {
         {
             self.media.pending_open_files.insert(fid);
             if let Some(td) = &self.td {
-                td.download_file(fid, 24);
+                // Priority 32 is the maximum TDLib download priority (dedicates full parallel chunk workers).
+                td.download_file(fid, 32);
+            }
+        }
+    }
+
+    pub fn cancel_file_transfer(&mut self, file_id: i32) {
+        if let Some((is_upload, _, _)) = self.media.file_transfers.remove(&file_id) {
+            self.media.pending_open_files.remove(&file_id);
+            self.media.upload_progress.remove(&file_id);
+            if let Some(td) = &self.td {
+                if is_upload {
+                    td.cancel_upload_file(file_id);
+                } else {
+                    td.cancel_download_file(file_id);
+                }
             }
         }
     }
