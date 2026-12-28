@@ -202,8 +202,10 @@ impl State {
                     .unwrap_or(0);
                 let temp_id = self.chat.next_temp_id;
                 self.chat.next_temp_id -= 1;
+                let topic_id = self.active_topic_for(chat_id);
                 self.chat.messages.entry(chat_id).or_default().push(ChatMessage {
                     id: temp_id,
+                    topic_id: topic_id.unwrap_or(0),
                     chat_id,
                     sender_user_id: None,
                     sender_chat_id: None,
@@ -250,6 +252,7 @@ impl State {
                         &waveform_b64,
                         reply_id,
                         self.chat.silent_send,
+                        topic_id,
                     );
                 }
                 self.chat.voice_error.clear();

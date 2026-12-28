@@ -731,6 +731,109 @@ impl TdClient {
         }));
     }
 
+    pub fn get_forum_topics(
+        &self,
+        chat_id: i64,
+        query: &str,
+        offset_date: i32,
+        offset_message_id: i64,
+        offset_topic_id: i32,
+        limit: i32,
+        more: bool,
+    ) {
+        let extra = if more {
+            format!("topics_more:{chat_id}")
+        } else {
+            format!("topics:{chat_id}")
+        };
+        self.send_json(json!({
+            "@type": "getForumTopics",
+            "@extra": extra,
+            "chat_id": chat_id,
+            "query": query,
+            "icon_custom_emoji_id": 0,
+            "exclude_open": false,
+            "exclude_closed": false,
+            "offset_date": offset_date,
+            "offset_message_id": offset_message_id,
+            "offset_forum_topic_id": offset_topic_id,
+            "limit": limit
+        }));
+    }
+
+    pub fn get_forum_topic_history(
+        &self,
+        chat_id: i64,
+        topic_id: i32,
+        from_message_id: i64,
+        limit: i32,
+    ) {
+        self.send_json(json!({
+            "@type": "getForumTopicHistory",
+            "@extra": format!("topic_hist:{chat_id}:{topic_id}"),
+            "chat_id": chat_id,
+            "forum_topic_id": topic_id,
+            "from_message_id": from_message_id,
+            "offset": 0,
+            "limit": limit
+        }));
+    }
+
+    pub fn create_forum_topic(&self, chat_id: i64, name: &str) {
+        self.send_json(json!({
+            "@type": "createForumTopic",
+            "@extra": format!("new_topic:{chat_id}"),
+            "chat_id": chat_id,
+            "name": name,
+            "is_name_implicit": false,
+            "icon": {
+                "@type": "forumTopicIcon",
+                "color": 0,
+                "custom_emoji_id": 0
+            }
+        }));
+    }
+
+    pub fn send_topic_text_message(
+        &self,
+        chat_id: i64,
+        topic_id: i32,
+        text: &str,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+    ) {
+        let (plain, entities) = crate::markdown::parse_markdown(text);
+        let mut req = json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "topic_id": {
+                "@type": "messageTopicForum",
+                "forum_topic_id": topic_id
+            },
+            "input_message_content": {
+                "@type": "inputMessageText",
+                "text": {
+                    "@type": "formattedText",
+                    "text": plain,
+                    "entities": crate::markdown::entities_to_td_json(&entities)
+                }
+            }
+        });
+        if disable_notification {
+            req["options"] = json!({
+                "@type": "messageSendOptions",
+                "disable_notification": true
+            });
+        }
+        if let Some(reply_id) = reply_to_message_id {
+            req["reply_to"] = json!({
+                "@type": "inputMessageReplyToMessage",
+                "message_id": reply_id
+            });
+        }
+        self.send_json(req);
+    }
+
     pub fn get_chat_history(&self, chat_id: i64, from_message_id: i64, limit: i32) {
         self.send_json(json!({
             "@type": "getChatHistory",
@@ -1114,7 +1217,13 @@ impl TdClient {
         }));
     }
 
-    pub fn send_file_message(&self, chat_id: i64, path: &str, caption: &str) {
+    pub fn send_file_message(
+        &self,
+        chat_id: i64,
+        topic_id: Option<i32>,
+        path: &str,
+        caption: &str,
+    ) {
         let lower = path.to_lowercase();
         let is_image = lower.ends_with(".png")
             || lower.ends_with(".jpg")
@@ -1166,11 +1275,18 @@ impl TdClient {
                 "caption": { "@type": "formattedText", "text": caption }
             })
         };
-        self.send_json(json!({
+        let mut req = json!({
             "@type": "sendMessage",
             "chat_id": chat_id,
             "input_message_content": content
-        }));
+        });
+        if let Some(topic_id) = topic_id {
+            req["topic_id"] = json!({
+                "@type": "messageTopicForum",
+                "forum_topic_id": topic_id
+            });
+        }
+        self.send_json(req);
     }
 
     /// Sends a recorded voice note via `inputMessageVoiceNote` (TL `td_api.tl:7292`,
@@ -1183,6 +1299,7 @@ impl TdClient {
         waveform_b64: &str,
         reply_to_message_id: Option<i64>,
         disable_notification: bool,
+        topic_id: Option<i32>,
     ) {
         let mut req = json!({
             "@type": "sendMessage",
@@ -1209,6 +1326,12 @@ impl TdClient {
             req["reply_to"] = json!({
                 "@type": "inputMessageReplyToMessage",
                 "message_id": reply_id
+            });
+        }
+        if let Some(topic_id) = topic_id {
+            req["topic_id"] = json!({
+                "@type": "messageTopicForum",
+                "forum_topic_id": topic_id
             });
         }
         self.send_json(req);

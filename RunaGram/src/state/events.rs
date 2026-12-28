@@ -222,6 +222,24 @@ impl State {
     }
 
     pub(super) fn apply_event(&mut self, ev: TdEvent) {
+        if let TdEvent::NewMessage(msg) = &ev
+            && self.sidebar.chats.get(&msg.chat_id).is_some_and(|c| c.is_forum)
+        {
+            let active = self.forum.active_topic;
+            if let Some(list) = self.forum.topics.get_mut(&msg.chat_id)
+                && let Some(t) = list.iter_mut().find(|t| t.id == msg.topic_id)
+            {
+                t.last_message = super::forum::message_preview(msg);
+                t.last_message_date = msg.date;
+                t.last_message_outgoing = msg.is_outgoing;
+                if active != Some(msg.topic_id) && !msg.is_outgoing {
+                    t.unread_count += 1;
+                }
+            }
+            if active != Some(msg.topic_id) {
+                return;
+            }
+        }
         match ev {
             TdEvent::AuthState(auth) => match auth {
                 AuthStateEvent::WaitPhoneNumber => {
@@ -737,9 +755,13 @@ impl State {
             }
             TdEvent::MessagesLoaded {
                 chat_id,
+                topic_id,
                 messages,
                 is_empty,
             } => {
+                if topic_id.is_some_and(|t| self.forum.active_topic != Some(t)) {
+                    return;
+                }
                 self.chat.loading_more.remove(&chat_id);
                 if is_empty {
                     self.chat.history_exhausted.insert(chat_id);
@@ -1189,6 +1211,104 @@ impl State {
                 } else {
                     self.profile.group_collectibles.insert(id, names);
                 }
+            }
+            TdEvent::ForumTopics {
+                chat_id,
+                topics,
+                total_count,
+                next_offset_date,
+                next_offset_message_id,
+                next_offset_forum_topic_id,
+                append,
+            } => {
+                self.forum.loading.remove(&chat_id);
+                self.forum.loaded.insert(chat_id);
+                self.forum.total.insert(chat_id, total_count);
+                if append {
+                    let list = self.forum.topics.entry(chat_id).or_default();
+                    for t in topics {
+                        if let Some(existing) = list.iter_mut().find(|x| x.id == t.id) {
+                            *existing = t;
+                        } else {
+                            list.push(t);
+                        }
+                    }
+                } else {
+                    self.forum.topics.insert(chat_id, topics);
+                }
+                if next_offset_date != 0
+                    || next_offset_message_id != 0
+                    || next_offset_forum_topic_id != 0
+                {
+                    self.forum.next.insert(
+                        chat_id,
+                        (
+                            next_offset_date,
+                            next_offset_message_id,
+                            next_offset_forum_topic_id,
+                        ),
+                    );
+                } else {
+                    self.forum.next.remove(&chat_id);
+                }
+                if let Some(list) = self.forum.topics.get_mut(&chat_id) {
+                    list.sort_by(|a, b| {
+                        b.is_pinned
+                            .cmp(&a.is_pinned)
+                            .then_with(|| b.order.cmp(&a.order))
+                    });
+                }
+            }
+            TdEvent::ForumTopicInfoUpdated {
+                chat_id,
+                topic_id,
+                name,
+                icon_color,
+                icon_emoji_id,
+            } => {
+                if let Some(list) = self.forum.topics.get_mut(&chat_id)
+                    && let Some(t) = list.iter_mut().find(|t| t.id == topic_id)
+                {
+                    if !name.is_empty() {
+                        t.name = name.clone();
+                    }
+                    t.icon_color = icon_color;
+                    t.icon_emoji_id = icon_emoji_id;
+                }
+                if self.forum.active_topic == Some(topic_id) && !name.is_empty() {
+                    self.forum.active_topic_name = name;
+                }
+            }
+            TdEvent::ForumTopicChanged {
+                chat_id,
+                topic_id,
+                is_pinned,
+                is_closed,
+                unread_mention_count,
+            } => {
+                if let Some(list) = self.forum.topics.get_mut(&chat_id)
+                    && let Some(t) = list.iter_mut().find(|t| t.id == topic_id)
+                {
+                    if let Some(p) = is_pinned {
+                        t.is_pinned = p;
+                    }
+                    if let Some(c) = is_closed {
+                        t.is_closed = c;
+                    }
+                    if let Some(m) = unread_mention_count {
+                        t.unread_mention_count = m;
+                    }
+                }
+            }
+            TdEvent::ForumTopicCreated { topic } => {
+                let chat_id = topic.chat_id;
+                let list = self.forum.topics.entry(chat_id).or_default();
+                if let Some(existing) = list.iter_mut().find(|x| x.id == topic.id) {
+                    *existing = topic;
+                } else {
+                    list.push(topic);
+                }
+                self.forum.status.clear();
             }
             TdEvent::Error(err) => {
                 self.status_hint = err;

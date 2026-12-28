@@ -451,11 +451,16 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 }
         }
         Some("messages") => {
-            let extra_chat_id = val
-                .get("@extra")
-                .and_then(|v| v.as_str())
+            let extra_str = val.get("@extra").and_then(|v| v.as_str());
+            let extra_chat_id = extra_str
                 .and_then(|s| s.strip_prefix("hist:"))
                 .and_then(|s| s.parse::<i64>().ok());
+            let topic_extra = extra_str
+                .and_then(|s| s.strip_prefix("topic_hist:"))
+                .and_then(|rest| rest.split_once(':'))
+                .and_then(|(c, t)| {
+                    Some((c.parse::<i64>().ok()?, t.parse::<i32>().ok()?))
+                });
 
             let list: Vec<ChatMessage> = val
                 .get("messages")
@@ -469,11 +474,13 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 .unwrap_or_default();
 
             let chat_id = extra_chat_id
+                .or_else(|| topic_extra.map(|(c, _)| c))
                 .or_else(|| list.first().map(|m| m.chat_id))
                 .unwrap_or(0);
             if chat_id != 0 {
                 events.push(TdEvent::MessagesLoaded {
                     chat_id,
+                    topic_id: topic_extra.map(|(_, t)| t),
                     is_empty: list.is_empty(),
                     messages: list,
                 });
@@ -560,7 +567,162 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 events.push(TdEvent::GroupMembers { chat_id, members });
             }
         }
+        Some("forumTopics") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            let (chat_id, append) = if let Some(rest) = extra.strip_prefix("topics_more:") {
+                (rest.parse::<i64>().ok().unwrap_or(0), true)
+            } else if let Some(rest) = extra.strip_prefix("topics:") {
+                (rest.parse::<i64>().ok().unwrap_or(0), false)
+            } else {
+                (0, false)
+            };
+            if chat_id != 0 {
+                let topics = val
+                    .get("topics")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|t| parse_forum_topic(t, chat_id))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                events.push(TdEvent::ForumTopics {
+                    chat_id,
+                    topics,
+                    total_count: val.get("total_count").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+                    next_offset_date: val.get("next_offset_date").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+                    next_offset_message_id: val
+                        .get("next_offset_message_id")
+                        .and_then(parse_json_i64)
+                        .unwrap_or(0),
+                    next_offset_forum_topic_id: val
+                        .get("next_offset_forum_topic_id")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32,
+                    append,
+                });
+            }
+        }
+        Some("forumTopicInfo") => {
+            if let Some(chat_id) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("new_topic:"))
+                .and_then(|s| s.parse::<i64>().ok())
+                && let Some(topic) = parse_forum_topic(val, chat_id)
+            {
+                events.push(TdEvent::ForumTopicCreated { topic });
+            }
+        }
+        Some("updateForumTopicInfo") => {
+            if let Some(info) = val.get("info")
+                && let Some(chat_id) = info.get("chat_id").and_then(|v| v.as_i64())
+                && let Some(topic_id) = info.get("forum_topic_id").and_then(|v| v.as_i64())
+            {
+                let icon = info.get("icon");
+                events.push(TdEvent::ForumTopicInfoUpdated {
+                    chat_id,
+                    topic_id: topic_id as i32,
+                    name: info
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    icon_color: icon
+                        .and_then(|i| i.get("color"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32,
+                    icon_emoji_id: icon
+                        .and_then(|i| i.get("custom_emoji_id"))
+                        .and_then(parse_json_i64)
+                        .unwrap_or(0),
+                });
+            }
+        }
+        Some("updateForumTopic") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            let topic_id = val
+                .get("forum_topic_id")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            if chat_id != 0 && topic_id != 0 {
+                events.push(TdEvent::ForumTopicChanged {
+                    chat_id,
+                    topic_id: topic_id as i32,
+                    is_pinned: val.get("is_pinned").and_then(|v| v.as_bool()),
+                    is_closed: None,
+                    unread_mention_count: val
+                        .get("unread_mention_count")
+                        .and_then(|v| v.as_i64())
+                        .map(|v| v as i32),
+                });
+            }
+        }
         _ => return false,
     }
     true
+}
+
+fn parse_json_i64(v: &Value) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+}
+
+fn parse_forum_topic(val: &Value, chat_id: i64) -> Option<ForumTopicItem> {
+    let info = val.get("info").unwrap_or(val);
+    let cid = info.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(chat_id);
+    let topic_id = info.get("forum_topic_id").and_then(|v| v.as_i64())? as i32;
+    let icon = info.get("icon");
+    let icon_color = icon
+        .and_then(|i| i.get("color"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0) as i32;
+    let icon_emoji_id = icon
+        .and_then(|i| i.get("custom_emoji_id"))
+        .and_then(parse_json_i64)
+        .unwrap_or(0);
+    let (last_message, last_message_date, last_message_outgoing) = val
+        .get("last_message")
+        .filter(|v| v.is_object())
+        .map(|lm| {
+            (
+                extract_message_preview(lm),
+                lm.get("date").and_then(|v| v.as_i64()).unwrap_or(0),
+                lm.get("is_outgoing").and_then(|v| v.as_bool()).unwrap_or(false),
+            )
+        })
+        .unwrap_or_default();
+    let notif = ChatNotif::from_json(val.get("notification_settings").unwrap_or(&Value::Null));
+    Some(ForumTopicItem {
+        chat_id: cid,
+        id: topic_id,
+        name: info
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        icon_color,
+        icon_emoji_id,
+        is_general: info
+            .get("is_general")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        is_closed: info
+            .get("is_closed")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        is_pinned: val.get("is_pinned").and_then(|v| v.as_bool()).unwrap_or(false),
+        order: val.get("order").and_then(parse_json_i64).unwrap_or(0),
+        unread_count: val
+            .get("unread_count")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32,
+        unread_mention_count: val
+            .get("unread_mention_count")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32,
+        is_muted: notif.muted(),
+        last_message,
+        last_message_date,
+        last_message_outgoing,
+    })
 }

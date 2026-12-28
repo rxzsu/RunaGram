@@ -51,6 +51,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     && let Some(profile) = profile_panel::profile_panel(s, t, chat_id)
                 {
                     profile
+                } else if s.is_forum_chat(chat_id) && s.forum.active_topic.is_none() {
+                    chat_pane::forum_empty_pane(s, t, chat_id)
                 } else {
                     chat_pane::chat_pane(s, t, chat_id)
                 }

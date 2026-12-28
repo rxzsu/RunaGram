@@ -636,6 +636,8 @@ pub struct StickerPackItem {
 pub struct ChatMessage {
     pub id: i64,
     pub chat_id: i64,
+    /// Forum topic id for messages in forum chats (0 for non-forum chats).
+    pub topic_id: i32,
     pub sender_user_id: Option<i64>,
     pub sender_chat_id: Option<i64>,
     pub text: String,
@@ -679,14 +681,60 @@ pub struct GiftMessageInfo {
 }
 
 #[derive(Debug, Clone)]
+pub struct ForumTopicItem {
+    pub chat_id: i64,
+    pub id: i32,
+    pub name: String,
+    pub icon_color: i32,
+    pub icon_emoji_id: i64,
+    pub is_general: bool,
+    pub is_closed: bool,
+    pub is_pinned: bool,
+    pub order: i64,
+    pub unread_count: i32,
+    pub unread_mention_count: i32,
+    pub is_muted: bool,
+    pub last_message: String,
+    pub last_message_date: i64,
+    pub last_message_outgoing: bool,
+}
+
+#[derive(Debug, Clone)]
 pub enum TdEvent {
     AuthState(AuthStateEvent),
     ConnectionState(ConnectionStatus),
     ChatUpdate(ChatSummary),
     MessagesLoaded {
         chat_id: i64,
+        topic_id: Option<i32>,
         messages: Vec<ChatMessage>,
         is_empty: bool,
+    },
+    ForumTopics {
+        chat_id: i64,
+        topics: Vec<ForumTopicItem>,
+        total_count: i32,
+        next_offset_date: i32,
+        next_offset_message_id: i64,
+        next_offset_forum_topic_id: i32,
+        append: bool,
+    },
+    ForumTopicInfoUpdated {
+        chat_id: i64,
+        topic_id: i32,
+        name: String,
+        icon_color: i32,
+        icon_emoji_id: i64,
+    },
+    ForumTopicChanged {
+        chat_id: i64,
+        topic_id: i32,
+        is_pinned: Option<bool>,
+        is_closed: Option<bool>,
+        unread_mention_count: Option<i32>,
+    },
+    ForumTopicCreated {
+        topic: ForumTopicItem,
     },
     NewMessage(ChatMessage),
     MessageSendSucceeded {

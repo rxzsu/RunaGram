@@ -9,12 +9,19 @@ use rune::{
 };
 
 pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
-    let title = s
+    let chat_title = s
         .sidebar
         .chats
         .get(&chat_id)
-        .map(|c| c.title.as_str())
-        .unwrap_or("Чат");
+        .map(|c| c.title.clone())
+        .unwrap_or_else(|| "Чат".into());
+    let forum_topic = s.active_topic_for(chat_id);
+    let title: String = if forum_topic.is_some() {
+        let n = s.forum.active_topic_name.clone();
+        if n.is_empty() { "Тема".into() } else { n }
+    } else {
+        chat_title.clone()
+    };
     let header_online = s
         .sidebar
         .chats
@@ -50,8 +57,10 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         el().size(0.0, 0.0)
     };
     let is_channel = s.sidebar.chats.get(&chat_id).is_some_and(|c| c.is_channel);
-    let status_info = s
-        .chat
+    let status_info = if forum_topic.is_some() {
+        Some((chat_title.clone(), false))
+    } else {
+        s.chat
         .chat_actions
         .get(&chat_id)
         .map(|a| (a.clone(), true))
@@ -75,7 +84,8 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                     .and_then(|uid| s.profile.user_statuses.get(&uid))
                     .map(|st| (st.clone(), st == "онлайн" || st == "в сети"))
             }
-        });
+        })
+    };
     let is_typing_header = s.chat.chat_actions.contains_key(&chat_id);
     let header_title_row = row().gap(6.0).center_y().child(
         text(title.clone()).font(type_::LABEL).color(t.text).truncate(),
@@ -121,7 +131,11 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .center()
         .child(text("‹").font(type_::TITLE).color(t.text))
         .on_press(|s: &mut State| {
-            s.chat.selected_chat = None;
+            if s.active_topic_for(s.chat.selected_chat.unwrap_or(0)).is_some() {
+                s.close_forum_topic();
+            } else {
+                s.chat.selected_chat = None;
+            }
             s.profile.open = false;
         });
 
@@ -1458,4 +1472,27 @@ fn recording_composer(
         .child(cancel_btn)
         .child(rec_box)
         .child(stop_btn)
+}
+
+/// Placeholder for a forum chat until a topic is chosen.
+pub fn forum_empty_pane(s: &State, t: Theme, chat_id: i64) -> El {
+    let title = s
+        .sidebar
+        .chats
+        .get(&chat_id)
+        .map(|c| c.title.clone())
+        .unwrap_or_else(|| "Форум".into());
+    col()
+        .key(format!("forum-empty-{chat_id}"))
+        .grow(1.0)
+        .h_full()
+        .fill(Color::srgb_u8(0x0D, 0x0D, 0x11))
+        .center()
+        .gap(8.0)
+        .child(text(title).font(type_::TITLE).color(t.text))
+        .child(
+            text("Выберите тему в списке слева")
+                .font(type_::BODY)
+                .color(t.text_secondary),
+        )
 }

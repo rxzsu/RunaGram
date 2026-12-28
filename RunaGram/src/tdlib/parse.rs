@@ -436,6 +436,15 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         .get("is_outgoing")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
+    let topic_id = msg
+        .get("topic_id")
+        .and_then(|t| {
+            (t.get("@type").and_then(|v| v.as_str()) == Some("messageTopicForum"))
+                .then(|| t.get("forum_topic_id").and_then(|v| v.as_i64()))
+                .flatten()
+        })
+        .map(|v| v as i32)
+        .unwrap_or(0);
     let text = extract_message_text(msg);
     let (photo_file_id, photo_path, media_kind, file_name, file_size, duration) =
         extract_message_media(msg);
@@ -655,6 +664,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         video_path,
         id,
         chat_id,
+        topic_id,
         sender_user_id,
         sender_chat_id,
         text,

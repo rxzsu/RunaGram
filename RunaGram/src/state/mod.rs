@@ -2,6 +2,7 @@ mod accounts;
 mod chat;
 mod connection;
 mod events;
+mod forum;
 mod group;
 mod media;
 mod profile;
@@ -17,7 +18,7 @@ use crate::prefs::AppPrefs;
 use crate::tdlib::{
     AccentSwatch, ArchiveSettings, AuthStateEvent, AutoDownloadPresets, AutoDlField, AutoDlSize,
     ChatFolderInfo,
-    ChatMessage, ChatNotif, ChatSummary, ConnectionStatus, GiftItem, GroupFullProfile,
+    ChatMessage, ChatNotif, ChatSummary, ConnectionStatus, ForumTopicItem, GiftItem, GroupFullProfile,
     GroupMemberItem, GroupMeta, MeProfile, NetPreset,
     NotifScope, PrivacyKind, PrivacyMode, ProfileAudioItem, ProfileTab, SavedSound, ScopeNotif, SessionInfo,
     TdClient, TdEvent, UserFullProfile,
@@ -213,6 +214,39 @@ impl Default for ChatState {
             scroll_btn_scale: Live::new(0.75),
             voice_rec: None,
             voice_error: String::new(),
+        }
+    }
+}
+
+/// Состояние форум-чата: список тем и открытая тема.
+pub struct ForumState {
+    pub topics: HashMap<i64, Vec<ForumTopicItem>>,
+    pub total: HashMap<i64, i32>,
+    pub loading: HashSet<i64>,
+    pub loaded: HashSet<i64>,
+    pub active_topic: Option<i32>,
+    pub active_topic_name: String,
+    pub search: TextEdit,
+    pub next: HashMap<i64, (i32, i64, i32)>,
+    pub new_topic_open: bool,
+    pub new_topic_name: TextEdit,
+    pub status: String,
+}
+
+impl Default for ForumState {
+    fn default() -> Self {
+        Self {
+            topics: HashMap::new(),
+            total: HashMap::new(),
+            loading: HashSet::new(),
+            loaded: HashSet::new(),
+            active_topic: None,
+            active_topic_name: String::new(),
+            search: TextEdit::new(""),
+            next: HashMap::new(),
+            new_topic_open: false,
+            new_topic_name: TextEdit::new(""),
+            status: String::new(),
         }
     }
 }
@@ -669,6 +703,7 @@ pub struct State {
     pub media: MediaState,
     pub settings: SettingsState,
     pub proxy: ProxyState,
+    pub forum: ForumState,
     pub prefs: AppPrefs,
     pub accounts: Vec<AccountSlot>,
     pub active: usize,
@@ -700,6 +735,7 @@ impl Default for State {
             media: MediaState::default(),
             settings: SettingsState::default(),
             proxy: ProxyState::default(),
+            forum: ForumState::default(),
             prefs,
             accounts: Vec::new(),
             active: 0,

@@ -29,12 +29,23 @@ impl State {
         self.chat.chat_search_input = TextEdit::new("");
         self.chat.scroll_btn_opacity.set(0.0);
         self.chat.scroll_btn_scale.set(0.75);
-        if let Some(td) = &self.td {
-            td.get_chat_history(chat_id, 0, 40);
-            td.get_chat_pinned_message(chat_id);
+        self.forum.active_topic = None;
+        self.forum.active_topic_name.clear();
+        self.forum.status.clear();
+        if self.is_forum_chat(chat_id) {
+            // Forum chats open on the topic list first; messages load per selected topic.
+            self.chat.messages.remove(&chat_id);
+            self.chat.loading_more.remove(&chat_id);
+            self.chat.history_exhausted.remove(&chat_id);
+            self.load_forum_topics(chat_id);
+        } else {
+            if let Some(td) = &self.td {
+                td.get_chat_history(chat_id, 0, 40);
+                td.get_chat_pinned_message(chat_id);
+            }
+            self.request_profile_data(chat_id);
+            self.mark_chat_read(chat_id);
         }
-        self.request_profile_data(chat_id);
-        self.mark_chat_read(chat_id);
     }
 
     pub fn mark_chat_read(&mut self, chat_id: i64) {
@@ -61,6 +72,14 @@ impl State {
         {
             c.unread_count = 0;
         }
+        if self.is_forum_chat(chat_id)
+            && let Some(tid) = self.forum.active_topic
+            && let Some(list) = self.forum.topics.get_mut(&chat_id)
+            && let Some(t) = list.iter_mut().find(|t| t.id == tid)
+        {
+            t.unread_count = 0;
+            t.unread_mention_count = 0;
+        }
     }
 
     pub fn load_older_messages(&mut self, chat_id: i64) {
@@ -80,7 +99,11 @@ impl State {
         };
         if let Some(td) = &self.td {
             self.chat.loading_more.insert(chat_id);
-            td.get_chat_history(chat_id, oldest_id, 40);
+            if let Some(tid) = self.active_topic_for(chat_id) {
+                td.get_forum_topic_history(chat_id, tid, oldest_id, 40);
+            } else {
+                td.get_chat_history(chat_id, oldest_id, 40);
+            }
         }
     }
 
@@ -280,6 +303,7 @@ impl State {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
+        let topic_id = self.active_topic_for(chat_id);
         let mut last_temp_id = None;
         for (idx, path) in paths.into_iter().enumerate() {
             let cap = if idx == 0 { caption.as_str() } else { "" };
@@ -309,6 +333,7 @@ impl State {
                 video_file_id: None,
                 video_path: if is_video { Some(path.clone()) } else { None },
                 id: temp_id,
+                topic_id: topic_id.unwrap_or(0),
                 chat_id,
                 sender_user_id: None,
                 sender_chat_id: None,
@@ -349,7 +374,7 @@ impl State {
                 forward_origin: None,
             });
             if let Some(td) = &self.td {
-                td.send_file_message(chat_id, &path_str, cap);
+                td.send_file_message(chat_id, topic_id, &path_str, cap);
             }
         }
         if let Some(tid) = last_temp_id {
@@ -391,11 +416,13 @@ impl State {
             let temp_id = self.chat.next_temp_id;
             self.chat.next_temp_id -= 1;
 
+            let topic_id = self.active_topic_for(chat_id);
             let (plain, entities) = crate::markdown::parse_markdown(&body);
             self.chat.messages.entry(chat_id).or_default().push(ChatMessage {
                 video_file_id: None,
                 video_path: None,
                 id: temp_id,
+                topic_id: topic_id.unwrap_or(0),
                 chat_id,
                 sender_user_id: None,
                 sender_chat_id: None,
@@ -436,7 +463,22 @@ impl State {
             tx.launch_rising("composer-input", format!("msg-{temp_id}"), 18.0);
 
             if let Some(td) = &self.td {
-                td.send_text_message_with_options(chat_id, &body, reply_id, self.chat.silent_send);
+                if let Some(tid) = topic_id {
+                    td.send_topic_text_message(
+                        chat_id,
+                        tid,
+                        &body,
+                        reply_id,
+                        self.chat.silent_send,
+                    );
+                } else {
+                    td.send_text_message_with_options(
+                        chat_id,
+                        &body,
+                        reply_id,
+                        self.chat.silent_send,
+                    );
+                }
             }
         }
         self.chat.composer = TextEdit::new("");
@@ -475,6 +517,7 @@ impl State {
         list.push(ChatMessage {
             id: temp_id,
             chat_id: c_id,
+            topic_id: 0,
             sender_user_id: self.settings.me.as_ref().map(|m| m.id),
             sender_chat_id: None,
             text: plain,

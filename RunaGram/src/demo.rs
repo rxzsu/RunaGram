@@ -28,6 +28,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("offline", offline_scene),
     ("proxy-down", proxy_down_scene),
     ("voice-player", voice_player_scene),
+    ("forum", forum_scene),
 ];
 
 fn offline_scene(s: &mut State) {
@@ -44,6 +45,58 @@ fn proxy_down_scene(s: &mut State) {
     s.proxy.status_is_error = true;
 }
 
+fn forum_scene(s: &mut State) {
+    demo_chats(s);
+    let Some(mut chat) = s.sidebar.chats.get(&2).cloned() else {
+        return;
+    };
+    chat.id = 4;
+    chat.title = "тто ФОРУМ".into();
+    chat.user_id = None;
+    chat.supergroup_id = Some(400);
+    chat.is_channel = false;
+    chat.is_forum = true;
+    chat.unread_count = 0;
+    chat.last_message = "Последнее сообщение в теме".into();
+    s.sidebar.chats.insert(4, chat);
+    let now = 1_798_470_000i64;
+    let mk = |id: i32, name: &str, color: i32, unread: i32, last: &str, date: i64, pinned: bool, closed: bool, muted: bool| {
+        crate::tdlib::ForumTopicItem {
+            chat_id: 4,
+            id,
+            name: name.into(),
+            icon_color: color,
+            icon_emoji_id: 0,
+            is_general: id == 1,
+            is_closed: closed,
+            is_pinned: pinned,
+            order: (100 - id) as i64,
+            unread_count: unread,
+            unread_mention_count: if unread > 0 { 1 } else { 0 },
+            is_muted: muted,
+            last_message: last.into(),
+            last_message_date: date,
+            last_message_outgoing: false,
+        }
+    };
+    s.forum.topics.insert(
+        4,
+        vec![
+            mk(1, "FAQ", 0, 0, "Частые вопросы | TikTok You FAQ: Частые вопросы пере…", now - 86_400 * 12, true, false, false),
+            mk(2, "Новости", 1, 0, "Сделаем пропуск рекламы в TikTok You точнее вм…", now - 3600 * 3, true, false, true),
+            mk(3, "Обновления", 2, 0, "TikTok You 5.3 (48.2.4) Наш форум Ответы на ч…", now - 3600 * 5, false, false, false),
+            mk(4, "Оффтоп", 3, 30717, "Какой нахуй ирис", now - 1800, false, false, false),
+            mk(5, "Добро пожаловать", 4, 599, "Добро пожаловать, grechka! Открой помо…", now - 2000, false, false, false),
+            mk(6, "Творчество", 5, 31, "Verity You", now - 2600, false, false, false),
+            mk(7, "Мемы и кеки", 6, 89, "Фотография", now - 3400, false, false, false),
+            mk(8, "Предложения", 0, 14, "Топик «Предложения» закрыт, теперь предложить свою…", now - 5000, false, true, false),
+        ],
+    );
+    s.forum.loaded.insert(4);
+    s.chat.selected_chat = Some(4);
+    s.profile.open = false;
+}
+
 fn voice_player_scene(s: &mut State) {
     demo_chats(s);
     s.chat.selected_chat = Some(2);
@@ -55,6 +108,7 @@ fn voice_player_scene(s: &mut State) {
         video_path: None,
         id: msg_id,
         chat_id: 2,
+        topic_id: 0,
         sender_user_id: None,
         sender_chat_id: None,
         text: String::new(),
@@ -766,6 +820,7 @@ fn demo_chats(s: &mut State) {
             video_path: None,
             id: 10,
             chat_id: 2,
+            topic_id: 0,
             sender_user_id: Some(100),
             sender_chat_id: None,
             text: "Релиз RunaGram переехал на Rune!".into(),
@@ -804,6 +859,7 @@ fn demo_chats(s: &mut State) {
                 video_path: None,
                 id: 10,
                 chat_id: 2,
+                topic_id: 0,
                 sender_user_id: Some(100),
                 sender_chat_id: None,
                 text: "Погнали переписывать TelegGo на Rune?".into(),
@@ -842,6 +898,7 @@ fn demo_chats(s: &mut State) {
                 video_path: None,
                 id: 11,
                 chat_id: 2,
+                topic_id: 0,
                 sender_user_id: None,
                 sender_chat_id: None,
                 text: "Уже собрали базовый shell с TDLib и headless-снепшотами!".into(),
@@ -891,6 +948,7 @@ fn demo_chats(s: &mut State) {
                 video_path: None,
                 id: 12,
                 chat_id: 2,
+                topic_id: 0,
                 sender_user_id: Some(100),
                 sender_chat_id: None,
                 text: "План по фичам".into(),
@@ -925,6 +983,7 @@ fn demo_chats(s: &mut State) {
                 video_path: None,
                 id: 13,
                 chat_id: 2,
+                topic_id: 0,
                 sender_user_id: None,
                 sender_chat_id: None,
                 text: "Закинул план по фичам в чат".into(),
@@ -959,6 +1018,7 @@ fn demo_chats(s: &mut State) {
                 video_path: None,
                 id: 14,
                 chat_id: 2,
+                topic_id: 0,
                 sender_user_id: Some(100),
                 sender_chat_id: None,
                 text: "Короткое видео по клиенту".into(),

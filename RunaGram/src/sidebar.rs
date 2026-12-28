@@ -4,11 +4,16 @@ use crate::state::{ChatFilter, SettingsTab, State, tg_blue};
 use crate::tdlib::ConnectionStatus;
 use rune::tok::{self, Theme, motion, radius, type_};
 use rune::{
-    Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, TextStyle, Transition, col, el,
+    Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit, TextStyle, Transition, col, el,
     row, text, text_input,
 };
 
 pub fn sidebar(s: &State, t: Theme) -> El {
+    if let Some(chat_id) = s.chat.selected_chat
+        && s.sidebar.chats.get(&chat_id).is_some_and(|c| c.is_forum)
+    {
+        return forum_topics_sidebar(s, t, chat_id);
+    }
     let chat_list = if s.sidebar.chat_order.is_empty() {
         col().key("chat-list-empty").w_full().center().py(24.0).child(
             text("Нет чатов в этой папке")
@@ -549,4 +554,335 @@ fn folder_pill(active: ChatFilter, kind: ChatFilter, label: &str, t: Theme) -> E
                 }),
         )
         .on_press(move |s: &mut State| s.set_chat_filter(kind))
+}
+
+fn topic_icon_color(idx: i32) -> Color {
+    match idx.rem_euclid(7) {
+        0 => Color::srgb_u8(0x2A, 0xAB, 0xEE),
+        1 => Color::srgb_u8(0xE0, 0x52, 0x4A),
+        2 => Color::srgb_u8(0xE5, 0x8A, 0x2A),
+        3 => Color::srgb_u8(0x8B, 0x5C, 0xF6),
+        4 => Color::srgb_u8(0x3B, 0xA5, 0x5D),
+        5 => Color::srgb_u8(0x2A, 0xA8, 0xC4),
+        _ => Color::srgb_u8(0xD6, 0x4D, 0x8A),
+    }
+}
+
+fn forum_topic_row(s: &State, t: Theme, chat_id: i64, topic: &crate::tdlib::ForumTopicItem) -> El {
+    let selected = s.forum.active_topic == Some(topic.id);
+    let icon = if topic.icon_emoji_id != 0
+        && let Some(p) = s.media.custom_emoji_paths.get(&topic.icon_emoji_id)
+        && let Some(dec) = s.media.images.get(p, false).or_else(|| s.media.images.get(p, true))
+    {
+        el().size(22.0, 22.0).pixels_fit(&dec.pixels, SurfaceFit::Fit)
+    } else {
+        text(if topic.is_general { "💬" } else { "💬" })
+            .font(TextStyle::new(17.0, 400.0))
+            .color(Color::WHITE)
+    };
+    let avatar = el()
+        .size(38.0, 38.0)
+        .radius(19.0)
+        .fill(topic_icon_color(topic.icon_color))
+        .center()
+        .child(icon);
+    let time_label = format::format_chat_time(topic.last_message_date);
+    let mut title_row = row().w_full().center_y().gap(4.0).child(
+        text(topic.name.clone())
+            .font(TextStyle::new(13.5, 600.0))
+            .color(t.text)
+            .truncate(),
+    );
+    if topic.is_closed {
+        title_row = title_row.child(text("🔒").font(TextStyle::new(11.0, 400.0)));
+    }
+    if topic.is_muted {
+        title_row = title_row.child(muted_icon(t.text_secondary.alpha(0.7)));
+    }
+    title_row = title_row.child(el().grow(1.0));
+    if s.prefs.show_chat_time && !time_label.is_empty() {
+        title_row = title_row.child(text(time_label).font(TextStyle::new(11.0, 400.0)).color(t.text_secondary));
+    }
+    let mut preview_row = row().w_full().center_y().gap(5.0).child(
+        text(topic.last_message.clone())
+            .font(TextStyle::new(12.0, 400.0))
+            .color(t.text_secondary)
+            .truncate(),
+    );
+    if topic.unread_mention_count > 0 {
+        preview_row = preview_row.child(
+            el().px(5.0)
+                .h(16.0)
+                .radius(8.0)
+                .fill(tg_blue())
+                .center()
+                .child(
+                    text("@")
+                        .font(TextStyle::new(10.0, 700.0))
+                        .color(Color::WHITE),
+                ),
+        );
+    }
+    if topic.unread_count > 0 {
+        preview_row = preview_row.child(
+            el().px(6.0)
+                .h(18.0)
+                .radius(9.0)
+                .fill(if topic.is_muted {
+                    t.text_secondary.alpha(0.35)
+                } else {
+                    tg_blue()
+                })
+                .center()
+                .child(
+                    text(if topic.unread_count > 999 {
+                        "999+".into()
+                    } else {
+                        topic.unread_count.to_string()
+                    })
+                    .font(TextStyle::new(10.5, 600.0))
+                    .color(Color::WHITE),
+                ),
+        );
+    }
+    let name = topic.name.clone();
+    let topic_id = topic.id;
+    row()
+        .key(format!("forum-topic-{chat_id}-{topic_id}"))
+        .role("button")
+        .label(topic.name.clone())
+        .w_full()
+        .gap(9.0)
+        .px(8.0)
+        .py(6.0)
+        .radius(10.0)
+        .fill(if selected {
+            Color::srgba_u8(0x69, 0xB8, 0xF5, 0x1F)
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+        .motion(motion::SNAPPY)
+        .center_y()
+        .on_press(move |s: &mut State| s.open_forum_topic(chat_id, topic_id, &name))
+        .child(avatar)
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(2.0)
+                .child(title_row)
+                .child(preview_row),
+        )
+}
+
+fn forum_topics_sidebar(s: &State, t: Theme, chat_id: i64) -> El {
+    let chat = s.sidebar.chats.get(&chat_id);
+    let title = chat.map(|c| c.title.clone()).unwrap_or_else(|| "Форум".into());
+    let members = s
+        .profile
+        .group_full_profiles
+        .get(&chat_id)
+        .map(|g| g.member_count)
+        .unwrap_or(0);
+    let subtitle = if members > 0 {
+        format!("{members} участников")
+    } else {
+        "Форум".into()
+    };
+    let back_btn = el()
+        .key("forum-back-btn")
+        .role("button")
+        .label("К списку чатов")
+        .size(30.0, 30.0)
+        .radius(15.0)
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+        .center()
+        .child(text("‹").font(type_::TITLE).color(t.text))
+        .on_press(|s: &mut State| {
+            s.close_forum_topic();
+            s.chat.selected_chat = None;
+        });
+    let new_btn = el()
+        .key("forum-new-topic-btn")
+        .role("button")
+        .label("Создать тему")
+        .size(30.0, 30.0)
+        .radius(15.0)
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+        .center()
+        .child(text("+").font(type_::TITLE).color(t.text_secondary))
+        .on_press(|s: &mut State| {
+            s.forum.new_topic_open = true;
+            s.forum.new_topic_name = TextEdit::new("");
+            s.forum.status.clear();
+        });
+    let mut root = col()
+        .key("forum-sidebar")
+        .w(300.0)
+        .h_full()
+        .min_h(0.0)
+        .fill(Color::srgb_u8(0x14, 0x15, 0x19))
+        .child(
+            row()
+                .w_full()
+                .h(54.0)
+                .px(10.0)
+                .gap(8.0)
+                .center_y()
+                .child(back_btn)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .gap(1.0)
+                        .child(text(title).font(TextStyle::new(14.0, 700.0)).color(t.text).truncate())
+                        .child(
+                            text(subtitle)
+                                .font(TextStyle::new(11.0, 400.0))
+                                .color(t.text_secondary)
+                                .truncate(),
+                        ),
+                )
+                .child(new_btn),
+        )
+        .child(
+            el().w_full().px(10.0).pb(8.0).child(
+                text_input(&s.forum.search, type_::BODY)
+                    .key("forum-search-input")
+                    .label("Поиск по темам")
+                    .placeholder("Поиск тем…", t.text_secondary)
+                    .color(t.text)
+                    .w_full()
+                    .h(34.0)
+                    .px(12.0)
+                    .py(7.0)
+                    .radius(17.0)
+                    .fill(t.card)
+                    .on_edit(|s: &mut State| &mut s.forum.search),
+            ),
+        );
+    if s.forum.new_topic_open {
+        root = root.child(
+            row()
+                .w_full()
+                .px(10.0)
+                .pb(8.0)
+                .gap(6.0)
+                .center_y()
+                .child(
+                    el().grow(1.0).shrink().min_w(0.0).child(
+                        text_input(&s.forum.new_topic_name, type_::BODY)
+                            .key("forum-new-topic-input")
+                            .label("Название темы")
+                            .placeholder("Название темы…", t.text_secondary)
+                            .color(t.text)
+                            .w_full()
+                            .h(34.0)
+                            .px(12.0)
+                            .py(7.0)
+                            .radius(17.0)
+                            .fill(t.card)
+                            .on_edit(|s: &mut State| &mut s.forum.new_topic_name)
+                            .on_submit(|s: &mut State, _| s.create_forum_topic_submit()),
+                    ),
+                )
+                .child(
+                    el().key("forum-new-topic-submit")
+                        .role("button")
+                        .label("Создать тему")
+                        .h(34.0)
+                        .px(12.0)
+                        .radius(17.0)
+                        .fill(tg_blue())
+                        .center()
+                        .on_press(|s: &mut State| s.create_forum_topic_submit())
+                        .child(text("OK").font(TextStyle::new(12.0, 600.0)).color(Color::WHITE)),
+                )
+                .child(
+                    el().key("forum-new-topic-cancel")
+                        .role("button")
+                        .label("Отмена")
+                        .size(34.0, 34.0)
+                        .radius(17.0)
+                        .hover(t.card)
+                        .center()
+                        .on_press(|s: &mut State| {
+                            s.forum.new_topic_open = false;
+                            s.forum.new_topic_name = TextEdit::new("");
+                            s.forum.status.clear();
+                        })
+                        .child(text("✕").font(type_::LABEL).color(t.text_secondary)),
+                ),
+        );
+    }
+    if !s.forum.status.is_empty() {
+        root = root.child(
+            el().w_full().px(14.0).pb(6.0).child(
+                text(s.forum.status.clone())
+                    .font(TextStyle::new(11.5, 500.0))
+                    .color(t.text_secondary),
+            ),
+        );
+    }
+    let query = s.forum.search.text.trim().to_lowercase();
+    let topics = s.forum.topics.get(&chat_id);
+    let filtered: Vec<&crate::tdlib::ForumTopicItem> = topics
+        .map(|list| {
+            list.iter()
+                .filter(|t| query.is_empty() || t.name.to_lowercase().contains(&query))
+                .collect()
+        })
+        .unwrap_or_default();
+    let body = if topics.is_none() || (topics.is_some_and(|l| l.is_empty()) && s.forum.loading.contains(&chat_id)) {
+        col().w_full().center().py(24.0).child(
+            text("Загрузка тем…")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
+    } else if filtered.is_empty() {
+        col().w_full().center().py(24.0).child(
+            text(if query.is_empty() {
+                "Тем пока нет"
+            } else {
+                "Темы не найдены"
+            })
+            .font(type_::LABEL)
+            .color(t.text_secondary),
+        )
+    } else {
+        let mut list = col().key("forum-topic-list").w_full().gap(2.0).px(6.0).pb(10.0);
+        for topic in filtered {
+            list = list.child(forum_topic_row(s, t, chat_id, topic));
+        }
+        if s.forum.next.contains_key(&chat_id) && query.is_empty() {
+            list = list.child(
+                el().key("forum-topics-more")
+                    .role("button")
+                    .label("Показать ещё темы")
+                    .w_full()
+                    .h(34.0)
+                    .radius(10.0)
+                    .hover(t.card)
+                    .center()
+                    .on_press(move |s: &mut State| s.load_more_forum_topics(chat_id))
+                    .child(
+                        text("Показать ещё")
+                            .font(type_::LABEL)
+                            .color(tg_blue()),
+                    ),
+            );
+        }
+        list
+    };
+    root.child(
+        col().w_full()
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(body),
+    )
 }
