@@ -753,22 +753,30 @@ pub fn message_bubble_block(
             .active_voice
             .as_ref()
             .is_some_and(|(cid, mid, p)| *cid == chat_id && *mid == msg_id && p.is_playing());
-        let dur_s = msg.duration.unwrap_or(0).max(0);
-        let cur_s = if is_active {
+        let meta_dur = msg.duration.unwrap_or(0).max(0);
+        let (cur_secs, play_dur) = if is_active {
             s.media
                 .active_voice
                 .as_ref()
                 .map(|(_, _, p)| {
-                    (p.frame_position() as f64 / p.sample_rate().max(1) as f64) as i32
+                    let sr = p.sample_rate().max(1) as f64;
+                    let cur = p.frame_position() as f64 / sr;
+                    let dur = p.duration().as_secs_f64();
+                    (cur, dur)
                 })
-                .unwrap_or(0)
+                .unwrap_or((0.0, 0.0))
         } else {
-            0
+            (0.0, 0.0)
         };
-        let shown_s = if is_active { cur_s } else { dur_s };
+        let dur_s = if play_dur > 0.1 { play_dur } else { meta_dur as f64 };
+        let shown_s = if is_active {
+            (cur_secs.floor() as i32).clamp(0, meta_dur.max(dur_s.ceil() as i32))
+        } else {
+            meta_dur
+        };
         let dur_lbl = format!("{:02}:{:02}", shown_s / 60, shown_s % 60);
-        let progress = if is_active && dur_s > 0 {
-            (cur_s as f32 / dur_s as f32).clamp(0.0, 1.0)
+        let progress = if is_active && dur_s > 0.0 {
+            (cur_secs / dur_s).clamp(0.0, 1.0) as f32
         } else {
             0.0
         };
@@ -782,8 +790,12 @@ pub fn message_bubble_block(
         };
         let bar_count = 24usize;
         let mut bars = row().gap(2.0).h(22.0).center_y();
+        let base_bar = if is_out {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x55)
+        } else {
+            tg_blue().alpha(0.55)
+        };
         for i in 0..bar_count {
-            let frac = i as f32 / bar_count as f32;
             let amp = if !msg.waveform.is_empty() {
                 let idx = (i * msg.waveform.len()) / bar_count;
                 (msg.waveform[idx] as f32 / 31.0).clamp(0.18, 1.0)
@@ -791,13 +803,14 @@ pub fn message_bubble_block(
                 0.35 + ((i * 7 % 5) as f32) * 0.12
             };
             let h = (amp * 20.0).max(4.0);
-            let bar_color = if frac <= progress && is_active {
-                Color::WHITE
-            } else if is_out {
-                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x55)
+            // Continuous fill: each bar blends towards white as the playhead crosses it,
+            // so the wave sweeps smoothly instead of jumping bar-by-bar.
+            let bar_fill = if is_active {
+                (progress * bar_count as f32 - i as f32).clamp(0.0, 1.0)
             } else {
-                tg_blue().alpha(0.55)
+                0.0
             };
+            let bar_color = base_bar.mix(Color::WHITE, bar_fill);
             bars = bars.child(el().w(2.5).h(h).radius(1.25).fill(bar_color));
         }
         let play_btn = el()

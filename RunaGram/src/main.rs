@@ -367,7 +367,7 @@ fn main() {
         let (voice_changed, voice_wake) = s.poll_voice();
         changed |= voice_changed;
         if voice_wake {
-            tx.wake_after(std::time::Duration::from_millis(100));
+            tx.wake_after(std::time::Duration::from_millis(33));
         }
         let (audio_changed, audio_wake) = s.poll_audio();
         changed |= audio_changed;
