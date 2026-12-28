@@ -70,7 +70,12 @@ pub(super) fn extract_message_text(msg: &Value) -> String {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
-        Some("messageVoiceNote") => "Голосовое сообщение".to_string(),
+        Some("messageVoiceNote") => content
+            .get("caption")
+            .and_then(|t| t.get("text"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
         Some("messageSticker") => {
             let emoji = content
                 .get("sticker")

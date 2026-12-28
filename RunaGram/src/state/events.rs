@@ -772,7 +772,13 @@ impl State {
                     *existing = msg;
                 } else if msg.is_outgoing
                     && let Some(pos) = entry.iter().position(|m| {
-                        m.id < 0 && m.text == msg.text && m.media_kind == msg.media_kind
+                        if m.id >= 0 || m.media_kind != msg.media_kind {
+                            return false;
+                        }
+                        if msg.media_kind.as_deref() == Some("voice") {
+                            return true;
+                        }
+                        m.text == msg.text
                     })
                 {
                     let local_id = entry[pos].id;
