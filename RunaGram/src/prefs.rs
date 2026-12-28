@@ -71,8 +71,14 @@ pub fn load_prefs() -> AppPrefs {
 
 pub fn save_prefs(prefs: &AppPrefs) -> Result<(), String> {
     let dir = crate::paths::user_data_root();
-    fs::create_dir_all(&dir).map_err(|e| format!("Не удалось создать папку конфига: {e}"))?;
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Не удалось создать папку настроек {}: {e}", dir.display()))?;
     let data =
         serde_json::to_string_pretty(prefs).map_err(|e| format!("Ошибка сериализации: {e}"))?;
-    fs::write(prefs_path(), data).map_err(|e| format!("Ошибка записи prefs.json: {e}"))
+    fs::write(prefs_path(), data).map_err(|e| {
+        format!(
+            "Не удалось сохранить настройки в {}: {e}",
+            prefs_path().display()
+        )
+    })
 }

@@ -200,7 +200,7 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
         }
         Some("proxies") => {
             if val.get("@extra").and_then(|v| v.as_str()) == Some("proxies") {
-                let active = val
+                let active_entry = val
                     .get("proxies")
                     .and_then(|p| p.as_array())
                     .and_then(|arr| {
@@ -209,7 +209,12 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                                 .and_then(|v| v.as_bool())
                                 .unwrap_or(false)
                         })
-                    })
+                    });
+                let active_id = active_entry
+                    .and_then(|p| p.get("id"))
+                    .and_then(|v| v.as_i64())
+                    .map(|v| v as i32);
+                let active = active_entry
                     .and_then(|p| p.get("proxy"))
                     .map(|proxy| {
                         let label = match proxy
@@ -227,11 +232,20 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                             proxy.get("port").and_then(|v| v.as_i64()).unwrap_or(0);
                         format!("{label} {server}:{port}")
                     });
-                events.push(TdEvent::ProxyActive(active));
+                events.push(TdEvent::ProxyActive {
+                    label: active,
+                    id: active_id,
+                });
             }
         }
         Some("ok") => {
             let extra = val.get("@extra").and_then(|v| v.as_str());
+            if let Some(msg) = extra.and_then(proxy_action_message) {
+                events.push(TdEvent::ProxyActionResult {
+                    ok: true,
+                    message: msg.into(),
+                });
+            }
             if extra.is_some_and(is_settings_save_extra) {
                 let msg = match extra {
                     Some("logout") => "Выход…",
@@ -272,19 +286,25 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 }
             } else if !is_load_chats_end {
                 let is_account_save = extra.is_some_and(is_settings_save_extra);
+                let is_proxy_action = extra.and_then(proxy_action_message).is_some();
                 let msg = val
                     .get("message")
                     .and_then(|v| v.as_str())
                     .unwrap_or("TDLib error")
                     .to_string();
-                eprintln!("[TDLib] error: {msg}");
+                crate::log::td(format!("error: {msg}"));
                 if extra == Some("openprofile") {
                     events.push(TdEvent::ProfileResolveFailed { message: msg.clone() });
                 }
                 if matches!(extra, Some("logout" | "delete_account")) {
                     events.push(TdEvent::AuthActionFailed);
                 }
-                if is_chat_manage_extra(extra)
+                if is_proxy_action {
+                    events.push(TdEvent::ProxyActionResult {
+                        ok: false,
+                        message: format!("Не удалось применить прокси: {msg}"),
+                    });
+                } else if is_chat_manage_extra(extra)
                     || extra.is_some_and(|x| {
                         x.starts_with("join:") || x.starts_with("leave:")
                     })
@@ -300,4 +320,12 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
         _ => return false,
     }
     true
+}
+
+fn proxy_action_message(extra: &str) -> Option<&'static str> {
+    match extra {
+        "proxy:add" | "proxy:enable" => Some("Прокси применён"),
+        "proxy:disable" => Some("Прокси отключён"),
+        _ => None,
+    }
 }

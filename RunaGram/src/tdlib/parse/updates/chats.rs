@@ -42,7 +42,7 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         .get("background")
                         .and_then(|cb| parse_background_file(cb.get("background")))
                 {
-                    eprintln!("[TDLib] chat wallpaper: chat={id} file_id={wp_fid}");
+                    crate::log::td(format!("chat wallpaper: chat={id} file_id={wp_fid}"));
                     events.push(TdEvent::ChatBackground {
                         chat_id: id,
                         file_id: wp_fid,

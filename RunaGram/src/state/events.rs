@@ -293,10 +293,7 @@ impl State {
                 }
             },
             TdEvent::ConnectionState(st) => {
-                self.sidebar.connection = st;
-                if let Some(a) = self.accounts.get_mut(self.active) {
-                    a.connection = st;
-                }
+                self.note_connection(st);
             }
             TdEvent::ChatUpdate(chat) => {
                 if let Some(p) = &chat.photo_path {
@@ -774,7 +771,9 @@ impl State {
                 if let Some(existing) = entry.iter_mut().find(|m| m.id == msg.id) {
                     *existing = msg;
                 } else if msg.is_outgoing
-                    && let Some(pos) = entry.iter().position(|m| m.id < 0 && m.text == msg.text)
+                    && let Some(pos) = entry.iter().position(|m| {
+                        m.id < 0 && m.text == msg.text && m.media_kind == msg.media_kind
+                    })
                 {
                     let local_id = entry[pos].id;
                     let stable_key = self
@@ -1101,9 +1100,17 @@ impl State {
             TdEvent::BoolOption { name, value } => {
                 self.settings.bool_options.insert(name, value);
             }
-            TdEvent::ProxyActive(active) => {
-                self.proxy.active = active;
+            TdEvent::ProxyActive { label, id } => {
+                self.proxy.active = label;
+                self.proxy.active_id = id;
                 self.proxy.loaded = true;
+            }
+            TdEvent::ProxyActionResult { ok, message } => {
+                self.proxy.status = message;
+                self.proxy.status_is_error = !ok;
+                if ok {
+                    self.load_proxies();
+                }
             }
             TdEvent::ChatEventLogLoaded { chat_id, events } => {
                 self.profile.event_log.insert(chat_id, events);

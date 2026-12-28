@@ -680,7 +680,24 @@ impl TdClient {
     pub fn disable_proxy(&self) {
         self.send_json(json!({
             "@type": "disableProxy",
-            "@extra": "disableProxy"
+            "@extra": "proxy:disable"
+        }));
+    }
+
+    pub fn enable_proxy(&self, proxy_id: i32) {
+        self.send_json(json!({
+            "@type": "enableProxy",
+            "@extra": "proxy:enable",
+            "proxy_id": proxy_id
+        }));
+    }
+
+    /// Nudges TDLib to re-evaluate the network (desktop is always "online"); TDLib keeps
+    /// retrying connections on its own, this just forces an immediate fresh attempt.
+    pub fn reconnect_network(&self) {
+        self.send_json(json!({
+            "@type": "setNetworkType",
+            "type": { "@type": "networkTypeWiFi" }
         }));
     }
 
@@ -1146,6 +1163,47 @@ impl TdClient {
         }));
     }
 
+    /// Sends a recorded voice note via `inputMessageVoiceNote` (TL `td_api.tl:7292`,
+    /// `inputVoiceNote` at `:7018`). `waveform_b64` is the base64-encoded 5-bit waveform.
+    pub fn send_voice_note(
+        &self,
+        chat_id: i64,
+        path: &str,
+        duration: i32,
+        waveform_b64: &str,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+    ) {
+        let mut req = json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "input_message_content": {
+                "@type": "inputMessageVoiceNote",
+                "voice_note": {
+                    "@type": "inputVoiceNote",
+                    "voice_note": { "@type": "inputFileLocal", "path": path },
+                    "duration": duration,
+                    "waveform": waveform_b64
+                },
+                "caption": null,
+                "self_destruct_type": null
+            }
+        });
+        if disable_notification {
+            req["options"] = json!({
+                "@type": "messageSendOptions",
+                "disable_notification": true
+            });
+        }
+        if let Some(reply_id) = reply_to_message_id {
+            req["reply_to"] = json!({
+                "@type": "inputMessageReplyToMessage",
+                "message_id": reply_id
+            });
+        }
+        self.send_json(req);
+    }
+
     pub fn add_proxy(&self, proxy: &ProxySettings) {
         if proxy.server.trim().is_empty() || proxy.port == 0 {
             return;
@@ -1169,6 +1227,7 @@ impl TdClient {
         };
         self.send_json(json!({
             "@type": "addProxy",
+            "@extra": "proxy:add",
             "proxy": {
                 "@type": "proxy",
                 "server": proxy.server.trim(),

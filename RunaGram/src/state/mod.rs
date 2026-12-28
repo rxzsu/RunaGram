@@ -1,5 +1,6 @@
 mod accounts;
 mod chat;
+mod connection;
 mod events;
 mod group;
 mod media;
@@ -7,8 +8,9 @@ mod profile;
 mod proxy;
 mod settings;
 mod sidebar;
+mod voice;
 
-use crate::accounts::{AccountRecord, AccountsFile, load_accounts, save_accounts};
+use crate::accounts::{AccountRecord, AccountsFile, load_accounts};
 use crate::media::{EmojiAnimStore, ImageCache, LottieStore};
 use crate::proxy::{self as proxy_settings, ProxyType};
 use crate::prefs::AppPrefs;
@@ -148,6 +150,18 @@ pub struct ChatState {
     pub last_typing_sent: Option<(i64, std::time::Instant)>,
     pub scroll_btn_opacity: Live<f32>,
     pub scroll_btn_scale: Live<f32>,
+    pub voice_rec: Option<VoiceRecording>,
+    pub voice_error: String,
+}
+
+/// Active microphone recording for a voice note.
+pub struct VoiceRecording {
+    pub recorder: rune::Recorder,
+    pub chat_id: i64,
+    pub path: PathBuf,
+    pub level: rune::Live<f32>,
+    pub last_secs: u64,
+    pub last_action_at: std::time::Instant,
 }
 
 impl Default for ChatState {
@@ -193,6 +207,8 @@ impl Default for ChatState {
             last_typing_sent: None,
             scroll_btn_opacity: Live::new(0.0),
             scroll_btn_scale: Live::new(0.75),
+            voice_rec: None,
+            voice_error: String::new(),
         }
     }
 }
@@ -468,7 +484,9 @@ impl Default for SettingsState {
 /// Форма прокси на вкладке настроек.
 pub struct ProxyState {
     pub active: Option<String>,
+    pub active_id: Option<i32>,
     pub loaded: bool,
+    pub status_is_error: bool,
     pub proxy_type: ProxyType,
     pub server: TextEdit,
     pub port: TextEdit,
@@ -483,7 +501,9 @@ impl Default for ProxyState {
         let p = proxy_settings::load_proxy_settings();
         Self {
             active: None,
+            active_id: None,
             loaded: false,
+            status_is_error: false,
             proxy_type: p.proxy_type,
             server: TextEdit::new(p.server),
             port: TextEdit::new(p.port.to_string()),
@@ -645,6 +665,9 @@ pub struct State {
     pub accounts_open: bool,
     pub account_drag: Option<AccountDrag>,
     pub video_overlay: Option<VideoOverlay>,
+    pub connection_since: std::time::Instant,
+    pub connection_retry_at: std::time::Instant,
+    pub connection_attempts: u32,
 }
 
 impl Default for State {
@@ -673,6 +696,9 @@ impl Default for State {
             accounts_open: false,
             account_drag: None,
             video_overlay: None,
+            connection_since: std::time::Instant::now(),
+            connection_retry_at: std::time::Instant::now(),
+            connection_attempts: 0,
         }
     }
 }
@@ -701,7 +727,7 @@ impl State {
             };
             self.accounts_file.active_id = rec.id;
             self.accounts_file.accounts.push(rec);
-            let _ = save_accounts(&self.accounts_file);
+            self.persist_accounts();
         }
 
         let records = self.accounts_file.accounts.clone();
@@ -721,6 +747,7 @@ impl State {
             .collect();
         // Always open the 1st (main) account on app startup.
         self.active = 0;
+        self.note_connection(ConnectionStatus::Connecting);
 
         for idx in 0..self.accounts.len() {
             self.start_client_for_slot(idx);

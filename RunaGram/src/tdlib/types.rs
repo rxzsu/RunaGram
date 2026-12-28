@@ -820,7 +820,14 @@ pub enum TdEvent {
         settings: ScopeNotif,
     },
     ScopeNotifSaved(String),
-    ProxyActive(Option<String>),
+    ProxyActive {
+        label: Option<String>,
+        id: Option<i32>,
+    },
+    ProxyActionResult {
+        ok: bool,
+        message: String,
+    },
     Privacy {
         setting: String,
         mode: PrivacyMode,

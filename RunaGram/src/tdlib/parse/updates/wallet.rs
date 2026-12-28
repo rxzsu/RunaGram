@@ -24,7 +24,7 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .get("is_backup_enabled")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
-                eprintln!("[TDLib] ton wallet state: addr={address} gram={gram_amount} creating={is_being_created} backup={is_backup_enabled}");
+                crate::log::td(format!("ton wallet state: addr={address} gram={gram_amount} creating={is_being_created} backup={is_backup_enabled}"));
                 events.push(TdEvent::TonWalletState(WalletStateInfo {
                     address,
                     gram_amount,
@@ -96,7 +96,7 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     });
                 }
             }
-            eprintln!("[TDLib] ton wallet txs: gram={gram_amount} count={}", txs.len());
+            crate::log::td(format!("ton wallet txs: gram={gram_amount} count={}", txs.len()));
             events.push(TdEvent::TonWalletTransactions { gram_amount, txs });
         }
         Some("tonTransactions") => {
@@ -107,7 +107,7 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
                 })
                 .unwrap_or(0);
-            eprintln!("[TDLib] tonTransactions: ton_amount={gram_amount}");
+            crate::log::td(format!("tonTransactions: ton_amount={gram_amount}"));
             if gram_amount > 0 {
                 events.push(TdEvent::TonWalletTransactions {
                     gram_amount,

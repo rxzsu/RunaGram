@@ -1,4 +1,5 @@
 use super::*;
+use crate::accounts::save_accounts;
 
 impl State {
     pub(super) fn start_client_for_slot(&mut self, idx: usize) {
@@ -74,7 +75,13 @@ impl State {
             rec.username = meta.username;
             rec.phone = meta.phone;
         }
-        let _ = save_accounts(&self.accounts_file);
+        self.persist_accounts();
+    }
+
+    pub(super) fn persist_accounts(&mut self) {
+        if let Err(err) = save_accounts(&self.accounts_file) {
+            self.status_hint = err;
+        }
     }
 
     pub(super) fn sync_active_meta_from_me(&mut self) {
@@ -130,7 +137,7 @@ impl State {
         self.rebuild_chat_order();
 
         self.accounts_file.active_id = id;
-        let _ = save_accounts(&self.accounts_file);
+        self.persist_accounts();
     }
 
     /// Reorders accounts in the switcher (`dir`: `-1` up, `+1` down) and persists the order.
@@ -164,7 +171,7 @@ impl State {
             })
             .collect();
         self.accounts_file.active_id = self.accounts.first().map(|a| a.id).unwrap_or(0);
-        let _ = save_accounts(&self.accounts_file);
+        self.persist_accounts();
     }
 
     /// Handles jelly drag-and-drop reordering on an account row (or clicks to switch if not dragged).
@@ -274,7 +281,7 @@ impl State {
             ready: false,
             pending_remove: false,
         });
-        let _ = save_accounts(&self.accounts_file);
+        self.persist_accounts();
         let new_idx = self.accounts.len() - 1;
         self.start_client_for_slot(new_idx);
         self.switch_account(next_id);
@@ -303,7 +310,7 @@ impl State {
             };
             self.accounts_file.active_id = rec.id;
             self.accounts_file.accounts.push(rec);
-            let _ = save_accounts(&self.accounts_file);
+            self.persist_accounts();
             self.accounts.push(AccountSlot {
                 id: 1,
                 slot: slot_num,
@@ -390,7 +397,7 @@ impl State {
             });
             self.active = 0;
             self.accounts_file.active_id = id;
-            let _ = save_accounts(&self.accounts_file);
+            self.persist_accounts();
             self.start_client_for_slot(0);
         } else {
             let target = self
@@ -411,7 +418,7 @@ impl State {
             }
             self.rebuild_chat_order();
             self.accounts_file.active_id = self.accounts[target].id;
-            let _ = save_accounts(&self.accounts_file);
+            self.persist_accounts();
         }
     }
 
@@ -445,7 +452,7 @@ impl State {
                         if idx < self.active && self.active > 0 {
                             self.active -= 1;
                         }
-                        let _ = save_accounts(&self.accounts_file);
+                        self.persist_accounts();
                         return;
                     }
                     self.accounts[idx].ready = false;

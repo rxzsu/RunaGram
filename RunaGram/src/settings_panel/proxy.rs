@@ -39,7 +39,11 @@ pub(super) fn proxy_detail(s: &State, t: Theme) -> El {
     let status_el = if s.proxy.status.is_empty() {
         el().size(0.0, 0.0)
     } else {
-        text(s.proxy.status.clone()).font(SMALL_12).color(tg_blue())
+        text(s.proxy.status.clone()).font(SMALL_12).color(if s.proxy.status_is_error {
+            Color::srgb_u8(0xFF, 0x7E, 0x75)
+        } else {
+            tg_blue()
+        })
     };
     col()
         .w_full()

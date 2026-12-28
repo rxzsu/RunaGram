@@ -67,7 +67,7 @@ fn handle_message(
         Some("updateAuthorizationState") => {
             if let Some(state) = val.get("authorization_state") {
                 let state_type = state.get("@type").and_then(|v| v.as_str()).unwrap_or("");
-                eprintln!("[TDLib] auth state: {state_type}");
+                crate::log::td(format!("auth state: {state_type}"));
                 match state_type {
                     "authorizationStateWaitTdlibParameters" => {
                         if let Some((cfg, cfg_path)) = &route.cfg {

@@ -24,7 +24,29 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("channel-profile", channel_profile_scene),
     ("group-edit", group_edit_scene),
     ("about", about_scene),
+    ("voice-recording", voice_recording_scene),
+    ("offline", offline_scene),
+    ("proxy-down", proxy_down_scene),
 ];
+
+fn offline_scene(s: &mut State) {
+    demo_chats(s);
+    s.note_connection(crate::tdlib::ConnectionStatus::WaitingForNetwork);
+    s.connection_attempts = 2;
+}
+
+fn proxy_down_scene(s: &mut State) {
+    demo_chats(s);
+    s.note_connection(crate::tdlib::ConnectionStatus::ConnectingToProxy);
+    s.connection_attempts = 1;
+    s.proxy.status = "Не удалось применить прокси: proxy not responding".into();
+    s.proxy.status_is_error = true;
+}
+
+fn voice_recording_scene(s: &mut State) {
+    demo_chats(s);
+    s.start_voice_recording();
+}
 
 fn channel_profile_scene(s: &mut State) {
     demo_chats(s);

@@ -5,7 +5,7 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
         Some("updateDefaultBackground") => {
             if let Some(bg) = val.get("background") {
                 if let Some((file_id, path)) = parse_background_file(Some(bg)) {
-                    eprintln!("[TDLib] default wallpaper: file_id={file_id}");
+                    crate::log::td(format!("default wallpaper: file_id={file_id}"));
                     events.push(TdEvent::DefaultBackground { file_id, path });
                 } else if let Some(rgb) = parse_background_fill_rgb(Some(bg)) {
                     events.push(TdEvent::DefaultBackgroundFill(rgb));

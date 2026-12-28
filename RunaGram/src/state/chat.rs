@@ -4,6 +4,10 @@ use rune::Tx;
 
 impl State {
     pub fn select_chat(&mut self, chat_id: i64) {
+        if self.chat.voice_rec.is_some() {
+            self.cancel_voice_recording();
+        }
+        self.chat.voice_error.clear();
         self.chat.selected_chat = Some(chat_id);
         self.chat.selected_msg = None;
         self.profile.open = false;

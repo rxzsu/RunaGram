@@ -64,8 +64,14 @@ pub fn load_accounts() -> AccountsFile {
 
 pub fn save_accounts(file: &AccountsFile) -> Result<(), String> {
     let dir = crate::paths::user_data_root();
-    fs::create_dir_all(&dir).map_err(|e| format!("Не удалось создать папку конфига: {e}"))?;
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Не удалось создать папку данных {}: {e}", dir.display()))?;
     let data = serde_json::to_string_pretty(file)
         .map_err(|e| format!("Ошибка сериализации accounts.json: {e}"))?;
-    fs::write(accounts_path(), data).map_err(|e| format!("Ошибка записи accounts.json: {e}"))
+    fs::write(accounts_path(), data).map_err(|e| {
+        format!(
+            "Не удалось сохранить список аккаунтов в {}: {e}",
+            accounts_path().display()
+        )
+    })
 }

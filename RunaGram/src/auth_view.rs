@@ -37,8 +37,27 @@ pub fn auth_card(s: &State, t: Theme, title: &str, subtitle: &str, body: El) -> 
                     .color(t.text_secondary)
                     .shrink(),
             ),
-        )
-        .child(body)
+        );
+    let conn = s.sidebar.connection;
+    if !matches!(
+        conn,
+        crate::tdlib::ConnectionStatus::Ready | crate::tdlib::ConnectionStatus::Updating
+    ) {
+        let color = if conn == crate::tdlib::ConnectionStatus::ConnectingToProxy {
+            Color::srgb_u8(0xFF, 0x69, 0x60)
+        } else {
+            Color::srgb_u8(0xFF, 0xB4, 0x40)
+        };
+        card = card.child(
+            row()
+                .w_full()
+                .center()
+                .gap(6.0)
+                .child(el().size(6.0, 6.0).radius(3.0).fill(color))
+                .child(text(conn.label()).font(type_::LABEL).color(color)),
+        );
+    }
+    let mut card = card.child(body)
         .child(
             row().w_full().center().pt(4.0).child(
                 el().key("auth-proxy-btn")

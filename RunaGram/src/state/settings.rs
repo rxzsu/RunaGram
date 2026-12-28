@@ -51,6 +51,12 @@ impl State {
         self.settings.delete_password = TextEdit::new("");
     }
 
+    pub fn persist_prefs(&mut self) {
+        if let Err(err) = crate::prefs::save_prefs(&self.prefs) {
+            self.settings.status = err;
+        }
+    }
+
     pub fn load_account(&mut self) {
         self.settings.name_loaded = false;
         self.settings.username_loaded = false;
@@ -102,7 +108,7 @@ impl State {
                 .unwrap_or_else(|| accent_rgb(5))
         };
         self.prefs.accent_color_id = id;
-        let _ = crate::prefs::save_prefs(&self.prefs);
+        self.persist_prefs();
         set_accent_rgb(rgb);
         if let Some(td) = &self.td {
             td.set_accent_color(id);
@@ -443,37 +449,37 @@ impl State {
 
     pub fn toggle_show_chat_time(&mut self) {
         self.prefs.show_chat_time = !self.prefs.show_chat_time;
-        let _ = crate::prefs::save_prefs(&self.prefs);
+        self.persist_prefs();
     }
 
     pub fn toggle_show_read_ticks(&mut self) {
         self.prefs.show_read_ticks = !self.prefs.show_read_ticks;
-        let _ = crate::prefs::save_prefs(&self.prefs);
+        self.persist_prefs();
     }
 
     pub fn toggle_gift_animations(&mut self) {
         self.prefs.gift_animations = !self.prefs.gift_animations;
-        let _ = crate::prefs::save_prefs(&self.prefs);
+        self.persist_prefs();
     }
 
     pub fn toggle_compact_chats(&mut self) {
         self.prefs.compact_chats = !self.prefs.compact_chats;
-        let _ = crate::prefs::save_prefs(&self.prefs);
+        self.persist_prefs();
     }
 
     pub fn toggle_show_unread_badges(&mut self) {
         self.prefs.show_unread_badges = !self.prefs.show_unread_badges;
-        let _ = crate::prefs::save_prefs(&self.prefs);
+        self.persist_prefs();
     }
 
     pub fn toggle_show_folders(&mut self) {
         self.prefs.show_folders = !self.prefs.show_folders;
-        let _ = crate::prefs::save_prefs(&self.prefs);
+        self.persist_prefs();
     }
 
     pub fn toggle_online_dot(&mut self) {
         self.prefs.online_dot = !self.prefs.online_dot;
-        let _ = crate::prefs::save_prefs(&self.prefs);
+        self.persist_prefs();
     }
 
     pub fn save_account(&mut self) {
@@ -563,8 +569,11 @@ impl State {
         if let Some(td) = &self.td {
             td.disable_proxy();
             td.get_proxies();
+            self.proxy.status = "Отключение прокси…".into();
+        } else {
+            self.proxy.status = "Прокси отключён".into();
         }
-        self.proxy.status = "Прокси отключён".into();
+        self.proxy.status_is_error = false;
     }
 }
 

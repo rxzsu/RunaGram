@@ -7,6 +7,7 @@ mod chat_pane;
 mod clipboard;
 mod demo;
 mod format;
+mod log;
 mod markdown;
 mod media;
 mod overlays;
@@ -74,6 +75,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .shrink()
         .min_h(0.0)
         .child(content);
+    if matches!(s.screen, Screen::Ready)
+        && let Some(banners) = overlays::status_banners(s, t)
+    {
+        body_stack = body_stack.child(banners);
+    }
     if let Some(path) = &s.media.lightbox_path {
         body_stack = body_stack.child(overlays::photo_lightbox(s, path));
     }
@@ -151,6 +157,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 }
             }
             if ev.key == Key::Escape {
+                if s.chat.voice_rec.is_some() {
+                    s.cancel_voice_recording();
+                    return true;
+                }
                 if s.video_overlay.is_some() {
                     s.close_video();
                     return true;
@@ -363,6 +373,16 @@ fn main() {
         changed |= audio_changed;
         if audio_wake {
             tx.wake_after(std::time::Duration::from_millis(200));
+        }
+        let (vrec_changed, vrec_wake) = s.poll_voice_recording();
+        changed |= vrec_changed;
+        if vrec_wake {
+            tx.wake_after(std::time::Duration::from_millis(150));
+        }
+        let (conn_changed, conn_wake) = s.poll_connection();
+        changed |= conn_changed;
+        if conn_wake {
+            tx.wake_after(std::time::Duration::from_millis(500));
         }
         // Step twinkling spoiler particles smoothly when the open chat contains an unrevealed spoiler.
         if let Some(chat_id) = s.chat.selected_chat

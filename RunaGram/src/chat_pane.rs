@@ -630,6 +630,40 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 }
             }
         });
+    let mic_btn = el()
+        .key("mic-btn")
+        .role("button")
+        .label("Записать голосовое сообщение")
+        .size(42.0, 42.0)
+        .radius(21.0)
+        .continuous_corners()
+        .backdrop_blur(glass_bar)
+        .fill(glass_fill)
+        .border(1.0, glass_border)
+        .shadow(10.0, 24.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
+        .hover(Color::srgba_u8(0x1F, 0x22, 0x2D, 0x8C))
+        .press_scale(0.92)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(
+            el().size(18.0, 18.0).shape(
+                Shape::new()
+                    .stroke_svg(
+                        "M9.0 2.0 A2.8 2.8 0 0 1 11.8 4.8 V9.2 A2.8 2.8 0 0 1 6.2 9.2 V4.8 A2.8 2.8 0 0 1 9.0 2.0 Z",
+                        1.5,
+                        LineCap::Round,
+                        t.text_secondary,
+                    )
+                    .stroke_svg(
+                        "M4.0 8.8 A5.0 5.0 0 0 0 14.0 8.8",
+                        1.5,
+                        LineCap::Round,
+                        t.text_secondary,
+                    )
+                    .stroke_svg("M9.0 13.8 V16.2", 1.5, LineCap::Round, t.text_secondary),
+            ),
+        )
+        .on_press(|s: &mut State| s.start_voice_recording());
     let mut composer = row()
         .key("composer-row")
         .w_full()
@@ -637,7 +671,8 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .items_end()
         .child(attach_btn)
         .child(emoji_btn)
-        .child(composer_box);
+        .child(composer_box)
+        .child(mic_btn);
     if is_channel {
         let silent = s.chat.silent_send;
         composer = composer.child(
@@ -676,7 +711,9 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             .group_meta
             .get(&chat_id)
             .is_some_and(|m| m.status == "creator" || m.status == "admin");
-    let composer = if !can_post_channel {
+    let composer = if s.chat.voice_rec.is_some() {
+        recording_composer(s, t, glass_bar, glass_fill, glass_border)
+    } else if !can_post_channel {
         let muted = s.sidebar.chats.get(&chat_id).is_some_and(|c| c.notif.muted());
         el().key("channel-mute-bar")
             .role("button")
@@ -1135,7 +1172,45 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         }
         bottom_overlay = bottom_overlay.child(att_row);
     }
-    let bottom_overlay = bottom_overlay.child(compose_banner).child(composer);
+    let voice_err_banner = if s.chat.voice_error.is_empty() {
+        el().size(0.0, 0.0)
+    } else {
+        row()
+            .key("voice-error-banner")
+            .self_start()
+            .max_w(520.0)
+            .h(38.0)
+            .pl(12.0)
+            .pr(8.0)
+            .gap(8.0)
+            .center_y()
+            .radius(19.0)
+            .continuous_corners()
+            .backdrop_blur(BackdropBlur::new(20.0).saturate(1.75).contrast(1.10).brightness(1.06))
+            .fill(Color::srgba_u8(0x16, 0x18, 0x1F, 0x70))
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1E))
+            .shadow(8.0, 20.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x45))
+            .child(
+                text(s.chat.voice_error.clone())
+                    .font(type_::LABEL)
+                    .color(Color::srgb_u8(0xFF, 0x7E, 0x75))
+                    .truncate(),
+            )
+            .child(
+                el().role("button")
+                    .label("Закрыть уведомление")
+                    .size(26.0, 26.0)
+                    .radius(13.0)
+                    .hover(t.card)
+                    .center()
+                    .child(text("✕").font(type_::LABEL).color(t.text_secondary))
+                    .on_press(|s: &mut State| s.chat.voice_error.clear()),
+            )
+    };
+    let bottom_overlay = bottom_overlay
+        .child(compose_banner)
+        .child(voice_err_banner)
+        .child(composer);
 
     let scroll_btn_opacity_live = s.chat.scroll_btn_opacity.clone();
     let scroll_btn_scale_live = s.chat.scroll_btn_scale.clone();
@@ -1288,4 +1363,99 @@ fn compose_mode_banner(
                 .child(text("✕").font(type_::LABEL).color(t.text_secondary))
                 .on_press(on_cancel),
         )
+}
+
+fn recording_composer(
+    s: &State,
+    t: Theme,
+    glass_bar: BackdropBlur,
+    glass_fill: Color,
+    glass_border: Color,
+) -> El {
+    let Some(rec) = s.chat.voice_rec.as_ref() else {
+        return el().size(0.0, 0.0);
+    };
+    let secs = rec.last_secs;
+    let timer = format!("{:02}:{:02}", secs / 60, secs % 60);
+    let level = rec.level.clone();
+    let rec_box = row()
+        .key("voice-rec-box")
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .h(42.0)
+        .px(14.0)
+        .gap(10.0)
+        .center_y()
+        .radius(21.0)
+        .continuous_corners()
+        .backdrop_blur(glass_bar)
+        .fill(glass_fill)
+        .border(1.0, glass_border)
+        .shadow(10.0, 24.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
+        .child(el().size(9.0, 9.0).radius(4.5).fill(Color::srgb_u8(0xFF, 0x45, 0x3A)))
+        .child(text("Запись").font(type_::LABEL).color(t.text))
+        .child(
+            text(timer)
+                .font(rune::TextStyle::new(13.0, 600.0))
+                .color(Color::WHITE),
+        )
+        .child(
+            el().w(4.0)
+                .h(20.0)
+                .radius(2.0)
+                .fill(Color::srgb_u8(0xFF, 0x45, 0x3A))
+                .live_scale(&level),
+        )
+        .child(el().grow(1.0))
+        .child(
+            text("Нажмите ✓, чтобы отправить")
+                .font(rune::TextStyle::new(11.0, 500.0))
+                .color(t.text_secondary)
+                .truncate(),
+        );
+    let cancel_btn = el()
+        .key("voice-rec-cancel")
+        .role("button")
+        .label("Отменить запись")
+        .size(42.0, 42.0)
+        .radius(21.0)
+        .continuous_corners()
+        .backdrop_blur(glass_bar)
+        .fill(glass_fill)
+        .border(1.0, glass_border)
+        .shadow(10.0, 24.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
+        .hover(Color::srgba_u8(0x1F, 0x22, 0x2D, 0x8C))
+        .press_scale(0.92)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(text("✕").font(type_::LABEL).color(t.text_secondary))
+        .on_press(|s: &mut State| s.cancel_voice_recording());
+    let stop_btn = el()
+        .key("voice-rec-send")
+        .role("button")
+        .label("Отправить голосовое")
+        .size(42.0, 42.0)
+        .radius(21.0)
+        .fill(tg_blue())
+        .press_scale(0.92)
+        .motion(motion::SNAPPY)
+        .center()
+        .on_press(|s: &mut State, tx: &mut Tx| s.stop_voice_recording(tx))
+        .child(
+            el().size(18.0, 18.0).shape(Shape::new().stroke_svg(
+                "M3.5 9.5 L7.5 13.5 L14.5 5.0",
+                2.0,
+                LineCap::Round,
+                Color::WHITE,
+            )),
+        );
+    row()
+        .key("composer-row-voice")
+        .w_full()
+        .gap(8.0)
+        .items_end()
+        .child(cancel_btn)
+        .child(rec_box)
+        .child(stop_btn)
 }

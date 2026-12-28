@@ -72,8 +72,14 @@ pub fn load_proxy_settings() -> ProxySettings {
 
 pub fn save_proxy_settings(settings: &ProxySettings) -> Result<(), String> {
     let dir = user_data_root();
-    fs::create_dir_all(&dir).map_err(|e| format!("Не удалось создать папку конфига: {e}"))?;
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Не удалось создать папку данных {}: {e}", dir.display()))?;
     let data =
         serde_json::to_string_pretty(settings).map_err(|e| format!("Ошибка сериализации: {e}"))?;
-    fs::write(proxy_settings_path(), data).map_err(|e| format!("Ошибка записи proxy.json: {e}"))
+    fs::write(proxy_settings_path(), data).map_err(|e| {
+        format!(
+            "Не удалось сохранить настройки прокси в {}: {e}",
+            proxy_settings_path().display()
+        )
+    })
 }
