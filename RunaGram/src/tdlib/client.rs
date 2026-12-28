@@ -23,7 +23,7 @@ impl TdClient {
 
     pub fn load_config() -> Option<(TdConfig, PathBuf)> {
         let mut candidates = Vec::new();
-        if let Ok(env_path) = std::env::var("TELEGGO_CONFIG") {
+        if let Some(env_path) = crate::paths::env_override("RUNAGRAM_CONFIG", "TELEGGO_CONFIG") {
             candidates.push(PathBuf::from(env_path));
         }
         for dir in resource_dirs() {

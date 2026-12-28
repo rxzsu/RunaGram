@@ -56,19 +56,19 @@ RunaGram/
 │   │   ├── session.rs    # поток td_receive, маршрутизация по @client_id
 │   │   ├── types.rs      # Доменные типы (ChatMessage, ChatSummary, ...)
 │   │   ├── parse.rs      # Разбор ответов TDLib
-│   │   └── parse/updates.rs # Разбор апдейтов TDLib
+│   │   └── parse/updates/ # Разбор апдейтов TDLib по доменам: chats, profiles, appearance, settings, wallet
 │   ├── media.rs          # Фоновый декодер изображений, tlottie/LottieStore, EmojiAnimStore
 │   ├── markdown.rs       # Markdown/Rich Text, подсветка кода, спойлеры, mentions
 │   ├── sidebar.rs        # Список чатов, реальные папки, закрепы, поиск
 │   ├── chat_pane.rs      # Окно чата, плавающие пилюли, composer, пикер эмодзи/GIF/стикеров
 │   ├── bubble.rs         # Баблы, цитаты ответов, реакции, альбомы, inline-видео, голосовые
-│   ├── profile_panel.rs  # Полноразмерный профиль, вкладки, сетка подарков
-│   ├── overlays.rs       # Лайтбокс, плеер, модалки подарка/пересылки/комментариев/статистики/кошелька
-│   ├── settings_panel.rs # Панель настроек в сайдбаре: список с поиском и разделы
+│   ├── profile_panel/    # Профиль: mod.rs (страница), actions, cards, group, gifts, tabs, icons
+│   ├── overlays/         # Модалки: context_menu, lightbox, gift, accounts, video, comments, channel, wallet, playlist, rating, gram
+│   ├── settings_panel/   # Настройки: mod.rs (вход/роутинг), root, widgets, icons и разделы (account, appearance, chats, ...)
 │   ├── auth_view.rs      # Экраны входа (телефон, код, 2FA, QR)
 │   ├── title_bar.rs      # Кастомный frameless title bar с логотипом
 │   ├── format.rs         # Локальное время, даты, размеры файлов
-│   ├── paths.rs          # Поиск ресурсов и DLL
+│   ├── paths.rs          # Поиск ресурсов и DLL, папка данных RunaGram (миграция TelegGo)
 │   ├── prefs.rs          # Пользовательские предпочтения (prefs.json)
 │   ├── proxy.rs          # Загрузка/сохранение настроек прокси
 │   ├── accounts.rs       # Метаданные аккаунтов (runa_accounts.json)
@@ -127,10 +127,10 @@ RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 - [x] Профиль: редизайн, «Мой профиль», рейтинг, плейлист, подарки и NFT-карточки через `tlottie` (2× SSAA)
 - [x] Mini Apps (`openWebApp`), эмодзи-статусы и Premium-звезда, кошелёк TON Gram (баланс, стейкинг, NFT)
 - [x] Релизная сборка в CI: иконка/метаданные exe, установщик Inno Setup (`.exe`), SHA256SUMS
+- [x] Рефакторинг крупных модулей (#18): `overlays`, `settings_panel`, `profile_panel` и `tdlib/parse/updates` разбиты на подмодули; данные мигрируют `TelegGo` → `RunaGram` (`%APPDATA%\RunaGram`, env `RUNAGRAM_*` с фолбэком на `TELEGGO_*`)
 
 ### Следующие цели
 - [ ] **Запись и отправка голосовых/кружков (#19):** микрофон в композере, запись и `inputMessageVoiceNote`
-- [ ] **Рефакторинг крупных модулей (#18):** разбить `settings_panel.rs`, `profile_panel.rs`, `overlays.rs`, `tdlib/parse/updates.rs` на подмодули и мигрировать пути данных `TelegGo` → `RunaGram`
 - [ ] **Оптимизация idle-отрисовки (#22):** `wake_after` для спойлеров и видео, без предупреждений `idle window still drawing`
 - [ ] **Оптимизация скролла и рендера сообщений (#5):** виртуализация длинных чатов, батчинг обновлений в `poll`
 - [ ] **Обработка ошибок сети, прокси и TDLib (#10):** единый экран/статус сбоев, ретраи, переключение прокси без перезапуска

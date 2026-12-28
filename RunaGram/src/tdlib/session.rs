@@ -155,7 +155,7 @@ impl Runtime {
     fn init() -> Result<Self, String> {
         let dll_path = TdClient::find_dll().ok_or_else(|| {
             format!(
-                "Не найден libtdjson.dll (положи рядом с exe, в {} или задай TELEGGO_RESOURCE_DIR)",
+                "Не найден libtdjson.dll (положи рядом с exe, в {} или задай RUNAGRAM_RESOURCE_DIR)",
                 user_data_root().display()
             )
         })?;
@@ -313,8 +313,8 @@ mod tests {
         if std::fs::write(&cfg_path, raw.to_string()).is_err() {
             return;
         }
-        // SAFETY: only this test reads TELEGGO_CONFIG.
-        unsafe { std::env::set_var("TELEGGO_CONFIG", &cfg_path) };
+        // SAFETY: only this test reads RUNAGRAM_CONFIG.
+        unsafe { std::env::set_var("RUNAGRAM_CONFIG", &cfg_path) };
 
         let (tx, rx) = mpsc::channel();
         let c1 = TdClient::start_account(101, 0, tx.clone(), None).expect("client 1");
@@ -337,8 +337,8 @@ mod tests {
         }
         c1.detach_client();
         c2.detach_client();
-        // SAFETY: only this test reads TELEGGO_CONFIG.
-        unsafe { std::env::remove_var("TELEGGO_CONFIG") };
+        // SAFETY: only this test reads RUNAGRAM_CONFIG.
+        unsafe { std::env::remove_var("RUNAGRAM_CONFIG") };
         let _ = std::fs::remove_dir_all(&tmp);
         assert!(got1, "account 101 got no auth event");
         assert!(got2, "account 102 got no auth event");

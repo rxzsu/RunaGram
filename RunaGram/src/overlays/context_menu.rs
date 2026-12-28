@@ -1,0 +1,280 @@
+use super::*;
+
+pub fn message_context_menu(s: &State, t: Theme) -> El {
+    let Some((chat_id, msg_id, raw_x, raw_y)) = s.chat.context_menu else {
+        return el().size(0.0, 0.0);
+    };
+    let Some(msg) = s
+        .chat
+        .messages
+        .get(&chat_id)
+        .and_then(|list| list.iter().find(|m| m.id == msg_id))
+        .cloned()
+    else {
+        return el().size(0.0, 0.0);
+    };
+    let quick = ["👍", "❤️", "🔥", "😂", "😮", "😢"];
+    let mut rx_row = row().w_full().gap(4.0).center_y().justify_between();
+    for em in quick {
+        let anim_px = s
+            .media
+            .animated_emoji_paths
+            .get(em)
+            .and_then(|p| s.media.emoji_anims.pixels(p));
+        rx_row = rx_row.child(
+            el().key(format!("ctx-rx-{em}"))
+                .role("button")
+                .label(format!("Реакция {em}"))
+                .size(30.0, 30.0)
+                .radius(15.0)
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+                .press_scale(0.86)
+                .motion(motion::SNAPPY)
+                .center()
+                .child(if let Some(px) = anim_px {
+                    el().size(20.0, 20.0).pixels_fit(px, SurfaceFit::Fit)
+                } else {
+                    text(em).font(TextStyle::new(15.0, 400.0)).color(Color::WHITE)
+                })
+                .on_press(move |s: &mut State| {
+                    s.toggle_reaction(chat_id, msg_id, em);
+                    s.chat.context_menu = None;
+                }),
+        );
+    }
+
+    let menu_item = |key: String, label: &'static str, color: Color, on_press: Box<dyn Fn(&mut State, &mut rune::Tx)>| {
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .w_full()
+            .h(34.0)
+            .px(10.0)
+            .radius(9.0)
+            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+            .press_scale(0.98)
+            .motion(motion::SNAPPY)
+            .center_y()
+            .child(text(label).font(TextStyle::new(13.0, 500.0)).color(color))
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                on_press(s, tx);
+                s.chat.context_menu = None;
+            })
+    };
+
+    let r_text = msg.text.clone();
+    let e_text = msg.text.clone();
+    let c_text = msg.text.clone();
+    let p_msg = msg.clone();
+    let is_out = msg.is_outgoing;
+
+    let mut menu = col()
+        .key("msg-context-menu")
+        .w(224.0)
+        .padding(8.0)
+        .gap(2.0)
+        .radius(14.0)
+        .continuous_corners()
+        .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xD8))
+        .backdrop_blur(BackdropBlur::new(22.0).saturate(1.5).brightness(1.02))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x18))
+        .shadow(14.0, 32.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x60))
+        .on_press(|_: &mut State| {})
+        .child(el().px(2.0).pb(4.0).child(rx_row))
+        .child(el().w_full().h(1.0).fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0D)).my(2.0))
+        .child(menu_item(
+            "ctx-reply".into(),
+            "Ответить",
+            t.text,
+            Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                s.chat.editing = None;
+                s.chat.reply_to = Some((msg_id, r_text.clone()));
+            }),
+        ));
+    if !c_text.is_empty() {
+        menu = menu.child(menu_item(
+            "ctx-copy".into(),
+            "Копировать",
+            t.text,
+            Box::new(move |_s: &mut State, tx: &mut rune::Tx| {
+                let _ = tx.copy(&c_text);
+            }),
+        ));
+    }
+    menu = menu.child(menu_item(
+        "ctx-forward".into(),
+        "Переслать",
+        t.text,
+        Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+            s.chat.forward_draft = Some((chat_id, vec![msg_id]));
+        }),
+    ));
+    if is_out && !msg.text.is_empty() {
+        menu = menu.child(menu_item(
+            "ctx-edit".into(),
+            "Изменить",
+            t.text,
+            Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                s.chat.reply_to = None;
+                s.chat.editing = Some((msg_id, e_text.clone()));
+                s.chat.composer = rune::TextEdit::new(e_text.clone());
+            }),
+        ));
+    }
+    menu = menu
+        .child(menu_item(
+            "ctx-pin".into(),
+            "Закрепить",
+            t.text,
+            Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                if let Some(td) = &s.td {
+                    td.pin_chat_message(chat_id, msg_id);
+                }
+                s.chat.pinned_messages.insert(chat_id, p_msg.clone());
+            }),
+        ))
+        .child(el().w_full().h(1.0).fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0D)).my(2.0))
+        .child(menu_item(
+            "ctx-del-me".into(),
+            "Удалить у себя",
+            Color::srgb_u8(0xFF, 0x7E, 0x75),
+            Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                if let Some(td) = &s.td {
+                    td.delete_messages(chat_id, vec![msg_id], false);
+                }
+                if let Some(list) = s.chat.messages.get_mut(&chat_id) {
+                    list.retain(|m| m.id != msg_id);
+                }
+            }),
+        ))
+        .child(menu_item(
+            "ctx-del-all".into(),
+            "Удалить у всех",
+            Color::srgb_u8(0xFF, 0x5E, 0x55),
+            Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                if let Some(td) = &s.td {
+                    td.delete_messages(chat_id, vec![msg_id], true);
+                }
+                if let Some(list) = s.chat.messages.get_mut(&chat_id) {
+                    list.retain(|m| m.id != msg_id);
+                }
+            }),
+        ));
+
+    let x = raw_x.clamp(12.0, 860.0);
+    let y = (raw_y - 36.0).clamp(48.0, 460.0);
+    el().key("msg-context-backdrop")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .on_press(|s: &mut State| s.chat.context_menu = None)
+        .child(el().absolute(x, y).child(menu))
+}
+
+pub fn forward_modal(s: &State, t: Theme) -> El {
+    let mut list = col().w_full().gap(4.0);
+    for &cid in &s.sidebar.chat_order {
+        let Some(chat) = s.sidebar.chats.get(&cid) else {
+            continue;
+        };
+        let avatar = if let Some(p) = &chat.photo_path
+            && let Some(decoded) = s.media.images.get(p, true)
+        {
+            el().size(36.0, 36.0)
+                .radius(18.0)
+                .clip_rounded(18.0)
+                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+        } else {
+            let ch = chat
+                .title
+                .chars()
+                .next()
+                .unwrap_or('?')
+                .to_uppercase()
+                .to_string();
+            el().size(36.0, 36.0)
+                .radius(18.0)
+                .fill(tg_blue())
+                .center()
+                .child(text(ch).font(TextStyle::new(14.0, 600.0)).color(Color::WHITE))
+        };
+        list = list.child(
+            row()
+                .key(format!("fwd-chat-{cid}"))
+                .role("button")
+                .label(format!("Переслать в {}", chat.title))
+                .w_full()
+                .h(48.0)
+                .px(10.0)
+                .gap(10.0)
+                .radius(12.0)
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+                .press_scale(0.985)
+                .motion(motion::SNAPPY)
+                .center_y()
+                .on_press(move |s: &mut State| s.forward_to_chat(cid))
+                .child(avatar)
+                .child(
+                    text(chat.title.clone())
+                        .font(TextStyle::new(14.0, 500.0))
+                        .color(t.text)
+                        .truncate(),
+                ),
+        );
+    }
+
+    let card = col()
+        .key("forward-modal-card")
+        .w(340.0)
+        .max_h(480.0)
+        .padding(14.0)
+        .gap(10.0)
+        .radius(18.0)
+        .continuous_corners()
+        .fill(Color::srgba_u8(0x18, 0x1A, 0x22, 0xE6))
+        .backdrop_blur(BackdropBlur::new(22.0).saturate(1.4).brightness(1.0))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+        .shadow(16.0, 40.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x66))
+        .on_press(|_: &mut State| {})
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .justify_between()
+                .child(
+                    text("Переслать сообщение")
+                        .font(TextStyle::new(15.0, 600.0))
+                        .color(t.text),
+                )
+                .child(
+                    el().key("forward-close")
+                        .role("button")
+                        .label("Закрыть пересылку")
+                        .size(28.0, 28.0)
+                        .radius(14.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+                        .center()
+                        .child(text("✕").font(type_::LABEL).color(t.text_secondary))
+                        .on_press(|s: &mut State| s.chat.forward_draft = None),
+                ),
+        )
+        .child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .shrink()
+                .min_h(0.0)
+                .scroll(rune::ScrollSpec::default())
+                .child(list),
+        );
+
+    el().key("forward-backdrop")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x80))
+        .center()
+        .on_press(|s: &mut State| s.chat.forward_draft = None)
+        .child(card)
+}

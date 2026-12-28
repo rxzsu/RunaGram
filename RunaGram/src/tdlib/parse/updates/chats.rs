@@ -1,0 +1,566 @@
+use super::*;
+
+pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
+    match val.get("@type").and_then(|v| v.as_str()) {
+        Some("updateChatNotificationSettings") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0 {
+                let notif = ChatNotif::from_json(
+                    val.get("notification_settings").unwrap_or(&Value::Null),
+                );
+                events.push(TdEvent::ChatNotifChanged { chat_id, notif });
+            }
+        }
+        Some("updateChatPermissions") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0 {
+                let permissions = ChatPermissions::from_json(
+                    val.get("permissions").unwrap_or(&Value::Null),
+                );
+                events.push(TdEvent::ChatPermissionsChanged {
+                    chat_id,
+                    permissions,
+                });
+            }
+        }
+        Some("updateChatTitle") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            let title = val
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if chat_id != 0 && !title.is_empty() {
+                events.push(TdEvent::ChatMetaChanged { chat_id, title });
+            }
+        }
+        Some("updateNewChat") => {
+            if let Some(chat) = val.get("chat") {
+                let id = chat.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+                if id != 0
+                    && let Some((wp_fid, wp_path)) = chat
+                        .get("background")
+                        .and_then(|cb| parse_background_file(cb.get("background")))
+                {
+                    eprintln!("[TDLib] chat wallpaper: chat={id} file_id={wp_fid}");
+                    events.push(TdEvent::ChatBackground {
+                        chat_id: id,
+                        file_id: wp_fid,
+                        path: wp_path,
+                    });
+                }
+                let title = chat
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Без названия")
+                    .to_string();
+                let last_msg = chat.get("last_message");
+                let last_message = last_msg
+                    .map(extract_message_preview)
+                    .unwrap_or_default();
+                let last_message_id = last_msg
+                    .and_then(|m| m.get("id"))
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                let last_message_date = last_msg
+                    .and_then(|m| m.get("date"))
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                let last_message_outgoing = last_msg
+                    .and_then(|m| m.get("is_outgoing"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let unread_count = chat
+                    .get("unread_count")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0) as i32;
+                let last_read_outbox_message_id = chat
+                    .get("last_read_outbox_message_id")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                let positions_arr = chat.get("positions").and_then(|p| p.as_array());
+                let main_pos = positions_arr.and_then(|arr| {
+                    arr.iter()
+                        .find(|pos| {
+                            pos.get("list")
+                                .and_then(|l| l.get("@type"))
+                                .and_then(|t| t.as_str())
+                                == Some("chatListMain")
+                        })
+                        .or_else(|| arr.first())
+                });
+                let order = main_pos
+                    .and_then(|pos| pos.get("order"))
+                    .and_then(|o| o.as_str())
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .unwrap_or(0);
+                let is_pinned = main_pos
+                    .and_then(|pos| pos.get("is_pinned"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let mut folder_positions = HashMap::new();
+                if let Some(arr) = positions_arr {
+                    for pos in arr {
+                        let list = pos.get("list");
+                        if list
+                            .and_then(|l| l.get("@type"))
+                            .and_then(|t| t.as_str())
+                            == Some("chatListFolder")
+                            && let Some(fid) = list
+                                .and_then(|l| l.get("chat_folder_id"))
+                                .and_then(|v| v.as_i64())
+                                .map(|n| n as i32)
+                        {
+                            let f_order = pos
+                                .get("order")
+                                .and_then(|o| o.as_str())
+                                .and_then(|s| s.parse::<i64>().ok())
+                                .unwrap_or(0);
+                            let f_pinned = pos
+                                .get("is_pinned")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            folder_positions.insert(fid, (f_order, f_pinned));
+                        }
+                    }
+                }
+
+                let mut photo_file_id = None;
+                let mut photo_path = None;
+                if let Some(small) = chat
+                    .get("photo")
+                    .and_then(|p| p.get("small"))
+                {
+                    photo_file_id =
+                        small.get("id").and_then(|v| v.as_i64()).map(|n| n as i32);
+                    if let Some(local) = small.get("local") {
+                        let done = local
+                            .get("is_downloading_completed")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        if done
+                            && let Some(p) = local.get("path").and_then(|v| v.as_str())
+                                && !p.is_empty() {
+                                    photo_path = Some(PathBuf::from(p));
+                                }
+                    }
+                }
+
+                let chat_type = chat.get("type");
+                let user_id = chat_type
+                    .filter(|t| t.get("@type").and_then(|v| v.as_str()) == Some("chatTypePrivate"))
+                    .and_then(|t| t.get("user_id"))
+                    .and_then(|v| v.as_i64());
+                let supergroup_id = chat_type
+                    .filter(|t| t.get("@type").and_then(|v| v.as_str()) == Some("chatTypeSupergroup"))
+                    .and_then(|t| t.get("supergroup_id"))
+                    .and_then(|v| v.as_i64());
+                let basic_group_id = chat_type
+                    .filter(|t| t.get("@type").and_then(|v| v.as_str()) == Some("chatTypeBasicGroup"))
+                    .and_then(|t| t.get("basic_group_id"))
+                    .and_then(|v| v.as_i64());
+
+                let is_channel = chat_type
+                    .filter(|t| t.get("@type").and_then(|v| v.as_str()) == Some("chatTypeSupergroup"))
+                    .and_then(|t| t.get("is_channel"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let is_forum = chat
+                    .get("view_as_topics")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let permissions = chat
+                    .get("permissions")
+                    .map(ChatPermissions::from_json)
+                    .unwrap_or_default();
+                let notif = chat
+                    .get("notification_settings")
+                    .map(ChatNotif::from_json)
+                    .unwrap_or_default();
+                let unread_mention_count = chat
+                    .get("unread_mention_count")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0) as i32;
+
+                if id != 0 {
+                    events.push(TdEvent::ChatUpdate(ChatSummary {
+                        is_channel,
+                        is_forum,
+                        permissions,
+                        notif,
+                        unread_mention_count,
+                        id,
+                        user_id,
+                        supergroup_id,
+                        basic_group_id,
+                        title,
+                        last_message,
+                        last_message_id,
+                        last_message_date,
+                        last_message_outgoing,
+                        unread_count,
+                        order,
+                        is_pinned,
+                        folder_positions,
+                        last_read_outbox_message_id,
+                        photo_file_id,
+                        photo_path,
+                    }));
+                }
+            }
+        }
+        Some("updateChatFolders") => {
+            let mut folders = Vec::new();
+            if let Some(arr) = val.get("chat_folders").and_then(|v| v.as_array()) {
+                for f in arr {
+                    let id = f.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                    let title = f
+                        .get("name")
+                        .and_then(|n| n.get("text"))
+                        .and_then(|t| t.get("text"))
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if id != 0 && !title.is_empty() {
+                        folders.push(ChatFolderInfo { id, title });
+                    }
+                }
+            }
+            events.push(TdEvent::ChatFoldersUpdated(folders));
+        }
+        Some("updateChatPosition") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0
+                && let Some(pos) = val.get("position")
+            {
+                let list = pos.get("list");
+                let list_type = list
+                    .and_then(|l| l.get("@type"))
+                    .and_then(|t| t.as_str());
+                let folder_id = match list_type {
+                    Some("chatListMain") => Some(None),
+                    Some("chatListFolder") => list
+                        .and_then(|l| l.get("chat_folder_id"))
+                        .and_then(|v| v.as_i64())
+                        .map(|n| Some(n as i32)),
+                    _ => None,
+                };
+                if let Some(folder_id) = folder_id {
+                    let order = pos
+                        .get("order")
+                        .and_then(|o| o.as_str())
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .unwrap_or(0);
+                    let is_pinned = pos
+                        .get("is_pinned")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    events.push(TdEvent::ChatPosition {
+                        chat_id,
+                        folder_id,
+                        order,
+                        is_pinned,
+                    });
+                }
+            }
+        }
+        Some("updateChatLastMessage") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0 {
+                let positions_arr = val.get("positions").and_then(|p| p.as_array());
+                let main_pos = positions_arr.and_then(|arr| {
+                    arr.iter().find(|pos| {
+                        pos.get("list")
+                            .and_then(|l| l.get("@type"))
+                            .and_then(|t| t.as_str())
+                            == Some("chatListMain")
+                    })
+                });
+                let order = main_pos
+                    .and_then(|pos| pos.get("order"))
+                    .and_then(|o| o.as_str())
+                    .and_then(|s| s.parse::<i64>().ok());
+                let is_pinned = main_pos
+                    .and_then(|pos| pos.get("is_pinned"))
+                    .and_then(|v| v.as_bool());
+                let last_msg = val.get("last_message");
+                let preview = last_msg
+                    .map(extract_message_preview)
+                    .unwrap_or_default();
+                let message_id = last_msg
+                    .and_then(|m| m.get("id"))
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                let date = last_msg
+                    .and_then(|m| m.get("date"))
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                let is_outgoing = last_msg
+                    .and_then(|m| m.get("is_outgoing"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                events.push(TdEvent::ChatLastMessage {
+                    chat_id,
+                    text: preview,
+                    message_id,
+                    date,
+                    is_outgoing,
+                    order,
+                    is_pinned,
+                });
+                if let Some(arr) = positions_arr {
+                    for pos in arr {
+                        let list = pos.get("list");
+                        if list
+                            .and_then(|l| l.get("@type"))
+                            .and_then(|t| t.as_str())
+                            == Some("chatListFolder")
+                            && let Some(fid) = list
+                                .and_then(|l| l.get("chat_folder_id"))
+                                .and_then(|v| v.as_i64())
+                                .map(|n| n as i32)
+                        {
+                            let f_order = pos
+                                .get("order")
+                                .and_then(|o| o.as_str())
+                                .and_then(|s| s.parse::<i64>().ok())
+                                .unwrap_or(0);
+                            let f_pinned = pos
+                                .get("is_pinned")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            events.push(TdEvent::ChatPosition {
+                                chat_id,
+                                folder_id: Some(fid),
+                                order: f_order,
+                                is_pinned: f_pinned,
+                            });
+                        }
+                    }
+                }
+                if let Some(lm) = last_msg
+                    && let Some(msg) = parse_message(lm)
+                {
+                    events.push(TdEvent::NewMessage(msg));
+                }
+            }
+        }
+        Some("updateChatReadInbox") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0 {
+                let unread_count = val
+                    .get("unread_count")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0) as i32;
+                events.push(TdEvent::ChatUnreadCount {
+                    chat_id,
+                    unread_count,
+                });
+            }
+        }
+        Some("updateChatReadOutbox") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            let last_read_outbox_message_id = val
+                .get("last_read_outbox_message_id")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            if chat_id != 0 && last_read_outbox_message_id != 0 {
+                events.push(TdEvent::ChatReadOutbox {
+                    chat_id,
+                    last_read_outbox_message_id,
+                });
+            }
+        }
+        Some("updateChatAction") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0 {
+                let action = val
+                    .get("action")
+                    .and_then(|a| a.get("@type"))
+                    .and_then(|t| t.as_str())
+                    .and_then(|t| match t {
+                        "chatActionTyping" => Some("печатает…".to_string()),
+                        "chatActionRecordingVoiceNote" => {
+                            Some("записывает голосовое…".to_string())
+                        }
+                        "chatActionRecordingVideo" => {
+                            Some("записывает видео…".to_string())
+                        }
+                        "chatActionUploadingPhoto" => {
+                            Some("отправляет фото…".to_string())
+                        }
+                        "chatActionUploadingDocument" => {
+                            Some("отправляет файл…".to_string())
+                        }
+                        _ => None,
+                    });
+                events.push(TdEvent::ChatAction { chat_id, action });
+            }
+        }
+        Some("updateDeleteMessages") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            let is_permanent = val
+                .get("is_permanent")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if chat_id != 0 && is_permanent {
+                let message_ids: Vec<i64> = val
+                    .get("message_ids")
+                    .and_then(|a| a.as_array())
+                    .map(|arr| arr.iter().filter_map(|v| v.as_i64()).collect())
+                    .unwrap_or_default();
+                if !message_ids.is_empty() {
+                    events.push(TdEvent::MessagesDeleted {
+                        chat_id,
+                        message_ids,
+                    });
+                }
+            }
+        }
+        Some("updateMessageSendSucceeded") => {
+            let old_id = val
+                .get("old_message_id")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            if old_id != 0
+                && let Some(msg) = val.get("message").and_then(parse_message)
+            {
+                events.push(TdEvent::MessageSendSucceeded {
+                    old_message_id: old_id,
+                    message: msg,
+                });
+            }
+        }
+        Some("updateNewMessage") => {
+            if let Some(msg) = val.get("message").and_then(parse_message) {
+                events.push(TdEvent::NewMessage(msg));
+            }
+        }
+        Some("message") => {
+            if let Some(chat_id) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("pin:"))
+                .and_then(|s| s.parse::<i64>().ok())
+                && let Some(msg) = parse_message(&val) {
+                    events.push(TdEvent::PinnedMessage {
+                        chat_id,
+                        message: msg,
+                    });
+                }
+        }
+        Some("messages") => {
+            let extra_chat_id = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("hist:"))
+                .and_then(|s| s.parse::<i64>().ok());
+
+            let list: Vec<ChatMessage> = val
+                .get("messages")
+                .and_then(|m| m.as_array())
+                .map(|arr| {
+                    let mut out: Vec<ChatMessage> =
+                        arr.iter().filter_map(parse_message).collect();
+                    out.reverse();
+                    out
+                })
+                .unwrap_or_default();
+
+            let chat_id = extra_chat_id
+                .or_else(|| list.first().map(|m| m.chat_id))
+                .unwrap_or(0);
+            if chat_id != 0 {
+                events.push(TdEvent::MessagesLoaded {
+                    chat_id,
+                    is_empty: list.is_empty(),
+                    messages: list,
+                });
+            }
+        }
+        Some("updateMessageInteractionInfo") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            let message_id =
+                val.get("message_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0 && message_id != 0 {
+                let reactions = val
+                    .get("interaction_info")
+                    .map(extract_reactions)
+                    .unwrap_or_default();
+                events.push(TdEvent::MessageReactions {
+                    chat_id,
+                    message_id,
+                    reactions,
+                });
+            }
+        }
+        Some("foundChatMessages") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(chat_id) = extra
+                .strip_prefix("search_chat:")
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                let mut messages = Vec::new();
+                let mut message_ids = Vec::new();
+                if let Some(arr) = val.get("messages").and_then(|v| v.as_array()) {
+                    for m in arr {
+                        if let Some(parsed) = parse_message(m) {
+                            message_ids.push(parsed.id);
+                            messages.push(parsed);
+                        }
+                    }
+                }
+                events.push(TdEvent::ChatSearchResults {
+                    chat_id,
+                    message_ids,
+                    messages,
+                });
+            } else if let Some(rest) = extra.strip_prefix("ptab:") {
+                let mut parts = rest.splitn(2, ':');
+                if let (Some(cid_s), Some(tab_s)) = (parts.next(), parts.next())
+                    && let Ok(chat_id) = cid_s.parse::<i64>()
+                    && let Some(tab) = ProfileTab::from_key(tab_s)
+                {
+                    let messages: Vec<ChatMessage> = val
+                        .get("messages")
+                        .and_then(|v| v.as_array())
+                        .map(|arr| arr.iter().filter_map(parse_message).collect())
+                        .unwrap_or_default();
+                    events.push(TdEvent::ProfileTabMessages {
+                        chat_id,
+                        tab,
+                        messages,
+                    });
+                }
+            }
+        }
+        Some("chats") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("search_public") {
+                let chat_ids = val
+                    .get("chat_ids")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|v| v.as_i64()).collect())
+                    .unwrap_or_default();
+                events.push(TdEvent::PublicChatsFound { chat_ids });
+            }
+        }
+        Some("chatMembers") => {
+            if let Some(chat_id) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("members:"))
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                let members: Vec<GroupMemberItem> = val
+                    .get("members")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(parse_member_item).collect())
+                    .unwrap_or_default();
+                events.push(TdEvent::GroupMembers { chat_id, members });
+            }
+        }
+        _ => return false,
+    }
+    true
+}

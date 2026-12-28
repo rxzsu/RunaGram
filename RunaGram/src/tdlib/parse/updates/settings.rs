@@ -1,0 +1,303 @@
+use super::*;
+
+pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
+    match val.get("@type").and_then(|v| v.as_str()) {
+        Some("updateScopeNotificationSettings") => {
+            if let Some(scope) = val
+                .get("scope")
+                .and_then(|s| s.get("@type"))
+                .and_then(|v| v.as_str())
+                .and_then(NotifScope::from_td_type)
+                && let Some(ns) = val.get("notification_settings")
+            {
+                events.push(TdEvent::ScopeNotif {
+                    scope: scope.key().to_string(),
+                    settings: parse_scope_notif(ns),
+                });
+            }
+        }
+        Some("updateUserPrivacySettingRules") => {
+            if let Some(kind) = val
+                .get("setting")
+                .and_then(|x| x.get("@type"))
+                .and_then(|v| v.as_str())
+                .and_then(PrivacyKind::from_td_type)
+                && let Some(rules) = val.get("rules")
+            {
+                events.push(TdEvent::Privacy {
+                    setting: kind.key().to_string(),
+                    mode: PrivacyMode::from_rules(rules),
+                });
+            }
+        }
+        Some("updateDefaultReactionType") => {
+            if let Some(rt) = val.get("reaction_type") {
+                let emoji = if rt.get("@type").and_then(|v| v.as_str())
+                    == Some("reactionTypeEmoji")
+                {
+                    rt.get("emoji")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string()
+                } else {
+                    String::new()
+                };
+                if !emoji.is_empty() {
+                    events.push(TdEvent::DefaultReaction(emoji));
+                }
+            }
+        }
+        Some("updateOption") => {
+            if let Some(name) = val.get("name").and_then(|v| v.as_str())
+                && let Some(v) = val.get("value")
+                && v.get("@type").and_then(|t| t.as_str()) == Some("optionValueBoolean")
+            {
+                events.push(TdEvent::BoolOption {
+                    name: name.to_string(),
+                    value: v.get("value").and_then(|x| x.as_bool()).unwrap_or(false),
+                });
+            }
+        }
+        Some("updateConnectionState") => {
+            if let Some(st) = val
+                .get("state")
+                .and_then(|s| s.get("@type"))
+                .and_then(|t| t.as_str())
+                .and_then(ConnectionStatus::from_td_type)
+            {
+                events.push(TdEvent::ConnectionState(st));
+            }
+        }
+        Some("userPrivacySettingRules") => {
+            if let Some(kind) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("privacy:"))
+                .and_then(PrivacyKind::from_key)
+            {
+                events.push(TdEvent::Privacy {
+                    setting: kind.key().to_string(),
+                    mode: PrivacyMode::from_rules(val),
+                });
+            }
+        }
+        Some("readDatePrivacySettings") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("read_date") {
+                let show = val
+                    .get("show_read_date")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                events.push(TdEvent::ReadDatePrivacy(show));
+            }
+        }
+        Some("newChatPrivacySettings") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("new_chat") {
+                let allow = val
+                    .get("allow_new_chats_from_unknown_users")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                let paid = val
+                    .get("incoming_paid_message_star_count")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                events.push(TdEvent::NewChatPrivacy {
+                    allow_new_chats: allow,
+                    paid_stars: paid,
+                });
+            }
+        }
+        Some("accountTtl") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("account_ttl") {
+                let days = val.get("days").and_then(|v| v.as_i64()).unwrap_or(0);
+                events.push(TdEvent::AccountTtl(days));
+            }
+        }
+        Some("sessions") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("sessions") {
+                let sessions = val
+                    .get("sessions")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().map(parse_session).collect())
+                    .unwrap_or_default();
+                let ttl = val
+                    .get("inactive_session_ttl_days")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(180) as i32;
+                events.push(TdEvent::Sessions {
+                    sessions,
+                    inactive_ttl_days: ttl,
+                });
+            }
+        }
+        Some("archiveChatListSettings") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("archive") {
+                events.push(TdEvent::ArchiveSettings(parse_archive_settings(val)));
+            }
+        }
+        Some("messageAutoDeleteTime") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("auto_delete") {
+                let time = val.get("time").and_then(|v| v.as_i64()).unwrap_or(0);
+                events.push(TdEvent::DefaultAutoDelete(time));
+            }
+        }
+        Some("autoDownloadSettingsPresets") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("autodl") {
+                let presets = AutoDownloadPresets {
+                    low: val.get("low").map(parse_auto_download).unwrap_or_default(),
+                    medium: val
+                        .get("medium")
+                        .map(parse_auto_download)
+                        .unwrap_or_default(),
+                    high: val.get("high").map(parse_auto_download).unwrap_or_default(),
+                };
+                events.push(TdEvent::AutoDownloadPresets(presets));
+            }
+        }
+        Some("optionValueBoolean") => {
+            if let Some(name) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("opt:"))
+            {
+                let value = val.get("value").and_then(|v| v.as_bool()).unwrap_or(false);
+                events.push(TdEvent::BoolOption {
+                    name: name.to_string(),
+                    value,
+                });
+            }
+        }
+        Some("notificationSounds") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("sounds") {
+                let sounds = val
+                    .get("notification_sounds")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .map(|snd| SavedSound {
+                                id: snd.get("id").and_then(|v| v.as_i64()).unwrap_or(0),
+                                title: snd
+                                    .get("title")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                events.push(TdEvent::SavedSounds(sounds));
+            }
+        }
+        Some("scopeNotificationSettings") => {
+            if let Some(scope) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("notif:"))
+                .and_then(NotifScope::from_key)
+            {
+                let settings = parse_scope_notif(val);
+                events.push(TdEvent::ScopeNotif { scope: scope.key().to_string(), settings });
+            }
+        }
+        Some("proxies") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("proxies") {
+                let active = val
+                    .get("proxies")
+                    .and_then(|p| p.as_array())
+                    .and_then(|arr| {
+                        arr.iter().find(|p| {
+                            p.get("is_enabled")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false)
+                        })
+                    })
+                    .and_then(|p| p.get("proxy"))
+                    .map(|proxy| {
+                        let label = match proxy
+                            .get("type")
+                            .and_then(|t| t.get("@type"))
+                            .and_then(|v| v.as_str())
+                        {
+                            Some("proxyTypeHttp") => "HTTP",
+                            Some("proxyTypeMtproto") => "MTProto",
+                            _ => "SOCKS5",
+                        };
+                        let server =
+                            proxy.get("server").and_then(|v| v.as_str()).unwrap_or("");
+                        let port =
+                            proxy.get("port").and_then(|v| v.as_i64()).unwrap_or(0);
+                        format!("{label} {server}:{port}")
+                    });
+                events.push(TdEvent::ProxyActive(active));
+            }
+        }
+        Some("ok") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str());
+            if extra.is_some_and(is_settings_save_extra) {
+                let msg = match extra {
+                    Some("logout") => "Выход…",
+                    Some("delete_account") => "Аккаунт удалён",
+                    _ => "Сохранено",
+                };
+                events.push(TdEvent::AccountStatus(msg.into()));
+            }
+            if matches!(extra, Some("term_session" | "term_others")) {
+                events.push(TdEvent::SessionsRefresh);
+            }
+            if extra == Some("setProfilePhoto") {
+                events.push(TdEvent::MeRefresh);
+            }
+            if let Some(scope) = extra.and_then(|s| s.strip_prefix("notif_set:")) {
+                events.push(TdEvent::ScopeNotifSaved(scope.to_string()));
+            }
+            if is_chat_manage_extra(extra) {
+                events.push(TdEvent::ChatSettingsStatus("Сохранено".into()));
+            }
+            if let Some(cid) = extra
+                .and_then(|x| x.strip_prefix("join:").or_else(|| x.strip_prefix("leave:")))
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                events.push(TdEvent::ChatMembershipRefresh(cid));
+                events.push(TdEvent::ChatSettingsStatus("Готово".into()));
+            }
+        }
+        Some("error") => {
+            let code = val.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
+            let extra = val.get("@extra").and_then(|v| v.as_str());
+            let is_load_chats_end = code == 404 && extra == Some("loadChats");
+            if let Some(emoji) =
+                extra.and_then(|s| s.strip_prefix("anim_emoji:"))
+            {
+                if code == 404 {
+                    events.push(TdEvent::AnimatedEmojiMissing(emoji.to_string()));
+                }
+            } else if !is_load_chats_end {
+                let is_account_save = extra.is_some_and(is_settings_save_extra);
+                let msg = val
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("TDLib error")
+                    .to_string();
+                eprintln!("[TDLib] error: {msg}");
+                if extra == Some("openprofile") {
+                    events.push(TdEvent::ProfileResolveFailed { message: msg.clone() });
+                }
+                if matches!(extra, Some("logout" | "delete_account")) {
+                    events.push(TdEvent::AuthActionFailed);
+                }
+                if is_chat_manage_extra(extra)
+                    || extra.is_some_and(|x| {
+                        x.starts_with("join:") || x.starts_with("leave:")
+                    })
+                {
+                    events.push(TdEvent::ChatSettingsStatus(format!("Ошибка: {msg}")));
+                } else if is_account_save {
+                    events.push(TdEvent::AccountStatus(format!("Ошибка: {msg}")));
+                } else {
+                    events.push(TdEvent::Error(msg));
+                }
+            }
+        }
+        _ => return false,
+    }
+    true
+}
