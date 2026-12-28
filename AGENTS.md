@@ -1,6 +1,6 @@
 # AGENTS.md — RunaGram
 
-Правила для работы с проектом `RunaGram` (ветка `feat/rune-rewrite`).
+Правила для работы с проектом `RunaGram` (ветка `main`).
 
 ## 1. Всегда сверяйся с исходниками Rune
 Перед добавлением любой UI-фичи, нового метода `El`, `Tx`, `Cx`, `App`, `Titlebar`, `Chrome`, `Pixels`, `rune-kit` и т.д. — **обязательно смотри реальный исходный код в `RunaGram/vendor/rune/`**, а не угадывай API по памяти или по другим фреймворкам:
@@ -14,7 +14,7 @@
 `vendor/rune` закреплён на конкретном коммите ветки `dev` (`anomalyco/rune`). Не обновляй его без явного запроса.
 
 ## 2. Всегда сверяйся с TL-схемой TDLib
-Перед добавлением/изменением любого метода, типа или апдейта TDLib в `RunaGram/src/tdlib.rs` — **обязательно проверяй точные имена полей и типов в TL-схеме**:
+Перед добавлением/изменением любого метода, типа или апдейта TDLib в `RunaGram/src/tdlib/` (`client.rs`, `types.rs`, `parse.rs`, `parse/updates.rs`) — **обязательно проверяй точные имена полей и типов в TL-схеме**:
 - Основная TL-схема в репозитории: `RunaGram/docs/td_api.tl`
 - Библиотека TDLib: `RunaGram/vendor/tdlib/tdlib-v1.8.73-windows-x64/bin/libtdjson.dll` (слой проверяется по логу запуска `Create Td with layer ...`).
 
@@ -22,6 +22,6 @@
 
 ## 3. Архитектура и проверка изменений
 - Фоновая работа (TDLib, декодирование изображений, сеть) — только вне UI-потока с пробуждением через `rune::Waker`.
-- После правок UI собирай проект (`cargo build --manifest-path RunaGram\Cargo.toml`) и проверяй результат headless-снепшотами (`--snap <path>.png --scene auth|chats`), открывая PNG для визуальной проверки.
+- После правок UI собирай проект (`cargo build --manifest-path RunaGram\Cargo.toml`) и проверяй результат headless-снепшотами (`--snap <path>.png --scene chats|auth|profile|settings|...` — полный список сцен в `README.md`), открывая PNG для визуальной проверки.
 - У каждого фокусируемого текстового поля должен быть `.label(...)` (без debug a11y-предупреждений).
 - Не храни секреты (`tdlib.config.json`, `tdlib_data/`, `tdlib_files/`, `proxy.json`) в git.

@@ -7,20 +7,26 @@
 ## Возможности
 
 - **Нативный UI на GPU** — кастомное frameless-окно, плавающие Liquid Glass пилюли (`BackdropBlur`), шрифт `Inter`, плавные пружинные анимации и `virtual_rows` для длинных списков.
-- **Чаты и папки** — реальные папки Telegram (`updateChatFolders` / `chatListFolder`), закрепы (`updateChatPosition`), статусы онлайн, индикаторы набора текста, автопрочтение, глобальный поиск (`searchPublicChats`).
+- **Чаты и папки** — реальные папки Telegram (`updateChatFolders` / `chatListFolder`), закрепы (`updateChatPosition`), статусы онлайн, индикаторы набора текста (`chatActionTyping` / `chatActionRecordingVoiceNote`), нативная анимация «печатает…» (`Sequence`), автопрочтение, глобальный поиск (`searchPublicChats`), «Избранное» (Saved Messages), `@username`-ссылки и кликабельные `@mentions`.
 - **Вход и мультиаккаунты** — лого RunaGram на стартовом экране, автоформатирование номера (`+x-xxx-xxx-xx-xx` / `+xx-xxx-xxx-xx-xx` с сохранением курсора) и нативные цветные флаги стран по коду. Несколько независимых TDLib-клиентов в одном процессе: общий поток `td_receive` со строгой маршрутизацией по `@client_id`, безопасный возврат к авторизованному аккаунту без сброса экрана кода/2FA, корректное восстановление при `authorizationStateClosed`, **желейный drag-and-drop** перестановки аккаунтов (`Spring::bouncy` + `BackdropBlur`, 1-й аккаунт открывается при запуске). Метаданные хранятся в `runa_accounts.json`.
-- **Сообщения и вложения** — компактные баблы со временем в одну строку и компактными реплаями, контекстное меню по **ПКМ** (быстрые реакции, ответить, изменить, закрепить, удалить у себя / у всех), **анимированные `.tgs` эмодзи Telegram** через `getAnimatedEmoji` (`EmojiAnimStore` на `rasterlottie`, реакции проигрываются 1 раз и повторяются при клике), **вставка из буфера `Ctrl+V`** (файлы `CF_HDROP`, видео, скриншоты `PNG`/`CF_DIB` с встроенным PNG-кодировщиком), превью-черновик над полем ввода (только превью для фото/видео, короткое имя для файлов), отправка видео через `inputMessageVideo` и кружок прогресса загрузки (`updateFile`), честные галочки отправки/прочтения.
-- **Кастомные обои и список чатов** — подгрузка обоев чатов (`updateDefaultBackground`, `updateChatBackground`, `chat.background`), Liquid Glass хедер и поле ввода (`BackdropBlur`, `continuous_corners`), иконка выключенного звука у чатов/каналов и синий/серый бейдж непрочитанных в зависимости от уведомлений.
-- **Видеоплеер** — минималистичный нативный плеер на `rune::Player` (Media Foundation / WASAPI): чистое превью-сообщение с длительностью сверху слева и временем снизу справа, открытие с начала и со звуком, компактный плавающий стеклянный HUD под видео (звук, play/pause, качество, скорость `0.5×–2×`, скраббар, автоскрытие во время игры), закрытие по `Esc` и клавиши `Space`, `←`/`→`, `M`.
-- **Профили и подарки** — полноразмерная страница профиля с чатами слева, информацией (`О себе`, телефон, `@username`, день рождения), вкладками **Подарки / Медиа / Файлы / ГС / Ссылки**, виртуализированной сеткой подарков, распаковкой `.tgs` через `rune-deflate` и растровым рендером Lottie, плюс модальное окно подарка (отправитель или `Аноним`, дата, стоимость, сообщение). Для **групп и каналов** — рабочие кнопки вместо заглушек: звук вкл/выкл (`setChatNotificationSettings`), вступление/выход (`joinChat` / `leaveChat`), переход в обсуждение канала (`linked_chat_id`), копирование приглашательной ссылки в буфер, счётчик подписчиков/участников и `@username`, бейдж `@` непрочитанных упоминаний в списке чатов. Секция **«Уведомления этого чата»** (`chatNotificationSettings` + `updateChatNotificationSettings`), а для админов с `can_change_info` — редактирование названия/описания (`setChatTitle` / `setChatDescription`), права участников (`setChatPermissions`) и список участников (`getSupergroupMembers` / `basicGroupFullInfo.members` с резолвом имён через `getUser`).
-- **Настройки** — левая панель вместо списка чатов (как в Telegram Desktop): поиск по разделам, карточка профиля, плоский список с подсказками справа. Возврат к чатам — крестик в шапке, «Назад» или `Esc`. Разделы: **Аккаунт** (`getMe` / `getUserFullInfo` / `setName` / `setUsername` / `setBio` / `setBirthdate` / `setProfilePhoto` с выбором файла через нативный диалог Rune; опасная зона — `logOut` и `deleteAccount` с подтверждением и полем 2FA-пароля), **Приватность** (`getUserPrivacySettingRules` / `setUserPrivacySettingRules` по 10 настройкам, `get/setReadDatePrivacySettings`, `get/setNewChatPrivacySettings`, `get/setAccountTtl`), **Устройства** (`getActiveSessions`, `terminateSession`, `terminateAllOtherSessions`, `setInactiveSessionTtl`), **Оформление** (точка «в сети», анимации подарков, `disable_animated_emoji`, акцентный цвет приложения + `setAccentColor` с сохранением в `prefs.json`, включая кастомные цвета из `updateAccentColors`), **Чаты** (компактный список, папки, счётчик, время, галочки — `prefs.json`; `get/setArchiveChatListSettings`, `get/setDefaultMessageAutoDeleteTime`, `setDefaultReactionType`), **Уведомления и звуки** (`get/setScopeNotificationSettings` + `updateScopeNotificationSettings` по трём scope, выбор звука и звука историй из `getSavedNotificationSounds`, `disable_contact_registered_notifications`, `disable_sent_scheduled_message_notifications`), **Данные и память** (`getAutoDownloadSettingsPresets` / `setAutoDownloadSettings` для Wi-Fi, мобильной сети и роуминга (включая лимиты размеров фото/видео/файлов), `use_storage_optimizer`, `disable_persistent_network_statistics`), **Сеть и прокси** (`SOCKS5` / `HTTP` / `MTProto`, `disableProxy`, `prefer_ipv6`, `use_pfs`, `use_quick_ack`) и **О приложении**. На экране входа настройки прокси открываются модальным окном.
+- **Сообщения и вложения** — компактные баблы со временем в одну строку и компактными реплаями, **Markdown + Rich Text** (жирный/курсив/моноширинный, блоки кода с подсветкой, `BlockQuote`, мерцающие спойлеры, превью ссылок), контекстное меню по **ПКМ** (быстрые реакции, ответить, переслать, изменить, закрепить, копировать текст, удалить у себя / у всех), **мультивыбор** сообщений и пересылка (`forwardMessages`), **вставка из буфера `Ctrl+V`** (файлы `CF_HDROP`, видео, скриншоты `PNG`/`CF_DIB` с встроенным PNG-кодировщиком), превью-черновик над полем ввода (только превью для фото/видео, короткое имя для файлов), отправка видео через `inputMessageVideo` и честные галочки отправки/прочтения.
+- **Медиа** — медиа-альбомы (`media_album_id`) единым коллажем-баблом; **inline-видео** прямо в пузырях (ограниченный пул `rune::Player`, автозапуск превью); модальный **видеоплеер** с плавающим стеклянным HUD под видео (звук, play/pause, скорость `0.5×–2×`, скраббар, автоскрытие, `Esc`/`Space`/`←`/`→`/`M`); **голосовые и видеокружочки** (`AudioClipPlayer` на MP3/Opus, 5-битная волновая форма, `.oga` → `.ogg`, скорость воспроизведения `1×/1.5×/2×`); **анимированные `.tgs` эмодзи и стикеры** Telegram через `tlottie` (`EmojiAnimStore`, `messageAnimatedEmoji`, реакции проигрываются 1 раз и повторяются по клику); **инлайн кастомные премиум-эмодзи** (`custom_emoji_ids`); общий **круговой индикатор прогресса** скачивания/выгрузки с кнопкой отмены (`updateFile`, `cancelDownloadFile`/`cancelUploadFile`) и прогресс в панели задач Windows.
+- **Пикер эмодзи, GIF и стикеров** — панель прямо в композере на данных TDLib (эмодзи, стикеры, GIF), вставка в текст и отправка стикеров.
+- **Кастомные обои и список чатов** — подгрузка обоев (`updateDefaultBackground`, `updateChatBackground`, `backgroundTypePattern`/`backgroundTypeFill`, `getInstalledBackgrounds`), выбор обоев в настройках «Оформление», Liquid Glass хедер и поле ввода, иконка выключенного звука у чатов/каналов и синий/серый бейдж непрочитанных в зависимости от уведомлений, бейдж `@` непрочитанных упоминаний.
+- **Профили и подарки** — полноразмерная страница профиля с чатами слева, информацией (`О себе`, телефон, `@username`, день рождения), вкладками **Подарки / Медиа / Файлы / ГС / Ссылки**, виртуализированной сеткой подарков, распаковкой `.tgs` через `rune-deflate` и рендером Lottie через `tlottie` (2× SSAA), плюс модальное окно подарка (отправитель или `Аноним`, дата, стоимость, сообщение) и NFT-карточки с градиентом и узором. Кнопка «Мой профиль», рейтинг и плейлист профиля, `updateProfileAccentColors`.
+- **Группы и каналы** — рабочие кнопки вместо заглушек: звук вкл/выкл (`setChatNotificationSettings`), вступление/выход (`joinChat` / `leaveChat`), переход в обсуждение канала (`linked_chat_id`), отправка комментариев, копирование пригласительной ссылки, счётчик подписчиков/участников и `@username`. Секция «Уведомления этого чата» (`chatNotificationSettings` + `updateChatNotificationSettings`); для админов с `can_change_info` — редактирование названия/описания (`setChatTitle` / `setChatDescription`), права участников (`setChatPermissions`) и список участников (`getSupergroupMembers` / `basicGroupFullInfo.members`). Для каналов — просмотры, подписи, беззвучные посты, панель «ВКЛ./ВЫКЛ. ЗВУК» для не-админов, **недавние действия** (event log), **статистика канала** с графиками и `ForwardOrigin`.
+- **Настройки** — левая панель вместо списка чатов (как в Telegram Desktop): поиск по разделам, карточка профиля, плоский список с подсказками справа. Возврат к чатам — крестик в шапке, «Назад» или `Esc`. Разделы: **Аккаунт** (`getMe` / `getUserFullInfo` / `setName` / `setUsername` / `setBio` / `setBirthdate` / `setProfilePhoto` с выбором файла через нативный диалог Rune; опасная зона — `logOut` и `deleteAccount` с подтверждением и полем 2FA-пароля), **Приватность** (`getUserPrivacySettingRules` / `setUserPrivacySettingRules` по 10 настройкам, `get/setReadDatePrivacySettings`, `get/setNewChatPrivacySettings`, `get/setAccountTtl`), **Устройства** (`getActiveSessions`, `terminateSession`, `terminateAllOtherSessions`, `setInactiveSessionTtl`), **Оформление** (точка «в сети», анимации подарков, `disable_animated_emoji`, акцентный цвет приложения + `setAccentColor` с сохранением в `prefs.json`, включая кастомные цвета из `updateAccentColors`, выбор обоев), **Чаты** (компактный список, папки, счётчик, время, галочки — `prefs.json`; `get/setArchiveChatListSettings`, `get/setDefaultMessageAutoDeleteTime`, `setDefaultReactionType`), **Уведомления и звуки** (`get/setScopeNotificationSettings` + `updateScopeNotificationSettings` по трём scope, выбор звука и звука историй из `getSavedNotificationSounds`, `disable_contact_registered_notifications`, `disable_sent_scheduled_message_notifications`), **Данные и память** (`getAutoDownloadSettingsPresets` / `setAutoDownloadSettings` для Wi-Fi, мобильной сети и роуминга, `use_storage_optimizer`, `disable_persistent_network_statistics`), **Сеть и прокси** (`SOCKS5` / `HTTP` / `MTProto`, `disableProxy`, `prefer_ipv6`, `use_pfs`, `use_quick_ack`) и **О приложении**. На экране входа настройки прокси открываются модальным окном.
+- **Системные уведомления Windows** — выборочные Toast-уведомления через `rune-notify` со звуком для не-замученных чатов и переходом в нужный чат по клику.
+- **Mini Apps, статусы и Gram** — открытие Telegram Mini Apps (`openWebApp`), эмодзи-статусы и Premium-звезда (`updateEmojiStatus`), кошелёк TON Gram (баланс, транзакции, стейкинг, NFT) с карточкой-модалкой, подарочные звёзды.
 
 ## Стек
 
 - **Язык:** Rust (edition 2024)
-- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`)
+- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`, закреплён на коммите `ad92e9e2bace0ca360e2dbce0d112f35efc8668a`)
 - **Telegram API:** TDLib `1.8.73` (`libtdjson.dll`)
-- **Lottie / `.tgs`:** `rune-deflate` + `rune::LottieCache`
+- **Lottie / `.tgs`:** `rune-deflate` (gzip) + [`tlottie`](https://github.com/dkaraush/tlottie) (2× SSAA, `LottieCache`)
+- **Уведомления:** `rune-notify`
+- **Сборка/поставка:** `winresource` (иконка и метаданные exe), Inno Setup (`installer.iss`), CI на `windows-latest` с артефактом-установщиком `.exe`
 
 ## Структура проекта
 
@@ -28,27 +34,47 @@
 RunaGram/
 ├── Cargo.toml
 ├── logo.png
+├── icon.ico
+├── installer.iss         # Inno Setup установщик Windows
 ├── docs/
-│   └── td_api.tl        # TL-схема TDLib
+│   └── td_api.tl         # TL-схема TDLib 1.8.73
 ├── src/
-│   ├── main.rs          # Точка входа, view, горячие клавиши (Esc)
-│   ├── state/           # Состояние по доменам (auth, sidebar, chat, profile, media, settings, proxy) и обработка событий TDLib
-│   ├── tdlib/           # Обёртка над libtdjson: types, client, session, parse/updates
-│   ├── media.rs         # Фоновый декодер изображений и LottieStore (.tgs/.json)
-│   ├── sidebar.rs       # Список чатов, реальные папки, закрепы, поиск
-│   ├── chat_pane.rs     # Окно чата, плавающие пилюли, composer
-│   ├── bubble.rs        # Баблы, цитаты ответов, реакции, галочки
-│   ├── profile_panel.rs # Полноразмерный профиль, вкладки и сетка подарков
-│   ├── overlays.rs      # Лайтбокс фото и модалка подарка
+│   ├── main.rs           # Точка входа, view(), оверлеи, горячие клавиши (Esc), прогресс в панели задач
+│   ├── state/            # Состояние по доменам и обработка событий TDLib
+│   │   ├── mod.rs        # State, Screen, общие типы, акцентный цвет
+│   │   ├── accounts.rs   # мультиаккаунты: добавление, переключение, порядок
+│   │   ├── chat.rs       # чат: сообщения, отправка, пересылка, мультивыбор
+│   │   ├── events.rs     # обработка TdEvent: апдейты чатов, уведомления, файлы
+│   │   ├── group.rs      # группы/каналы: права, участники, уведомления чата
+│   │   ├── media.rs      # загрузка/отмена файлов, inline-видео, голосовые, трансферы
+│   │   ├── profile.rs    # профиль, подарки, рейтинг, плейлист
+│   │   ├── settings.rs   # настройки по разделам
+│   │   ├── sidebar.rs    # папки, поиск, сортировка
+│   │   └── proxy.rs      # состояние прокси
+│   ├── tdlib/            # Обёртка над libtdjson
+│   │   ├── client.rs     # TdClient: запросы (send/forward/voice/files/...)
+│   │   ├── session.rs    # поток td_receive, маршрутизация по @client_id
+│   │   ├── types.rs      # Доменные типы (ChatMessage, ChatSummary, ...)
+│   │   ├── parse.rs      # Разбор ответов TDLib
+│   │   └── parse/updates.rs # Разбор апдейтов TDLib
+│   ├── media.rs          # Фоновый декодер изображений, tlottie/LottieStore, EmojiAnimStore
+│   ├── markdown.rs       # Markdown/Rich Text, подсветка кода, спойлеры, mentions
+│   ├── sidebar.rs        # Список чатов, реальные папки, закрепы, поиск
+│   ├── chat_pane.rs      # Окно чата, плавающие пилюли, composer, пикер эмодзи/GIF/стикеров
+│   ├── bubble.rs         # Баблы, цитаты ответов, реакции, альбомы, inline-видео, голосовые
+│   ├── profile_panel.rs  # Полноразмерный профиль, вкладки, сетка подарков
+│   ├── overlays.rs       # Лайтбокс, плеер, модалки подарка/пересылки/комментариев/статистики/кошелька
 │   ├── settings_panel.rs # Панель настроек в сайдбаре: список с поиском и разделы
-│   ├── auth_view.rs     # Экраны входа (телефон, код, 2FA, QR)
-│   ├── title_bar.rs     # Кастомный frameless title bar с логотипом
-│   ├── format.rs        # Локальное время, даты, размеры файлов
-│   ├── paths.rs         # Поиск ресурсов и DLL
-│   ├── proxy.rs         # Загрузка/сохранение настроек прокси
-│   ├── demo.rs          # Фикстуры для headless-снепшотов (--snap)
-│   └── clipboard.rs     # Нативное чтение буфера обмена Windows (CF_HDROP / PNG / CF_DIB -> PNG)
-└── vendor/              # Локальные зависимости (rune, tdlib) — не в git
+│   ├── auth_view.rs      # Экраны входа (телефон, код, 2FA, QR)
+│   ├── title_bar.rs      # Кастомный frameless title bar с логотипом
+│   ├── format.rs         # Локальное время, даты, размеры файлов
+│   ├── paths.rs          # Поиск ресурсов и DLL
+│   ├── prefs.rs          # Пользовательские предпочтения (prefs.json)
+│   ├── proxy.rs          # Загрузка/сохранение настроек прокси
+│   ├── accounts.rs       # Метаданные аккаунтов (runa_accounts.json)
+│   ├── demo.rs           # Фикстуры для headless-снепшотов (--snap/--scene)
+│   └── clipboard.rs      # Нативное чтение буфера обмена Windows (CF_HDROP / PNG / CF_DIB -> PNG)
+└── vendor/               # Локальные зависимости (rune, tdlib) — не в git
 ```
 
 ## Быстрый старт
@@ -62,7 +88,7 @@ RunaGram/
      "files_directory": "tdlib_files"
    }
    ```
-2. Убедись, что `vendor/rune` и `vendor/tdlib` (с `libtdjson.dll`) находятся в `RunaGram/vendor/`.
+2. Убедись, что `vendor/rune` (коммит `ad92e9e`) и `vendor/tdlib` (с `libtdjson.dll`) находятся в `RunaGram/vendor/`.
 3. Запусти:
    ```powershell
    cargo run --manifest-path RunaGram\Cargo.toml
@@ -77,7 +103,7 @@ cargo build --manifest-path RunaGram\Cargo.toml
 RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 ```
 
-Доступные сцены: `auth`, `chats`, `search`, `profile`, `gift`, `proxy`, `settings-list`, `settings`, `notifications`, `appearance`, `about`.
+Доступные сцены: `auth`, `chats`, `search`, `profile`, `gift`, `proxy`, `settings-list`, `settings`, `notifications`, `appearance`, `chats-settings`, `privacy`, `devices`, `data`, `accounts`, `video`, `channel-profile`, `group-edit`, `about`.
 
 ## Milestone и цели (Roadmap)
 
@@ -85,20 +111,34 @@ RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 - [x] Нативный GPU UI на Rune с Liquid Glass хедером и полем ввода
 - [x] Авторизация с лого, автоформатированием номера и цветными флагами стран
 - [x] Мультиаккаунты: строгая маршрутизация `td_receive`, сохранение экрана кода/2FA при возврате, безопасный выход, желейный drag-and-drop порядка (`runa_accounts.json`)
-- [x] Компактные баблы/реплаи, контекстное меню по ПКМ (удалить у себя / у всех), анимированные `.tgs`-эмодзи Telegram (`getAnimatedEmoji`)
+- [x] Компактные баблы/реплаи, контекстное меню по ПКМ, анимированные `.tgs`-эмодзи Telegram (`getAnimatedEmoji`), инлайн кастомные эмодзи
 - [x] Вставка файлов/видео/скринов по `Ctrl+V` с встроенным `CF_DIB → PNG` кодировщиком, черновик вложений и кружок прогресса загрузки
 - [x] Минималистичный видеоплеер с HUD под видео (скорость, качество, скраббар, автоскрытие, `Esc`)
 - [x] Иконки выключенного звука и цветные (синий/серый) бейджи непрочитанных, парсинг кастомных обоев чатов
+- [x] Inline-видео в пузырях чата (пул `rune::Player`, автозапуск превью)
+- [x] Кастомные обои: `backgroundTypePattern` / `backgroundTypeFill`, `getInstalledBackgrounds`, выбор в настройках «Оформление»
+- [x] Пересылка, мультивыбор и копирование сообщений (`forwardMessages`, `Ctrl+C`)
+- [x] Голосовые сообщения и видеокружочки: воспроизведение OGG/Opus/MP3, 5-битная волновая форма, скорость `1×/1.5×/2×`
+- [x] Стикеры и кастомные эмодзи: пикер эмодзи/GIF/стикеров, `getCustomEmojiStickers`, рендер `custom_emoji_ids`
+- [x] Общий круговой прогресс скачивания/выгрузки медиа с отменой и прогрессом в панели задач
+- [x] Системные Toast-уведомления Windows (`rune-notify`) с переходом в чат по клику
+- [x] Markdown/Rich Text, `BlockQuote`, подсветка кода, спойлеры, превью ссылок, кликабельные `@mentions`
+- [x] Медиа-альбомы коллажем, «Избранное», комментарии в каналах, недавние действия и статистика канала
+- [x] Профиль: редизайн, «Мой профиль», рейтинг, плейлист, подарки и NFT-карточки через `tlottie` (2× SSAA)
+- [x] Mini Apps (`openWebApp`), эмодзи-статусы и Premium-звезда, кошелёк TON Gram (баланс, стейкинг, NFT)
+- [x] Релизная сборка в CI: иконка/метаданные exe, установщик Inno Setup (`.exe`), SHA256SUMS
 
 ### Следующие цели
-- [ ] **Inline-видео в чате:** кэш тихих зацикленных `rune::Player` (ограниченный пул) для автовоспроизведения превью без звука прямо в пузырях
-- [ ] **Полный цикл кастомных обоев:** поддержка `backgroundTypePattern` / `backgroundTypeFill` и явный запрос обоев через `getInstalledBackgrounds` + выбор обоев в настройках «Оформление»
-- [ ] **Пересылка и мультивыбор сообщений:** `forwardMessages`, выделение нескольких сообщений, копирование текста в буфер (`Ctrl+C`)
-- [ ] **Голосовые сообщения и кружочки:** воспроизведение OGG/Opus (`waveform`), скорость `1.5×`/`2×` и запись голосовых
-- [ ] **Стикеры и кастомные эмодзи:** панель стикеров/эмодзи и рендер `custom_emoji_ids` (`getCustomEmojiStickers`) внутри текста сообщений
-- [ ] **Прогресс загрузки медиа и предзагрузка:** общий индикатор скачивания/выгрузки для видео и документов с кнопкой отмены
-- [ ] **Уведомления Windows:** нативные toast-уведомления для не-замученных чатов с переходом к чату по клику
-- [ ] **Рефакторинг крупных модулей:** разбить `settings_panel.rs`, `profile_panel.rs` и `tdlib/parse/updates.rs` на более компактные подмодули и переименовать пути данных `TelegGo` → `RunaGram` с мягкой миграцией
+- [ ] **Запись и отправка голосовых/кружков (#19):** микрофон в композере, запись и `inputMessageVoiceNote`
+- [ ] **Рефакторинг крупных модулей (#18):** разбить `settings_panel.rs`, `profile_panel.rs`, `overlays.rs`, `tdlib/parse/updates.rs` на подмодули и мигрировать пути данных `TelegGo` → `RunaGram`
+- [ ] **Оптимизация idle-отрисовки (#22):** `wake_after` для спойлеров и видео, без предупреждений `idle window still drawing`
+- [ ] **Оптимизация скролла и рендера сообщений (#5):** виртуализация длинных чатов, батчинг обновлений в `poll`
+- [ ] **Обработка ошибок сети, прокси и TDLib (#10):** единый экран/статус сбоев, ретраи, переключение прокси без перезапуска
+- [ ] **Остаток настроек по TDLib (#7):** язык TDLib, закрытые друзья, уведомления о реакциях, акцент профиля
+- [ ] **Релиз 1.0 (#9):** версия 1.0.0 в `Cargo.toml` и UI, changelog
+- [ ] **Автотесты и headless-сценарии (#8):** unit-тесты аккаунтов/настроек, `--script`-сценарии в CI
+- [ ] **Документация и скриншоты (#11):** заметка про отличия от TelegGo и коммит Rune, инструкция по тестам
+- [ ] **Rune retained-paint (#3):** обновить `vendor/rune` до коммита с фиксами paint keep, проверить отсутствие debug-ассертов
 
 ## Безопасность
 
