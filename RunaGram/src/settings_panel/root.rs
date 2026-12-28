@@ -191,9 +191,7 @@ fn row_hint(tab: SettingsTab, s: &State) -> String {
             (true, None) => "Выкл".into(),
             _ => String::new(),
         },
-        SettingsTab::Chats => {
-            if s.prefs.compact_chats { "Компактно".into() } else { String::new() }
-        }
+        SettingsTab::Chats => s.prefs.chat_density_label().into(),
         SettingsTab::Devices => {
             if s.settings.sessions_loaded {
                 format!("{}", s.settings.sessions.len())

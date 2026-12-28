@@ -6,11 +6,11 @@ pub(super) fn chats_detail(s: &State, t: Theme) -> El {
         .gap(12.0)
         .child(section_label("Список чатов", t))
         .child(list_card(vec![
-            switch_row(
-                "pref-compact-chats",
-                "Компактный список",
-                s.prefs.compact_chats,
-                |s: &mut State| s.toggle_compact_chats(),
+            cycle_row(
+                "pref-chat-density",
+                "Расстояние между чатами",
+                s.prefs.chat_density_label(),
+                |s: &mut State| s.cycle_chat_density(),
                 t,
             ),
             switch_row(

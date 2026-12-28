@@ -1,5 +1,5 @@
 use rune::{
-    ImageLimits, Lottie, LottieCache, LottieCacheConfig, LottieControl, Pixels, Waker,
+    ImageLimits, Lottie, LottieCache, LottieCacheConfig, LottieControl, Pixels, SurfaceFit, Waker,
     raster_rgba_contain, raster_rgba_cover,
 };
 use tlottie::{CPURenderer, Composition, Limits, RenderOptions};
@@ -1022,6 +1022,46 @@ impl ImageCache {
         let scale = (max_w / iw).min(max_h / ih).min(1.0);
         ((iw * scale).max(60.0), (ih * scale).max(60.0))
     }
+
+    /// Telegram-like adaptive photo sizing from real decoded dimensions.
+    /// Returns `(width, height, fit)`:
+    /// - small photos stay close to native size (only tiny thumbnails are lifted to a readable size);
+    /// - landscape/portrait photos use the full available bubble budget;
+    /// - extreme panoramas/screenshots are center-cropped (`SurfaceFit::Fill`) to a sane aspect
+    ///   ratio instead of collapsing into a thin unreadable strip.
+    pub fn adaptive_photo_size(&self, path: &Path, max_w: f32, max_h: f32) -> (f32, f32, SurfaceFit) {
+        const MAX_ASPECT: f32 = 2.0;
+        const MIN_ASPECT: f32 = 0.55;
+        const MIN_SIDE: f32 = 120.0;
+        let Some(img) = self.photos.get(path) else {
+            return (max_w * 0.78, max_h * 0.78, SurfaceFit::Fit);
+        };
+        let iw = img.width.max(1) as f32;
+        let ih = img.height.max(1) as f32;
+        let mut crop_w = iw;
+        let mut crop_h = ih;
+        let mut cropped = false;
+        if iw / ih > MAX_ASPECT {
+            crop_w = ih * MAX_ASPECT;
+            cropped = true;
+        } else if iw / ih < MIN_ASPECT {
+            crop_h = iw / MIN_ASPECT;
+            cropped = true;
+        }
+        let fit_scale = (max_w / crop_w).min(max_h / crop_h);
+        let scale = if fit_scale < 1.0 {
+            fit_scale
+        } else if crop_w < MIN_SIDE || crop_h < MIN_SIDE {
+            (MIN_SIDE / crop_w.max(crop_h)).min(fit_scale).min(2.0)
+        } else {
+            1.0
+        };
+        (
+            (crop_w * scale).round().max(1.0),
+            (crop_h * scale).round().max(1.0),
+            if cropped { SurfaceFit::Fill } else { SurfaceFit::Fit },
+        )
+    }
 }
 
 fn decode_file(path: &Path, is_avatar: bool) -> Option<DecodedImage> {
@@ -1048,6 +1088,62 @@ fn decode_file(path: &Path, is_avatar: bool) -> Option<DecodedImage> {
             height: h,
             pixels,
         })
+    }
+}
+
+#[cfg(test)]
+mod adaptive_photo_tests {
+    use super::*;
+
+    fn cache_with(w: u32, h: u32) -> ImageCache {
+        let mut cache = ImageCache::default();
+        let path = PathBuf::from("adaptive-test.png");
+        let pixels = Pixels::from_rgba(w, h, vec![0; (w * h * 4) as usize]);
+        cache.photos.insert(
+            path.clone(),
+            DecodedImage {
+                path,
+                is_avatar: false,
+                width: w,
+                height: h,
+                pixels,
+            },
+        );
+        cache
+    }
+
+    #[test]
+    fn small_photo_is_not_stretched_to_bubble_budget() {
+        let cache = cache_with(200, 150);
+        let (w, h, fit) = cache.adaptive_photo_size(Path::new("adaptive-test.png"), 460.0, 380.0);
+        assert_eq!((w, h), (200.0, 150.0));
+        assert_eq!(fit, SurfaceFit::Fit);
+    }
+
+    #[test]
+    fn tiny_photo_is_lifted_to_readable_size() {
+        let cache = cache_with(60, 40);
+        let (w, h, fit) = cache.adaptive_photo_size(Path::new("adaptive-test.png"), 460.0, 380.0);
+        assert_eq!((w, h), (120.0, 80.0));
+        assert_eq!(fit, SurfaceFit::Fit);
+    }
+
+    #[test]
+    fn panorama_is_capped_instead_of_becoming_a_thin_strip() {
+        let cache = cache_with(960, 120);
+        let (w, h, fit) = cache.adaptive_photo_size(Path::new("adaptive-test.png"), 460.0, 380.0);
+        assert!(h >= 120.0 && w <= 460.0);
+        assert!((w / h - 2.0).abs() < 0.05);
+        assert_eq!(fit, SurfaceFit::Fill);
+    }
+
+    #[test]
+    fn tall_photo_is_capped_and_cropped() {
+        let cache = cache_with(180, 960);
+        let (w, h, fit) = cache.adaptive_photo_size(Path::new("adaptive-test.png"), 460.0, 380.0);
+        assert!(h <= 380.0 && w >= 100.0);
+        assert!((h / w - 1.0 / 0.55).abs() < 0.05);
+        assert_eq!(fit, SurfaceFit::Fill);
     }
 }
 

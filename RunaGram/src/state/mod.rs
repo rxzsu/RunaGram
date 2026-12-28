@@ -111,6 +111,18 @@ pub struct SidebarState {
     pub chat_filter: ChatFilter,
     pub folders: Vec<ChatFolderInfo>,
     pub search: TextEdit,
+    /// User-defined chat ordering applied on top of TDLib order (persisted per account).
+    pub manual_order: Vec<i64>,
+    /// Active drag-and-drop reorder gesture.
+    pub chat_drag: Option<ChatDrag>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatDrag {
+    pub id: i64,
+    pub start_idx: usize,
+    pub dy: f32,
+    pub did_drag: bool,
 }
 
 /// Открытый чат: сообщения, composer, поиск по чату, выделение.

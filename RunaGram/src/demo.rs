@@ -82,14 +82,14 @@ fn forum_scene(s: &mut State) {
     s.forum.topics.insert(
         4,
         vec![
-            mk(1, "FAQ", 0, 0, "Частые вопросы | TikTok You FAQ: Частые вопросы пере…", now - 86_400 * 12, true, false, false),
-            mk(2, "Новости", 1, 0, "Сделаем пропуск рекламы в TikTok You точнее вм…", now - 3600 * 3, true, false, true),
-            mk(3, "Обновления", 2, 0, "TikTok You 5.3 (48.2.4) Наш форум Ответы на ч…", now - 3600 * 5, false, false, false),
-            mk(4, "Оффтоп", 3, 30717, "Какой нахуй ирис", now - 1800, false, false, false),
-            mk(5, "Добро пожаловать", 4, 599, "Добро пожаловать, grechka! Открой помо…", now - 2000, false, false, false),
-            mk(6, "Творчество", 5, 31, "Verity You", now - 2600, false, false, false),
-            mk(7, "Мемы и кеки", 6, 89, "Фотография", now - 3400, false, false, false),
-            mk(8, "Предложения", 0, 14, "Топик «Предложения» закрыт, теперь предложить свою…", now - 5000, false, true, false),
+            mk(1, "FAQ", 0x6FB9F0, 0, "Частые вопросы | TikTok You FAQ: Частые вопросы пере…", now - 86_400 * 12, true, false, false),
+            mk(2, "📢 Новости", 0xE887AD, 0, "Сделаем пропуск рекламы в TikTok You точнее вм…", now - 3600 * 3, true, false, true),
+            mk(3, "🚀 Обновления", 0x89B4F8, 0, "TikTok You 5.3 (48.2.4) Наш форум Ответы на ч…", now - 3600 * 5, false, false, false),
+            mk(4, "💬 Оффтоп", 0x6BCB97, 30717, "Какой нахуй ирис", now - 1800, false, false, false),
+            mk(5, "🎉 Добро пожаловать", 0x9E8DFF, 599, "Добро пожаловать, grechka! Открой помо…", now - 2000, false, false, false),
+            mk(6, "🎨 Творчество", 0x54C7C7, 31, "Verity You", now - 2600, false, false, false),
+            mk(7, "🔥 Мемы и кеки", 0xF28C76, 89, "Фотография", now - 3400, false, false, false),
+            mk(8, "💡 Предложения", 0x7A9BF5, 14, "Топик «Предложения» закрыт, теперь предложить свою…", now - 5000, false, true, false),
         ],
     );
     s.forum.loaded.insert(4);

@@ -462,8 +462,8 @@ impl State {
         self.persist_prefs();
     }
 
-    pub fn toggle_compact_chats(&mut self) {
-        self.prefs.compact_chats = !self.prefs.compact_chats;
+    pub fn cycle_chat_density(&mut self) {
+        self.prefs.chat_density = (self.prefs.chat_density + 1) % 4;
         self.persist_prefs();
     }
 

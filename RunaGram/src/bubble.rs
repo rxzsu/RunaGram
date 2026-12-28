@@ -193,7 +193,7 @@ pub fn message_bubble_block(
     };
     let mut bubble = col()
         .key(format!("msg-{render_key}"))
-        .max_w(if photo_with_caption { 340.0 } else { 480.0 });
+        .max_w(if photo_with_caption { 360.0 } else { 480.0 });
     let now_secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -455,14 +455,16 @@ pub fn message_bubble_block(
     };
 
     if has_photo {
+        let max_w = if photo_only { 460.0 } else { 340.0 };
+        let max_h = if photo_only { 380.0 } else { 300.0 };
         let (pw, ph, photo_el) = if let Some(path) = &msg.photo_path
             && let Some(decoded) = s.media.images.get(path, false)
         {
-            let (pw, ph) = s.media.images.fit_size(path, 340.0, 260.0);
+            let (pw, ph, fit) = s.media.images.adaptive_photo_size(path, max_w, max_h);
             let click_path = path.clone();
             let img = el()
                 .size(pw, ph)
-                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+                .pixels_fit(&decoded.pixels, fit)
                 .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                     s.media.lightbox_path = Some(click_path.clone());
                     tx.focus("lightbox-overlay", false);
@@ -470,7 +472,7 @@ pub fn message_bubble_block(
             (pw, ph, img)
         } else {
             let placeholder = el()
-                .size(320.0, 220.0)
+                .size(260.0, 190.0)
                 .fill(Color::srgb_u8(0x28, 0x2B, 0x33))
                 .center()
                 .child(
@@ -478,7 +480,7 @@ pub fn message_bubble_block(
                         .font(type_::LABEL)
                         .color(t.text_secondary),
                 );
-            (320.0, 220.0, placeholder)
+            (260.0, 190.0, placeholder)
         };
         if photo_only {
             let mut frame = el()
@@ -1380,7 +1382,7 @@ pub fn message_bubble_block(
         if let Some(p) = &lp.photo_path
             && let Some(decoded) = s.media.images.get(p, false)
         {
-            let (lw, lh) = s.media.images.fit_size(p, 380.0, 210.0);
+            let (lw, lh, _) = s.media.images.adaptive_photo_size(p, 380.0, 210.0);
             lp_col = lp_col.child(
                 el().mt(3.0)
                     .size(lw, lh)
@@ -1590,7 +1592,8 @@ fn video_preview_block(s: &State, chat_id: i64, msg: &ChatMessage) -> El {
     };
     let (pw, ph, inner) = if let Some(p) = s.media.inline_videos.get(&msg_id) {
         let (pw, ph) = if let Some(path) = &msg.photo_path {
-            s.media.images.fit_size(path, 340.0, 250.0)
+            let (w, h, _) = s.media.images.adaptive_photo_size(path, 420.0, 290.0);
+            (w, h)
         } else {
             (320.0, 190.0)
         };
@@ -1598,11 +1601,11 @@ fn video_preview_block(s: &State, chat_id: i64, msg: &ChatMessage) -> El {
     } else if let Some(path) = &msg.photo_path
         && let Some(decoded) = s.media.images.get(path, false)
     {
-        let (pw, ph) = s.media.images.fit_size(path, 340.0, 250.0);
+        let (pw, ph, fit) = s.media.images.adaptive_photo_size(path, 420.0, 290.0);
         (
             pw,
             ph,
-            el().size(pw, ph).pixels_fit(&decoded.pixels, SurfaceFit::Fit),
+            el().size(pw, ph).pixels_fit(&decoded.pixels, fit),
         )
     } else {
         (

@@ -24,13 +24,13 @@ pub fn sidebar(s: &State, t: Theme) -> El {
         col()
             .key("chat-list")
             .w_full()
-            .gap(2.0)
+            .gap(s.prefs.chat_row_gap())
             .px(8.0)
             .pb(8.0)
             .growth(GrowthSpec::default())
             .virtual_rows(
                 s.sidebar.chat_order.len(),
-                60.0,
+                s.prefs.chat_row_height() + s.prefs.chat_row_gap(),
                 |s: &State, i| format!("chat-{}", s.sidebar.chat_order[i]).into(),
                 |s: &State, i| chat_row_view(s, s.sidebar.chat_order[i]),
             )
@@ -208,10 +208,25 @@ pub fn with_online_dot(avatar: El, size: f32, online: bool, ring_color: Color) -
 
 fn chat_row_view(s: &State, id: i64) -> El {
     let t = tok::theme(true);
+    let row_h = s.prefs.chat_row_height();
+    let av_size = s.prefs.chat_avatar_size();
+    let step = row_h + s.prefs.chat_row_gap();
     let Some(chat) = s.sidebar.chats.get(&id) else {
-        return el().h(if s.prefs.compact_chats { 46.0 } else { 58.0 });
+        return el().h(row_h);
     };
     let selected = s.chat.selected_chat == Some(id);
+    let drag = s.sidebar.chat_drag.as_ref().filter(|ds| ds.id == id);
+    let (visual_dy, is_dragging, drag_scale) = if let Some(ds) = drag {
+        let idx = s.sidebar.chat_order.iter().position(|&c| c == id).unwrap_or(ds.start_idx);
+        let shift = (idx as f32 - ds.start_idx as f32) * step;
+        (
+            ds.dy - shift,
+            ds.did_drag,
+            if ds.did_drag { 1.02 } else { 1.0 },
+        )
+    } else {
+        (0.0, false, 1.0)
+    };
     let initial = chat
         .title
         .chars()
@@ -227,20 +242,17 @@ fn chat_row_view(s: &State, id: i64) -> El {
     let avatar_base = if let Some(path) = &chat.photo_path
         && let Some(decoded) = s.media.images.get(path, true)
     {
-        let s = if s.prefs.compact_chats { 32.0 } else { 40.0 };
-        el().size(s, s)
-            .radius(s / 2.0)
-            .clip_rounded(s / 2.0)
+        el().size(av_size, av_size)
+            .radius(av_size / 2.0)
+            .clip_rounded(av_size / 2.0)
             .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
     } else {
-        let s = if s.prefs.compact_chats { 32.0 } else { 40.0 };
-        el().size(s, s)
-            .radius(s / 2.0)
+        el().size(av_size, av_size)
+            .radius(av_size / 2.0)
             .fill(if selected { tg_blue() } else { t.control_off })
             .center()
             .child(text(initial).font(type_::LABEL).color(Color::WHITE))
     };
-    let av_size = if s.prefs.compact_chats { 32.0 } else { 40.0 };
     let avatar = with_online_dot(avatar_base, av_size, is_online && s.prefs.online_dot, Color::srgb_u8(0x14, 0x15, 0x19));
     let is_pinned = match s.sidebar.chat_filter {
         ChatFilter::All => chat.is_pinned,
@@ -373,18 +385,28 @@ fn chat_row_view(s: &State, id: i64) -> El {
         .gap(2.0)
         .child(title_row)
         .child(preview_row);
-    row()
+    let mut row_el = row()
         .w_full()
-        .h(if s.prefs.compact_chats { 46.0 } else { 58.0 })
+        .h(row_h)
         .px(10.0)
         .gap(10.0)
         .center_y()
         .radius(radius::SM)
-        .fill(if selected {
+        .fill(if is_dragging {
+            Color::srgb_u8(0x22, 0x29, 0x36)
+        } else if selected {
             tg_blue().alpha(0.22)
         } else {
             Color::TRANSPARENT
         })
+        .border(
+            1.0,
+            if is_dragging {
+                tg_blue().alpha(0.65)
+            } else {
+                Color::TRANSPARENT
+            },
+        )
         .hover(if selected {
             tg_blue().alpha(0.28)
         } else {
@@ -392,9 +414,17 @@ fn chat_row_view(s: &State, id: i64) -> El {
         })
         .press_scale(0.98)
         .motion(motion::SNAPPY)
-        .on_press(move |s: &mut State| s.select_chat(id))
+        .scale_xy(drag_scale, drag_scale)
+        .transform_matrix([1.0, 0.0, 0.0, 1.0, 0.0, visual_dy])
+        .on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut rune::Tx| {
+            s.drag_chat(id, d, tx);
+        })
         .child(avatar)
-        .child(meta)
+        .child(meta);
+    if is_dragging {
+        row_el = row_el.shadow(8.0, 20.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x55));
+    }
+    row_el
 }
 
 fn account_header_btn(s: &State, t: Theme) -> El {
@@ -556,8 +586,15 @@ fn folder_pill(active: ChatFilter, kind: ChatFilter, label: &str, t: Theme) -> E
         .on_press(move |s: &mut State| s.set_chat_filter(kind))
 }
 
-fn topic_icon_color(idx: i32) -> Color {
-    match idx.rem_euclid(7) {
+/// TDLib `forumTopicIcon.color` is an RGB integer; fall back to a stable palette when it is 0.
+fn topic_icon_color(color: i32, id: i32) -> Color {
+    if color > 0 {
+        let r = ((color >> 16) & 0xFF) as u8;
+        let g = ((color >> 8) & 0xFF) as u8;
+        let b = (color & 0xFF) as u8;
+        return Color::srgb_u8(r, g, b);
+    }
+    match id.rem_euclid(7) {
         0 => Color::srgb_u8(0x2A, 0xAB, 0xEE),
         1 => Color::srgb_u8(0xE0, 0x52, 0x4A),
         2 => Color::srgb_u8(0xE5, 0x8A, 0x2A),
@@ -568,59 +605,121 @@ fn topic_icon_color(idx: i32) -> Color {
     }
 }
 
+/// Telegram uses the first emoji in a topic title as its icon when no custom emoji is set.
+fn topic_fallback_emoji(name: &str) -> &'static str {
+    for ch in name.chars() {
+        let cp = ch as u32;
+        if (0x2600..=0x27BF).contains(&cp)
+            || (0x1F000..=0x1FAFF).contains(&cp)
+            || (0x1F1E6..=0x1F1FF).contains(&cp)
+        {
+            // Static glyph table for the common leading emoji; avoids per-row String alloc.
+            return match cp {
+                0x1F525 => "🔥",
+                0x1F4A1 => "💡",
+                0x1F680 => "🚀",
+                0x1F389 => "🎉",
+                0x1F4CD => "📍",
+                0x1F4E2 => "📢",
+                0x1F4AC => "💬",
+                0x1F3A8 => "🎨",
+                0x1F600..=0x1F64F => "😀",
+                0x2764 => "❤️",
+                0x2B50 => "⭐",
+                0x2705 => "✅",
+                0x1F44D => "👍",
+                _ => "💬",
+            };
+        }
+    }
+    "💬"
+}
+
+fn lock_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg("M4.0 7.5 L4.0 5.2 A3.0 3.0 0 0 1 10.0 5.2 L10.0 7.5", 1.25, LineCap::Round, color)
+        .stroke_svg("M2.8 7.5 L11.2 7.5 L11.2 12.8 L2.8 12.8 Z", 1.25, LineCap::Round, color);
+    el().size(13.0, 14.0).shape(s)
+}
+
 fn forum_topic_row(s: &State, t: Theme, chat_id: i64, topic: &crate::tdlib::ForumTopicItem) -> El {
     let selected = s.forum.active_topic == Some(topic.id);
+    let color = topic_icon_color(topic.icon_color, topic.id);
     let icon = if topic.icon_emoji_id != 0
         && let Some(p) = s.media.custom_emoji_paths.get(&topic.icon_emoji_id)
         && let Some(dec) = s.media.images.get(p, false).or_else(|| s.media.images.get(p, true))
     {
-        el().size(22.0, 22.0).pixels_fit(&dec.pixels, SurfaceFit::Fit)
+        el().size(23.0, 23.0).pixels_fit(&dec.pixels, SurfaceFit::Fit)
     } else {
-        text(if topic.is_general { "💬" } else { "💬" })
-            .font(TextStyle::new(17.0, 400.0))
-            .color(Color::WHITE)
+        let emoji = if topic.is_general {
+            "💬"
+        } else {
+            topic_fallback_emoji(&topic.name)
+        };
+        if emoji == "💬" {
+            el().size(21.0, 21.0).shape(
+                Shape::new()
+                    .stroke_svg("M3.0 4.5 L18.0 4.5 L18.0 14.5 L9.5 14.5 L5.0 18.0 L5.0 14.5 L3.0 14.5 Z", 1.7, LineCap::Round, Color::WHITE)
+                    .stroke_svg("M6.5 8.0 L14.5 8.0", 1.5, LineCap::Round, Color::WHITE)
+                    .stroke_svg("M6.5 11.0 L12.0 11.0", 1.5, LineCap::Round, Color::WHITE),
+            )
+        } else {
+            text(emoji)
+                .font(TextStyle::new(19.0, 400.0))
+                .color(Color::WHITE)
+        }
     };
     let avatar = el()
-        .size(38.0, 38.0)
-        .radius(19.0)
-        .fill(topic_icon_color(topic.icon_color))
+        .size(40.0, 40.0)
+        .radius(20.0)
+        .fill(color.alpha(if selected { 1.0 } else { 0.88 }))
+        .border(1.0, Color::WHITE.alpha(0.12))
         .center()
         .child(icon);
     let time_label = format::format_chat_time(topic.last_message_date);
-    let mut title_row = row().w_full().center_y().gap(4.0).child(
+    let mut title_row = row().w_full().center_y().gap(4.0);
+    if topic.is_pinned {
+        title_row = title_row.child(pin_icon(t.text_secondary.alpha(0.85)));
+    }
+    title_row = title_row.child(
         text(topic.name.clone())
             .font(TextStyle::new(13.5, 600.0))
             .color(t.text)
             .truncate(),
     );
     if topic.is_closed {
-        title_row = title_row.child(text("🔒").font(TextStyle::new(11.0, 400.0)));
+        title_row = title_row.child(lock_icon(t.text_secondary.alpha(0.8)));
     }
     if topic.is_muted {
         title_row = title_row.child(muted_icon(t.text_secondary.alpha(0.7)));
     }
     title_row = title_row.child(el().grow(1.0));
     if s.prefs.show_chat_time && !time_label.is_empty() {
-        title_row = title_row.child(text(time_label).font(TextStyle::new(11.0, 400.0)).color(t.text_secondary));
+        title_row = title_row.child(
+            text(time_label)
+                .font(TextStyle::new(10.5, 400.0))
+                .color(t.text_secondary),
+        );
     }
-    let mut preview_row = row().w_full().center_y().gap(5.0).child(
-        text(topic.last_message.clone())
-            .font(TextStyle::new(12.0, 400.0))
-            .color(t.text_secondary)
-            .truncate(),
+    let mut preview_row = row().w_full().center_y().gap(5.0);
+    if topic.last_message_outgoing {
+        preview_row = preview_row.child(tg_checkmarks(true, tg_blue().alpha(0.85)));
+    }
+    preview_row = preview_row.child(
+        el().grow(1.0).shrink().min_w(0.0).child(
+            text(topic.last_message.clone())
+                .font(TextStyle::new(12.0, 400.0))
+                .color(t.text_secondary)
+                .truncate(),
+        ),
     );
     if topic.unread_mention_count > 0 {
         preview_row = preview_row.child(
-            el().px(5.0)
-                .h(16.0)
-                .radius(8.0)
-                .fill(tg_blue())
+            el().size(18.0, 18.0)
+                .radius(9.0)
+                .fill(Color::srgb_u8(0xE5, 0x4D, 0x42))
                 .center()
-                .child(
-                    text("@")
-                        .font(TextStyle::new(10.0, 700.0))
-                        .color(Color::WHITE),
-                ),
+                .child(text("@").font(TextStyle::new(10.0, 700.0)).color(Color::WHITE)),
         );
     }
     if topic.unread_count > 0 {
@@ -629,10 +728,12 @@ fn forum_topic_row(s: &State, t: Theme, chat_id: i64, topic: &crate::tdlib::Foru
                 .h(18.0)
                 .radius(9.0)
                 .fill(if topic.is_muted {
-                    t.text_secondary.alpha(0.35)
+                    Color::srgb_u8(0x52, 0x57, 0x62)
                 } else {
                     tg_blue()
                 })
+                .transition(Transition::scale(0.6).combined(Transition::opacity()))
+                .motion(motion::SNAPPY)
                 .center()
                 .child(
                     text(if topic.unread_count > 999 {
@@ -652,18 +753,22 @@ fn forum_topic_row(s: &State, t: Theme, chat_id: i64, topic: &crate::tdlib::Foru
         .role("button")
         .label(topic.name.clone())
         .w_full()
-        .gap(9.0)
+        .h(58.0)
+        .gap(10.0)
         .px(8.0)
-        .py(6.0)
-        .radius(10.0)
+        .radius(12.0)
         .fill(if selected {
-            Color::srgba_u8(0x69, 0xB8, 0xF5, 0x1F)
+            tg_blue().alpha(0.22)
         } else {
             Color::TRANSPARENT
         })
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+        .hover(if selected {
+            tg_blue().alpha(0.28)
+        } else {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08)
+        })
+        .press_scale(0.985)
         .motion(motion::SNAPPY)
-        .center_y()
         .on_press(move |s: &mut State| s.open_forum_topic(chat_id, topic_id, &name))
         .child(avatar)
         .child(
@@ -695,11 +800,17 @@ fn forum_topics_sidebar(s: &State, t: Theme, chat_id: i64) -> El {
         .key("forum-back-btn")
         .role("button")
         .label("К списку чатов")
-        .size(30.0, 30.0)
-        .radius(15.0)
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+        .size(32.0, 32.0)
+        .radius(16.0)
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+        .press_scale(0.92)
+        .motion(motion::SNAPPY)
         .center()
-        .child(text("‹").font(type_::TITLE).color(t.text))
+        .child(
+            el().size(14.0, 14.0).shape(
+                Shape::new().stroke_svg("M10.0 3.0 L4.5 8.0 L10.0 13.0", 1.8, LineCap::Round, t.text),
+            ),
+        )
         .on_press(|s: &mut State| {
             s.close_forum_topic();
             s.chat.selected_chat = None;
@@ -708,16 +819,39 @@ fn forum_topics_sidebar(s: &State, t: Theme, chat_id: i64) -> El {
         .key("forum-new-topic-btn")
         .role("button")
         .label("Создать тему")
-        .size(30.0, 30.0)
-        .radius(15.0)
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+        .size(32.0, 32.0)
+        .radius(16.0)
+        .hover(tg_blue().alpha(0.18))
+        .press_scale(0.92)
+        .motion(motion::SNAPPY)
         .center()
-        .child(text("+").font(type_::TITLE).color(t.text_secondary))
+        .child(
+            el().size(15.0, 15.0).shape(
+                Shape::new()
+                    .stroke_svg("M7.5 2.5 L7.5 12.5", 1.8, LineCap::Round, tg_blue())
+                    .stroke_svg("M2.5 7.5 L12.5 7.5", 1.8, LineCap::Round, tg_blue()),
+            ),
+        )
         .on_press(|s: &mut State| {
             s.forum.new_topic_open = true;
             s.forum.new_topic_name = TextEdit::new("");
             s.forum.status.clear();
         });
+    let chat_avatar = if let Some(p) = chat.and_then(|c| c.photo_path.as_ref())
+        && let Some(decoded) = s.media.images.get(p, true)
+    {
+        el().size(34.0, 34.0)
+            .radius(17.0)
+            .clip_rounded(17.0)
+            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+    } else {
+        let initial = title.chars().next().unwrap_or('Ф').to_uppercase().to_string();
+        el().size(34.0, 34.0)
+            .radius(17.0)
+            .fill(tg_blue().alpha(0.85))
+            .center()
+            .child(text(initial).font(TextStyle::new(14.0, 600.0)).color(Color::WHITE))
+    };
     let mut root = col()
         .key("forum-sidebar")
         .w(300.0)
@@ -727,17 +861,18 @@ fn forum_topics_sidebar(s: &State, t: Theme, chat_id: i64) -> El {
         .child(
             row()
                 .w_full()
-                .h(54.0)
+                .h(60.0)
                 .px(10.0)
-                .gap(8.0)
+                .gap(9.0)
                 .center_y()
                 .child(back_btn)
+                .child(chat_avatar)
                 .child(
                     col()
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0)
-                        .gap(1.0)
+                        .gap(2.0)
                         .child(text(title).font(TextStyle::new(14.0, 700.0)).color(t.text).truncate())
                         .child(
                             text(subtitle)
@@ -853,8 +988,20 @@ fn forum_topics_sidebar(s: &State, t: Theme, chat_id: i64) -> El {
             .color(t.text_secondary),
         )
     } else {
-        let mut list = col().key("forum-topic-list").w_full().gap(2.0).px(6.0).pb(10.0);
+        let mut list = col().key("forum-topic-list").w_full().gap(1.0).px(6.0).pb(10.0);
+        let mut divider_done = query.is_empty();
         for topic in filtered {
+            if !divider_done && topic.unread_count > 0 {
+                list = list.child(
+                    el().key("forum-unread-divider")
+                        .w_full()
+                        .h(1.5)
+                        .mx(10.0)
+                        .my(5.0)
+                        .fill(tg_blue().alpha(0.8)),
+                );
+                divider_done = true;
+            }
             list = list.child(forum_topic_row(s, t, chat_id, topic));
         }
         if s.forum.next.contains_key(&chat_id) && query.is_empty() {
