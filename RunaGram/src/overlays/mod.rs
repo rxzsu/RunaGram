@@ -29,7 +29,7 @@ pub use self::comments::{comments_modal};
 pub use self::channel::{event_log_modal, channel_stats_modal};
 pub use self::connection::status_banners;
 pub use self::wallet::{wallet_modal};
-pub use self::playlist::{profile_playlist_modal, audio_mini_player};
+pub use self::playlist::{profile_playlist_modal, audio_mini_player, voice_mini_player};
 pub use self::rating::{rating_modal};
 pub use self::gram::{gram_card_modal};
 

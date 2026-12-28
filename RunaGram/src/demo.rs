@@ -27,6 +27,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("voice-recording", voice_recording_scene),
     ("offline", offline_scene),
     ("proxy-down", proxy_down_scene),
+    ("voice-player", voice_player_scene),
 ];
 
 fn offline_scene(s: &mut State) {
@@ -41,6 +42,54 @@ fn proxy_down_scene(s: &mut State) {
     s.connection_attempts = 1;
     s.proxy.status = "Не удалось применить прокси: proxy not responding".into();
     s.proxy.status_is_error = true;
+}
+
+fn voice_player_scene(s: &mut State) {
+    demo_chats(s);
+    s.chat.selected_chat = Some(2);
+    let fixture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("vendor/rune/crates/rune/tests/fixtures/sine-opus.ogg");
+    let msg_id = 901;
+    s.chat.messages.entry(2).or_default().push(ChatMessage {
+        video_file_id: None,
+        video_path: None,
+        id: msg_id,
+        chat_id: 2,
+        sender_user_id: None,
+        sender_chat_id: None,
+        text: String::new(),
+        date: 1_798_470_000,
+        is_outgoing: true,
+        photo_file_id: None,
+        photo_path: None,
+        media_kind: Some("voice".into()),
+        file_name: None,
+        file_size: None,
+        duration: Some(9),
+        reply_to_message_id: None,
+        reactions: Vec::new(),
+        entities: Vec::new(),
+        link_preview: None,
+        voice_file_id: None,
+        voice_path: Some(fixture.clone()),
+        waveform: vec![8, 18, 28, 14, 22, 30, 12, 20, 26, 10, 18, 24],
+        sticker_file_id: None,
+        sticker_path: None,
+        sticker_is_tgs: false,
+        view_count: 0,
+        forward_count: 0,
+        reply_count: 0,
+        author_signature: String::new(),
+        media_album_id: 0,
+        gift_info: None,
+        forward_origin: None,
+    });
+    if let Ok(clip) = rune::AudioClip::from_file(&fixture)
+        && let Ok(p) = rune::AudioClipPlayer::open_silent(clip)
+    {
+        p.set_looping(false);
+        s.media.active_voice = Some((2, msg_id, p));
+    }
 }
 
 fn voice_recording_scene(s: &mut State) {

@@ -271,7 +271,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             active_title,
         ))
         .child(
-            if let Some(bar) = overlays::audio_mini_player(s, t) {
+            if let Some(bar) = overlays::voice_mini_player(s, t)
+                .or_else(|| overlays::audio_mini_player(s, t))
+            {
                 bar
             } else {
                 el().size(0.0, 0.0)

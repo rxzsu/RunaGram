@@ -69,6 +69,7 @@ impl State {
             } else {
                 p.play();
             }
+            self.media.voice_ui_dirty = true;
             return;
         }
         if let Some((pc, pm, _)) = &self.media.voice_decode
@@ -114,7 +115,7 @@ impl State {
     }
 
     pub fn poll_voice(&mut self) -> (bool, bool) {
-        let mut changed = false;
+        let mut changed = std::mem::take(&mut self.media.voice_ui_dirty);
         let mut ready: Option<(i64, i64, rune::AudioClip)> = None;
         if let Some((req_cid, req_mid, rx)) = self.media.voice_decode.take() {
             match rx.try_recv() {
@@ -295,6 +296,58 @@ impl State {
         {
             p.set_rate(next);
         }
+        self.media.voice_ui_dirty = true;
+    }
+
+    pub fn toggle_voice_mute(&mut self) {
+        if let Some((_, _, p)) = &self.media.active_voice {
+            p.set_muted(!p.muted());
+            self.media.voice_ui_dirty = true;
+        }
+    }
+
+    pub fn stop_voice(&mut self) {
+        if let Some((_, _, p)) = self.media.active_voice.take() {
+            p.pause();
+        }
+        self.media.voice_decode = None;
+        self.media.pending_voice_play = None;
+        self.media.voice_ui_dirty = true;
+    }
+
+    /// Switches playback to the previous/next voice note in the active chat.
+    pub fn voice_step(&mut self, delta: isize) {
+        let Some((chat_id, cur_mid)) = self
+            .media
+            .active_voice
+            .as_ref()
+            .map(|(c, m, _)| (*c, *m))
+        else {
+            return;
+        };
+        let voices: Vec<i64> = self
+            .chat
+            .messages
+            .get(&chat_id)
+            .map(|list| {
+                list.iter()
+                    .filter(|m| m.media_kind.as_deref() == Some("voice"))
+                    .map(|m| m.id)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if voices.len() < 2 {
+            return;
+        }
+        let Some(pos) = voices.iter().position(|id| *id == cur_mid) else {
+            return;
+        };
+        let next = (pos as isize + delta).rem_euclid(voices.len() as isize) as usize;
+        let target = voices[next];
+        if let Some((_, _, p)) = self.media.active_voice.take() {
+            p.pause();
+        }
+        self.toggle_voice_note(chat_id, target);
     }
 
     pub fn ensure_inline_video(&mut self, msg_id: i64, path: &std::path::Path) {

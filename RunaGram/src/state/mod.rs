@@ -284,6 +284,7 @@ pub struct MediaState {
         mpsc::Receiver<(i64, i64, Result<rune::AudioClip, String>)>,
     )>,
     pub inline_tick_at: Option<std::time::Instant>,
+    pub voice_ui_dirty: bool,
     pub voice_rates: HashMap<i64, f32>,
     pub active_audio: Option<(i64, usize, rune::AudioClipPlayer)>,
     pub pending_audio_play: Option<(i64, usize, i32)>,

@@ -599,3 +599,185 @@ pub fn audio_mini_player(s: &State, t: Theme) -> Option<El> {
         );
     Some(bar)
 }
+
+fn mini_icon_btn(
+    key: &'static str,
+    label: &'static str,
+    color: Color,
+    child: El,
+) -> El {
+    el().key(key)
+        .role("button")
+        .label(label)
+        .size(26.0, 26.0)
+        .radius(13.0)
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+        .center()
+        .child(child.color(color))
+}
+
+fn speaker_icon(muted: bool, color: Color) -> El {
+    let mut shape = Shape::new()
+        .stroke_svg("M2.0 6.2 L4.8 6.2 L8.0 3.4 L8.0 12.6 L4.8 9.8 L2.0 9.8 Z", 1.3, LineCap::Round, color);
+    if muted {
+        shape = shape.stroke_svg("M10.0 5.6 L13.4 9.0", 1.3, LineCap::Round, color)
+            .stroke_svg("M13.4 5.6 L10.0 9.0", 1.3, LineCap::Round, color);
+    } else {
+        shape = shape
+            .stroke_svg("M10.2 5.4 A2.4 2.4 0 0 1 10.2 10.6", 1.3, LineCap::Round, color)
+            .stroke_svg("M11.8 3.9 A4.4 4.4 0 0 1 11.8 12.1", 1.3, LineCap::Round, color);
+    }
+    el().size(16.0, 16.0).shape(shape)
+}
+
+/// Top mini player for voice notes, matching the music player bar.
+pub fn voice_mini_player(s: &State, t: Theme) -> Option<El> {
+    let (chat_id, msg_id, p) = s.media.active_voice.as_ref()?;
+    let (chat_id, msg_id) = (*chat_id, *msg_id);
+    let msg = s
+        .chat
+        .messages
+        .get(&chat_id)
+        .and_then(|l| l.iter().find(|m| m.id == msg_id));
+    let sender = msg
+        .map(|m| s.sender_display_name(m))
+        .unwrap_or_else(|| "Голосовое сообщение".into());
+    let date = msg.map(|m| format::format_date_time(m.date)).unwrap_or_default();
+    let label = if date.is_empty() {
+        sender
+    } else {
+        format!("{sender} · {date}")
+    };
+    let playing = p.is_playing();
+    let muted = p.muted();
+    let dur = p.duration().as_secs_f64();
+    let cur = p.frame_position() as f64 / p.sample_rate().max(1) as f64;
+    let frac = if dur > 0.1 {
+        (cur / dur).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    let rate = s.media.voice_rates.get(&msg_id).copied().unwrap_or(1.0);
+    let rate_lbl = if (rate - 1.5).abs() < 0.05 {
+        "1.5x"
+    } else if (rate - 2.0).abs() < 0.05 {
+        "2.0x"
+    } else {
+        "1.0x"
+    };
+    let accent = Color::srgb_u8(0x69, 0xB8, 0xF5);
+    let bar = el()
+        .key("voice-mini-player")
+        .w_full()
+        .h(38.0)
+        .fill(Color::srgb_u8(0x1E, 0x21, 0x28))
+        .child(
+            row()
+                .w_full()
+                .h_full()
+                .px(12.0)
+                .gap(8.0)
+                .center_y()
+                .child(
+                    el().key("voice-mini-prev")
+                        .role("button")
+                        .label("Предыдущее голосовое")
+                        .size(26.0, 26.0)
+                        .radius(13.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                        .center()
+                        .on_press(|s: &mut State| s.voice_step(-1))
+                        .child(text("⏮").font(TextStyle::new(12.0, 600.0)).color(accent)),
+                )
+                .child(
+                    el().key("voice-mini-playpause")
+                        .role("button")
+                        .label(if playing { "Пауза" } else { "Воспроизвести" })
+                        .size(26.0, 26.0)
+                        .radius(13.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                        .center()
+                        .on_press(move |s: &mut State| s.toggle_voice_note(chat_id, msg_id))
+                        .child(
+                            text(if playing { "⏸" } else { "▶" })
+                                .font(TextStyle::new(12.5, 700.0))
+                                .color(accent),
+                        ),
+                )
+                .child(
+                    el().key("voice-mini-next")
+                        .role("button")
+                        .label("Следующее голосовое")
+                        .size(26.0, 26.0)
+                        .radius(13.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                        .center()
+                        .on_press(|s: &mut State| s.voice_step(1))
+                        .child(text("⏭").font(TextStyle::new(12.0, 600.0)).color(accent)),
+                )
+                .child(
+                    row()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .h_full()
+                        .gap(6.0)
+                        .center_y()
+                        .child(
+                            text(label)
+                                .font(TextStyle::new(12.5, 600.0))
+                                .color(t.text)
+                                .truncate(),
+                        ),
+                )
+                .child(
+                    mini_icon_btn(
+                        "voice-mini-mute",
+                        if muted { "Включить звук" } else { "Выключить звук" },
+                        if muted { t.text_secondary } else { accent },
+                        speaker_icon(muted, if muted { t.text_secondary } else { accent }),
+                    )
+                    .on_press(|s: &mut State| s.toggle_voice_mute()),
+                )
+                .child(
+                    el().key("voice-mini-speed")
+                        .role("button")
+                        .label("Скорость воспроизведения")
+                        .h(24.0)
+                        .px(7.0)
+                        .radius(8.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                        .center()
+                        .on_press(move |s: &mut State| s.cycle_voice_speed(msg_id))
+                        .child(
+                            text(rate_lbl)
+                                .font(TextStyle::new(11.0, 600.0))
+                                .color(t.text_secondary),
+                        ),
+                )
+                .child(
+                    el().key("voice-mini-close")
+                        .role("button")
+                        .label("Закрыть плеер")
+                        .size(26.0, 26.0)
+                        .radius(13.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                        .center()
+                        .on_press(|s: &mut State| s.stop_voice())
+                        .child(text("✕").font(type_::LABEL).color(t.text_secondary)),
+                ),
+        )
+        .child(
+            el().absolute(0.0, 36.0)
+                .w_full()
+                .h(2.0)
+                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+                .child(
+                    el().absolute(0.0, 0.0)
+                        .w(1280.0 * frac)
+                        .h(2.0)
+                        .fill(accent),
+                ),
+        );
+    Some(bar)
+}
