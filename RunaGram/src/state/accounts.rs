@@ -125,6 +125,7 @@ impl State {
         let target_ui = std::mem::replace(&mut self.accounts[idx].ui, AccountUi::default());
         self.restore_active_ui(target_ui);
         self.media.lightbox_path = None;
+        self.load_chat_cache_for_active();
 
         if self.td.is_none() {
             self.start_client_for_slot(idx);

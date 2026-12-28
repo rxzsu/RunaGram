@@ -241,6 +241,9 @@ impl State {
                     self.sidebar.chats.clear();
                     self.sidebar.chat_order.clear();
                     self.sidebar.folders.clear();
+                    self.sidebar.cached_ids.clear();
+                    self.sidebar.cache_loaded_at = None;
+                    self.sidebar.cache_dirty = false;
                     self.chat.selected_chat = None;
                     self.chat.messages.clear();
                     self.profile.open = false;
@@ -306,6 +309,8 @@ impl State {
                     && !self.chat.preloaded_chats.contains(&chat_id)
                     && (chat.order != 0 || chat.is_pinned);
                 self.sidebar.chats.insert(chat_id, chat);
+                self.confirm_cached_chat(chat_id);
+                self.sidebar.cache_dirty = true;
                 if should_preload && let Some(td) = &self.td {
                     self.chat.preloaded_chats.insert(chat_id);
                     td.get_chat_history(chat_id, 0, 30);
@@ -341,6 +346,8 @@ impl State {
                         c.order = order;
                         c.is_pinned = is_pinned;
                     }
+                    self.confirm_cached_chat(chat_id);
+                    self.sidebar.cache_dirty = true;
                 }
             }
             TdEvent::ChatLastMessage {
@@ -367,6 +374,8 @@ impl State {
                     if let Some(p) = is_pinned {
                         c.is_pinned = p;
                     }
+                    self.confirm_cached_chat(chat_id);
+                    self.sidebar.cache_dirty = true;
                 }
             }
             TdEvent::ChatUnreadCount {
@@ -375,6 +384,7 @@ impl State {
             } => {
                 if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
                     c.unread_count = unread_count;
+                    self.sidebar.cache_dirty = true;
                 }
             }
             TdEvent::ChatReadOutbox {
@@ -383,6 +393,7 @@ impl State {
             } => {
                 if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
                     c.last_read_outbox_message_id = last_read_outbox_message_id;
+                    self.sidebar.cache_dirty = true;
                 }
             }
             TdEvent::UserBio { user_id, bio } => {
@@ -587,6 +598,7 @@ impl State {
             TdEvent::ChatNotifChanged { chat_id, notif } => {
                 if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
                     c.notif = notif;
+                    self.sidebar.cache_dirty = true;
                 }
             }
             TdEvent::ChatPermissionsChanged {
@@ -595,11 +607,13 @@ impl State {
             } => {
                 if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
                     c.permissions = permissions;
+                    self.sidebar.cache_dirty = true;
                 }
             }
             TdEvent::ChatMetaChanged { chat_id, title } => {
                 if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
                     c.title = title.clone();
+                    self.sidebar.cache_dirty = true;
                 }
                 if !self.profile.group_title_dirty {
                     self.profile.group_title_input = TextEdit::new(title);

@@ -100,6 +100,10 @@ pub struct SidebarState {
     pub connection: ConnectionStatus,
     pub chats: HashMap<i64, ChatSummary>,
     pub chat_order: Vec<i64>,
+    pub cache_dirty: bool,
+    pub cached_ids: HashSet<i64>,
+    pub cache_loaded_at: Option<std::time::Instant>,
+    pub cache_saved_at: Option<std::time::Instant>,
     pub public_chat_ids: Vec<i64>,
     pub last_search_text: String,
     pub last_public_query: String,
@@ -755,6 +759,7 @@ impl State {
         // Always open the 1st (main) account on app startup.
         self.active = 0;
         self.note_connection(ConnectionStatus::Connecting);
+        self.load_chat_cache_for_active();
 
         for idx in 0..self.accounts.len() {
             self.start_client_for_slot(idx);

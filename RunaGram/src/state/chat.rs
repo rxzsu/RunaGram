@@ -534,6 +534,7 @@ impl State {
         self.profile.open = false;
         self.chat.selected_chat = None;
         self.sidebar.chats.remove(&chat_id);
+        self.sidebar.cache_dirty = true;
         self.rebuild_chat_order();
     }
 

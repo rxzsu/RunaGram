@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -205,7 +205,7 @@ pub struct ChatFolderInfo {
     pub title: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatSummary {
     pub id: i64,
     pub user_id: Option<i64>,
@@ -230,7 +230,7 @@ pub struct ChatSummary {
     pub unread_mention_count: i32,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct ChatPermissions {
     pub can_send_basic_messages: bool,
     pub can_send_audios: bool,
@@ -356,7 +356,7 @@ impl ChatPermissions {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatNotif {
     pub use_default_mute_for: bool,
     pub mute_for: i64,

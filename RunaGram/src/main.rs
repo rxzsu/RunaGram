@@ -387,6 +387,11 @@ fn main() {
         if conn_wake {
             tx.wake_after(std::time::Duration::from_millis(500));
         }
+        let (cache_changed, cache_wake) = s.poll_chat_cache();
+        changed |= cache_changed;
+        if cache_wake {
+            tx.wake_after(std::time::Duration::from_millis(1000));
+        }
         // Step twinkling spoiler particles smoothly when the open chat contains an unrevealed spoiler.
         if let Some(chat_id) = s.chat.selected_chat
             && let Some(list) = s.chat.messages.get(&chat_id)
