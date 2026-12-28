@@ -507,8 +507,8 @@ fn demo_chats(s: &mut State) {
         },
     );
     s.chat.selected_chat = Some(2);
-    s.profile.user_statuses.insert(100, "в сети".into());
-    s.profile.user_statuses.insert(101, "в сети".into());
+    s.profile.user_statuses.insert(100, "онлайн".into());
+    s.profile.user_statuses.insert(101, "онлайн".into());
     s.profile.user_names.insert(100, "Pavel Durov".into());
     s.profile.user_bios
         .insert(101, "Нативный Telegram-клиент на Rust и Rune.".into());

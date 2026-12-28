@@ -14,6 +14,41 @@ impl State {
         if need_avatar {
             self.media.images.request(path.clone(), true);
         }
+        let mut need_picker_thumb = false;
+        for g in &mut self.chat.saved_gifs {
+            if g.file_id == file_id {
+                g.path = Some(path.clone());
+            }
+            if g.thumb_file_id == Some(file_id) {
+                g.thumb_path = Some(path.clone());
+                need_picker_thumb = true;
+            }
+        }
+        for pack in &mut self.chat.sticker_packs {
+            for st in &mut pack.stickers {
+                if st.file_id == file_id {
+                    st.path = Some(path.clone());
+                }
+                if st.thumb_file_id == Some(file_id) {
+                    st.thumb_path = Some(path.clone());
+                    need_picker_thumb = true;
+                }
+            }
+        }
+        for pack in &mut self.chat.custom_emoji_packs {
+            for st in &mut pack.stickers {
+                if st.file_id == file_id {
+                    st.path = Some(path.clone());
+                }
+                if st.thumb_file_id == Some(file_id) {
+                    st.thumb_path = Some(path.clone());
+                    need_picker_thumb = true;
+                }
+            }
+        }
+        if need_picker_thumb {
+            self.media.images.request(path.clone(), false);
+        }
         let mut need_cover = false;
         for list in self.profile.profile_audios.values_mut() {
             for a in list.iter_mut() {
@@ -468,6 +503,71 @@ impl State {
                 eprintln!("[webapp] open url len={}", url.len());
                 let _ = rune::open_path(&url);
                 self.profile.chat_status = "Мини-приложение открыто в браузере".into();
+            }
+            TdEvent::SavedAnimations(gifs) => {
+                for g in &gifs {
+                    if let Some(tp) = &g.thumb_path {
+                        self.media.images.request(tp.clone(), false);
+                    } else if let Some(tid) = g.thumb_file_id {
+                        self.request_file(tid, 12);
+                    }
+                }
+                self.chat.saved_gifs = gifs;
+            }
+            TdEvent::StickerSets(sets) => {
+                if let Some(td) = &self.td {
+                    for (id, _) in sets {
+                        td.get_sticker_set(id);
+                    }
+                }
+            }
+            TdEvent::StickerSetLoaded(pack) => {
+                for st in &pack.stickers {
+                    if let Some(tp) = &st.thumb_path {
+                        self.media.images.request(tp.clone(), false);
+                    } else if let Some(tid) = st.thumb_file_id {
+                        self.request_file(tid, 10);
+                    }
+                }
+                if let Some(existing) = self
+                    .chat
+                    .sticker_packs
+                    .iter_mut()
+                    .find(|p| p.id == pack.id)
+                {
+                    *existing = pack;
+                } else {
+                    self.chat.sticker_packs.push(pack);
+                }
+            }
+            TdEvent::CustomEmojiSets(sets) => {
+                if let Some(td) = &self.td {
+                    for (id, _) in sets {
+                        td.get_custom_emoji_set(id);
+                    }
+                }
+            }
+            TdEvent::CustomEmojiSetLoaded(pack) => {
+                for st in &pack.stickers {
+                    if let Some(tp) = &st.thumb_path {
+                        self.media.images.request(tp.clone(), false);
+                    } else if let Some(tid) = st.thumb_file_id {
+                        self.request_file(tid, 12);
+                    }
+                }
+                if let Some(existing) = self
+                    .chat
+                    .custom_emoji_packs
+                    .iter_mut()
+                    .find(|p| p.id == pack.id)
+                {
+                    *existing = pack;
+                } else {
+                    self.chat.custom_emoji_packs.push(pack);
+                }
+            }
+            TdEvent::EmojiCategories(cats) => {
+                self.chat.emoji_categories = cats;
             }
             TdEvent::PublicChatResolved { chat_id } => {
                 self.profile.chat_status.clear();

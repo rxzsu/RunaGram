@@ -117,7 +117,9 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             "Группа".into()
         }
     };
-    let is_online = status_text == "в сети";
+    let is_online = status_text == "онлайн"
+        || status_text == "в сети"
+        || s.chat.chat_actions.contains_key(&chat_id);
     let hero_bg = Color::srgb_u8(0x1C, 0x1E, 0x24);
     let page_bg = Color::srgb_u8(0x13, 0x15, 0x1B);
     let card_bg = Color::srgb_u8(0x1C, 0x1E, 0x24);

@@ -598,6 +598,40 @@ pub enum ForwardOrigin {
 }
 
 #[derive(Debug, Clone)]
+pub struct SavedGifItem {
+    pub file_id: i32,
+    pub path: Option<PathBuf>,
+    pub thumb_file_id: Option<i32>,
+    pub thumb_path: Option<PathBuf>,
+    pub remote_id: String,
+    pub width: i32,
+    pub height: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct StickerItem {
+    pub file_id: i32,
+    pub path: Option<PathBuf>,
+    pub thumb_file_id: Option<i32>,
+    pub thumb_path: Option<PathBuf>,
+    pub remote_id: String,
+    pub emoji: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct EmojiCategoryItem {
+    pub name: String,
+    pub emojis: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StickerPackItem {
+    pub id: i64,
+    pub title: String,
+    pub stickers: Vec<StickerItem>,
+}
+
+#[derive(Debug, Clone)]
 pub struct ChatMessage {
     pub id: i64,
     pub chat_id: i64,
@@ -704,6 +738,12 @@ pub enum TdEvent {
     WebAppOpened {
         url: String,
     },
+    SavedAnimations(Vec<SavedGifItem>),
+    StickerSets(Vec<(i64, String)>),
+    StickerSetLoaded(StickerPackItem),
+    CustomEmojiSets(Vec<(i64, String)>),
+    CustomEmojiSetLoaded(StickerPackItem),
+    EmojiCategories(Vec<EmojiCategoryItem>),
     PublicChatResolved {
         chat_id: i64,
     },

@@ -193,7 +193,26 @@ pub fn message_bubble_block(
     };
     let mut bubble = col()
         .key(format!("msg-{render_key}"))
-        .max_w(if photo_with_caption { 340.0 } else { 480.0 })
+        .max_w(if photo_with_caption { 340.0 } else { 480.0 });
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    if !is_out && msg.date > 0 && now_secs - msg.date < 15 {
+        const MSG_ENTER_BEATS: &[rune::Beat] = &[
+            rune::Beat::new(0.0)
+                .opacity(0.0)
+                .scale(0.96)
+                .translate(0.0, 8.0),
+            rune::Beat::new(0.22)
+                .opacity(1.0)
+                .scale(1.0)
+                .translate(0.0, 0.0)
+                .easing(rune::Easing::EASE_OUT),
+        ];
+        bubble = bubble.sequence(rune::Sequence::new(MSG_ENTER_BEATS).release());
+    }
+    bubble = bubble
         .radius(12.0)
         .press_scale(0.985)
         .motion(motion::SNAPPY)

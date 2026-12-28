@@ -435,6 +435,91 @@ impl TdClient {
         }));
     }
 
+    pub fn get_saved_animations(&self) {
+        self.send_json(json!({
+            "@type": "getSavedAnimations",
+            "@extra": "saved_gifs"
+        }));
+    }
+
+    pub fn get_installed_sticker_sets(&self) {
+        self.send_json(json!({
+            "@type": "getInstalledStickerSets",
+            "@extra": "sticker_sets",
+            "sticker_type": { "@type": "stickerTypeRegular" }
+        }));
+    }
+
+    pub fn get_installed_custom_emoji_sets(&self) {
+        self.send_json(json!({
+            "@type": "getInstalledStickerSets",
+            "@extra": "custom_emoji_sets",
+            "sticker_type": { "@type": "stickerTypeCustomEmoji" }
+        }));
+    }
+
+    pub fn get_emoji_categories(&self) {
+        self.send_json(json!({
+            "@type": "getEmojiCategories",
+            "@extra": "emoji_categories",
+            "type": { "@type": "emojiCategoryTypeDefault" }
+        }));
+    }
+
+    pub fn get_sticker_set(&self, set_id: i64) {
+        self.send_json(json!({
+            "@type": "getStickerSet",
+            "@extra": "sticker_set",
+            "set_id": set_id.to_string()
+        }));
+    }
+
+    pub fn get_custom_emoji_set(&self, set_id: i64) {
+        self.send_json(json!({
+            "@type": "getStickerSet",
+            "@extra": "custom_emoji_set",
+            "set_id": set_id.to_string()
+        }));
+    }
+
+    pub fn send_animation_remote(&self, chat_id: i64, remote_id: &str) {
+        self.send_json(json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "input_message_content": {
+                "@type": "inputMessageAnimation",
+                "animation": {
+                    "@type": "inputAnimation",
+                    "animation": { "@type": "inputFileRemote", "id": remote_id },
+                    "added_sticker_file_ids": [],
+                    "duration": 0,
+                    "width": 0,
+                    "height": 0
+                },
+                "caption": { "@type": "formattedText", "text": "" },
+                "show_caption_above_media": false,
+                "has_spoiler": false
+            }
+        }));
+    }
+
+    pub fn send_sticker_remote(&self, chat_id: i64, remote_id: &str, emoji: &str) {
+        self.send_json(json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "input_message_content": {
+                "@type": "inputMessageSticker",
+                "sticker": {
+                    "@type": "inputSticker",
+                    "sticker": { "@type": "inputFileRemote", "id": remote_id },
+                    "width": 512,
+                    "height": 512
+                },
+                "emoji": emoji
+            }
+        }));
+    }
+
     pub fn get_custom_emoji_stickers(&self, ids: Vec<i64>) {
         if ids.is_empty() {
             return;

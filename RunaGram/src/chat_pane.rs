@@ -21,7 +21,8 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .get(&chat_id)
         .and_then(|c| c.user_id)
         .and_then(|uid| s.profile.user_statuses.get(&uid))
-        .is_some_and(|st| st == "в сети");
+        .is_some_and(|st| st == "онлайн" || st == "в сети")
+        || s.chat.chat_actions.contains_key(&chat_id);
     let header_avatar = if let Some(chat) = s.sidebar.chats.get(&chat_id) {
         let base = if let Some(path) = &chat.photo_path
             && let Some(decoded) = s.media.images.get(path, true)
@@ -72,21 +73,33 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                     .get(&chat_id)
                     .and_then(|c| c.user_id)
                     .and_then(|uid| s.profile.user_statuses.get(&uid))
-                    .map(|st| (st.clone(), st == "в сети"))
+                    .map(|st| (st.clone(), st == "онлайн" || st == "в сети"))
             }
         });
+    let is_typing_header = s.chat.chat_actions.contains_key(&chat_id);
+    let header_title_row = row().gap(6.0).center_y().child(
+        text(title.clone()).font(type_::LABEL).color(t.text).truncate(),
+    );
     let header_meta = if let Some((sub, accent)) = status_info {
+        let sub_el = if is_typing_header {
+            let clean = sub.trim_end_matches(|c: char| c == '…' || c == '.').to_string();
+            row()
+                .gap(4.0)
+                .center_y()
+                .child(text(clean).font(type_::LABEL).color(tg_blue()).truncate())
+                .child(crate::sidebar::typing_dots_el(s.chat.typing_frame, tg_blue()))
+        } else {
+            text(sub)
+                .font(type_::LABEL)
+                .color(if accent { tg_blue() } else { t.text_secondary })
+                .truncate()
+        };
         col()
             .gap(1.0)
-            .child(text(title).font(type_::LABEL).color(t.text).truncate())
-            .child(
-                text(sub)
-                    .font(type_::LABEL)
-                    .color(if accent { tg_blue() } else { t.text_secondary })
-                    .truncate(),
-            )
+            .child(header_title_row)
+            .child(sub_el)
     } else {
-        col().child(text(title).font(type_::TITLE).color(t.text).truncate())
+        col().child(header_title_row)
     };
 
     let glass_bar = BackdropBlur::new(22.0)
@@ -598,7 +611,25 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .motion(motion::SNAPPY)
         .center()
         .child(text("☺").font(rune::TextStyle::new(19.0, 500.0)).color(t.text_secondary))
-        .on_press(|s: &mut State| s.chat.emoji_picker_open = !s.chat.emoji_picker_open);
+        .on_press(|s: &mut State| {
+            s.chat.emoji_picker_open = !s.chat.emoji_picker_open;
+            if s.chat.emoji_picker_open
+                && let Some(td) = &s.td
+            {
+                if s.chat.emoji_categories.is_empty() {
+                    td.get_emoji_categories();
+                }
+                if s.chat.custom_emoji_packs.is_empty() {
+                    td.get_installed_custom_emoji_sets();
+                }
+                if s.chat.saved_gifs.is_empty() {
+                    td.get_saved_animations();
+                }
+                if s.chat.sticker_packs.is_empty() {
+                    td.get_installed_sticker_sets();
+                }
+            }
+        });
     let mut composer = row()
         .key("composer-row")
         .w_full()
@@ -677,42 +708,337 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .pin(Some(14.0), None, Some(14.0), Some(12.0))
         .gap(8.0);
     if s.chat.emoji_picker_open {
-        let emojis = [
-            "👍", "❤️", "🔥", "😂", "😮", "😢", "👏", "🎉",
-            "😍", "😎", "🤔", "🙏", "💯", "✨", "🚀", "👀",
-            "😄", "😉", "🥳", "😅", "😇", "🤝", "💪", "⚡",
-        ];
-        let mut grid = row()
-            .key("emoji-picker-grid")
-            .w(284.0)
-            .gap(4.0)
-            .wrap()
-            .padding(8.0)
+        let active_tab = s.chat.emoji_picker_tab;
+        let query = s.chat.emoji_search.text.trim().to_lowercase();
+
+        let search_bar = row()
+            .w_full()
+            .h(34.0)
+            .px(12.0)
+            .gap(6.0)
+            .radius(17.0)
+            .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+            .center_y()
+            .child(search_icon(t.text_secondary))
+            .child(
+                text_input(&s.chat.emoji_search, type_::LABEL)
+                    .key("emoji-search-input")
+                    .label("Поиск эмодзи и стикеров")
+                    .placeholder("Поиск", t.text_secondary)
+                    .color(t.text)
+                    .grow(1.0)
+                    .shrink()
+                    .on_edit(|s: &mut State| &mut s.chat.emoji_search),
+            );
+
+        let body_el = match active_tab {
+            1 => {
+                // GIFs tab (from TDLib getSavedAnimations)
+                if s.chat.saved_gifs.is_empty() {
+                    el().w_full().py(60.0).center().child(
+                        text("Нет сохранённых GIF")
+                            .font(type_::LABEL)
+                            .color(t.text_secondary),
+                    )
+                } else {
+                    let mut grid = row().w_full().gap(4.0).flex_wrap();
+                    for (idx, g) in s.chat.saved_gifs.iter().enumerate() {
+                        let remote_id = g.remote_id.clone();
+                        let thumb = g
+                            .thumb_path
+                            .as_ref()
+                            .and_then(|p| s.media.images.get(p, false))
+                            .or_else(|| g.path.as_ref().and_then(|p| s.media.images.get(p, false)));
+                        let tile = if let Some(dec) = thumb {
+                            el().size(98.0, 74.0)
+                                .radius(8.0)
+                                .clip_rounded(8.0)
+                                .pixels_fit(&dec.pixels, SurfaceFit::Fill)
+                        } else {
+                            el().size(98.0, 74.0)
+                                .radius(8.0)
+                                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+                                .center()
+                                .child(
+                                    text("GIF")
+                                        .font(type_::LABEL)
+                                        .color(t.text_secondary),
+                                )
+                        };
+                        grid = grid.child(
+                            tile.key(format!("gif-pick-{idx}"))
+                                .role("button")
+                                .label("Отправить GIF")
+                                .press_scale(0.95)
+                                .motion(motion::SNAPPY)
+                                .on_press(move |s: &mut State| {
+                                    if let Some(cid) = s.chat.selected_chat
+                                        && let Some(td) = &s.td
+                                    {
+                                        td.send_animation_remote(cid, &remote_id);
+                                        s.chat.emoji_picker_open = false;
+                                    }
+                                }),
+                        );
+                    }
+                    grid
+                }
+            }
+            2 => {
+                // Stickers tab (from TDLib getInstalledStickerSets + getStickerSet)
+                if s.chat.sticker_packs.is_empty() {
+                    el().w_full().py(60.0).center().child(
+                        text("Загрузка стикерпаков…")
+                            .font(type_::LABEL)
+                            .color(t.text_secondary),
+                    )
+                } else {
+                    let mut packs_col = col().w_full().gap(10.0);
+                    for pack in &s.chat.sticker_packs {
+                        if !query.is_empty() && !pack.title.to_lowercase().contains(&query) {
+                            continue;
+                        }
+                        let mut grid = row().w_full().gap(4.0).flex_wrap();
+                        for (si, st) in pack.stickers.iter().enumerate() {
+                            let remote_id = st.remote_id.clone();
+                            let emoji_val = st.emoji.clone();
+                            let thumb = st
+                                .thumb_path
+                                .as_ref()
+                                .and_then(|p| s.media.images.get(p, false))
+                                .or_else(|| st.path.as_ref().and_then(|p| s.media.images.get(p, false)));
+                            let tile = if let Some(dec) = thumb {
+                                el().size(56.0, 56.0)
+                                    .radius(8.0)
+                                    .clip_rounded(8.0)
+                                    .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                            } else {
+                                el().size(56.0, 56.0)
+                                    .radius(8.0)
+                                    .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
+                                    .center()
+                                    .child(
+                                        text(st.emoji.clone())
+                                            .font(rune::TextStyle::new(22.0, 400.0))
+                                            .color(Color::WHITE),
+                                    )
+                            };
+                            grid = grid.child(
+                                tile.key(format!("stk-{}-{si}", pack.id))
+                                    .role("button")
+                                    .label(format!("Отправить стикер {}", st.emoji))
+                                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                                    .press_scale(0.92)
+                                    .motion(motion::SNAPPY)
+                                    .on_press(move |s: &mut State| {
+                                        if let Some(cid) = s.chat.selected_chat
+                                            && let Some(td) = &s.td
+                                        {
+                                            td.send_sticker_remote(cid, &remote_id, &emoji_val);
+                                            s.chat.emoji_picker_open = false;
+                                        }
+                                    }),
+                            );
+                        }
+                        packs_col = packs_col.child(
+                            col()
+                                .w_full()
+                                .gap(4.0)
+                                .child(
+                                    text(pack.title.clone())
+                                        .font(rune::TextStyle::new(11.5, 600.0))
+                                        .color(t.text_secondary)
+                                        .px(4.0),
+                                )
+                                .child(grid),
+                        );
+                    }
+                    packs_col
+                }
+            }
+            _ => {
+                // Emoji tab: 100% from TDLib (custom/premium emoji packs + getEmojiCategories).
+                let mut em_col = col().w_full().gap(10.0);
+                if !s.chat.custom_emoji_packs.is_empty() {
+                    for pack in &s.chat.custom_emoji_packs {
+                        if !query.is_empty() && !pack.title.to_lowercase().contains(&query) {
+                            continue;
+                        }
+                        let mut grid = row().w_full().gap(3.0).flex_wrap();
+                        for (ei, st) in pack.stickers.iter().enumerate() {
+                            let em = st.emoji.clone();
+                            let thumb = st
+                                .thumb_path
+                                .as_ref()
+                                .and_then(|p| s.media.images.get(p, false))
+                                .or_else(|| st.path.as_ref().and_then(|p| s.media.images.get(p, false)));
+                            let tile = if let Some(dec) = thumb {
+                                el().size(34.0, 34.0)
+                                    .radius(7.0)
+                                    .clip_rounded(7.0)
+                                    .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                            } else {
+                                el().size(34.0, 34.0)
+                                    .radius(7.0)
+                                    .center()
+                                    .child(
+                                        text(st.emoji.clone())
+                                            .font(rune::TextStyle::new(19.0, 400.0))
+                                            .color(Color::WHITE),
+                                    )
+                            };
+                            grid = grid.child(
+                                tile.key(format!("cep-{}-{ei}", pack.id))
+                                    .role("button")
+                                    .label(format!("Вставить {}", st.emoji))
+                                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+                                    .press_scale(0.88)
+                                    .motion(motion::SNAPPY)
+                                    .on_press(move |s: &mut State| {
+                                        s.insert_emoji_in_composer(&em);
+                                    }),
+                            );
+                        }
+                        em_col = em_col.child(
+                            col()
+                                .w_full()
+                                .gap(4.0)
+                                .child(
+                                    text(pack.title.clone())
+                                        .font(rune::TextStyle::new(11.5, 600.0))
+                                        .color(t.text_secondary)
+                                        .px(4.0),
+                                )
+                                .child(grid),
+                        );
+                    }
+                }
+                if !s.chat.emoji_categories.is_empty() {
+                    for cat in &s.chat.emoji_categories {
+                        if !query.is_empty() && !cat.name.to_lowercase().contains(&query) {
+                            continue;
+                        }
+                        let mut grid = row().w_full().gap(2.0).flex_wrap();
+                        for (ei, em) in cat.emojis.iter().take(40).enumerate() {
+                            let em_ins = em.clone();
+                            grid = grid.child(
+                                el().key(format!("ecat-{}-{ei}", cat.name))
+                                    .role("button")
+                                    .label(em.clone())
+                                    .size(34.0, 34.0)
+                                    .radius(7.0)
+                                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+                                    .press_scale(0.88)
+                                    .motion(motion::SNAPPY)
+                                    .center()
+                                    .on_press(move |s: &mut State| {
+                                        s.insert_emoji_in_composer(&em_ins);
+                                    })
+                                    .child(
+                                        text(em.clone())
+                                            .font(rune::TextStyle::new(19.0, 400.0))
+                                            .color(Color::WHITE),
+                                    ),
+                            );
+                        }
+                        em_col = em_col.child(
+                            col()
+                                .w_full()
+                                .gap(4.0)
+                                .child(
+                                    text(cat.name.clone())
+                                        .font(rune::TextStyle::new(11.5, 600.0))
+                                        .color(t.text_secondary)
+                                        .px(4.0),
+                                )
+                                .child(grid),
+                        );
+                    }
+                }
+                if s.chat.custom_emoji_packs.is_empty() && s.chat.emoji_categories.is_empty() {
+                    em_col = em_col.child(
+                        el().w_full().py(60.0).center().child(
+                            text("Загрузка эмодзи из Telegram…")
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        ),
+                    );
+                }
+                em_col
+            }
+        };
+
+        // Floating bottom segmented pill bar: Эмодзи | GIF | Стикеры
+        let seg_tabs: [(u8, &str); 3] = [(0, "Эмодзи"), (1, "GIF"), (2, "Стикеры")];
+        let mut seg_row = row()
+            .gap(2.0)
+            .padding(3.0)
             .radius(16.0)
-            .continuous_corners()
-            .backdrop_blur(glass_bar)
-            .fill(glass_fill)
-            .border(1.0, glass_border)
-            .shadow(10.0, 26.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x4E));
-        for em in emojis {
-            grid = grid.child(
-                el().key(format!("ep-{em}"))
+            .fill(Color::srgb_u8(0x23, 0x26, 0x30))
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C));
+        for (idx, lbl) in seg_tabs {
+            let active = active_tab == idx;
+            seg_row = seg_row.child(
+                el().key(format!("epick-tab-{idx}"))
                     .role("button")
-                    .label(format!("Вставить {em}"))
-                    .size(30.0, 30.0)
-                    .radius(8.0)
-                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
-                    .press_scale(0.86)
-                    .motion(motion::SNAPPY)
+                    .label(lbl)
+                    .h(26.0)
+                    .px(12.0)
+                    .radius(13.0)
+                    .fill(if active {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
                     .center()
                     .on_press(move |s: &mut State| {
-                        s.insert_emoji_in_composer(em);
-                        s.chat.emoji_picker_open = false;
+                        s.chat.emoji_picker_tab = idx;
+                        if let Some(td) = &s.td {
+                            if idx == 1 && s.chat.saved_gifs.is_empty() {
+                                td.get_saved_animations();
+                            } else if idx == 2 && s.chat.sticker_packs.is_empty() {
+                                td.get_installed_sticker_sets();
+                            }
+                        }
                     })
-                    .child(text(em).font(rune::TextStyle::new(16.0, 400.0)).color(Color::WHITE)),
+                    .child(
+                        text(lbl)
+                            .font(rune::TextStyle::new(12.0, if active { 600.0 } else { 500.0 }))
+                            .color(if active {
+                                Color::WHITE
+                            } else {
+                                t.text_secondary
+                            }),
+                    ),
             );
         }
-        bottom_overlay = bottom_overlay.child(grid);
+
+        let picker_card = col()
+            .key("emoji-picker-panel")
+            .w(328.0)
+            .h(410.0)
+            .clip_rounded(16.0)
+            .radius(16.0)
+            .continuous_corners()
+            .padding(10.0)
+            .gap(8.0)
+            .backdrop_blur(glass_bar)
+            .fill(Color::srgba_u8(0x18, 0x1B, 0x22, 0xEA))
+            .border(1.0, glass_border)
+            .shadow(12.0, 28.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x55))
+            .child(search_bar)
+            .child(
+                col()
+                    .w_full()
+                    .grow(1.0)
+                    .shrink()
+                    .min_h(0.0)
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .child(body_el),
+            )
+            .child(row().w_full().center().child(seg_row));
+        bottom_overlay = bottom_overlay.child(picker_card);
     }
     if !s.chat.pending_attachments.is_empty() {
         let mut att_row = row()

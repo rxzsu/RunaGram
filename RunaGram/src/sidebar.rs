@@ -136,6 +136,43 @@ pub fn sidebar(s: &State, t: Theme) -> El {
     )
 }
 
+pub fn typing_dots_el(_frame: u8, color: Color) -> El {
+    use rune::{Beat, Easing, Sequence};
+    const TYPING_DOT_BEATS: &[Beat] = &[
+        Beat::new(0.0).opacity(0.42).scale(0.85).translate(0.0, 0.0),
+        Beat::new(0.28)
+            .opacity(1.0)
+            .scale(1.12)
+            .translate(0.0, -3.5)
+            .easing(Easing::EASE_IN_OUT),
+        Beat::new(0.56)
+            .opacity(0.42)
+            .scale(0.85)
+            .translate(0.0, 0.0)
+            .easing(Easing::EASE_IN_OUT),
+        Beat::new(1.05)
+            .opacity(0.42)
+            .scale(0.85)
+            .translate(0.0, 0.0)
+            .easing(Easing::LINEAR),
+    ];
+    let mut r = row().gap(3.0).center_y().h(14.0).a11y_hidden();
+    for i in 0..3_u8 {
+        r = r.child(
+            el().key(format!("tdot-{i}"))
+                .size(4.0, 4.0)
+                .radius(2.0)
+                .fill(color)
+                .sequence(
+                    Sequence::new(TYPING_DOT_BEATS)
+                        .delay(i as f64 * 0.16)
+                        .repeating(),
+                ),
+        );
+    }
+    r
+}
+
 pub fn with_online_dot(avatar: El, size: f32, online: bool, ring_color: Color) -> El {
     if !online {
         return avatar;
@@ -180,7 +217,8 @@ fn chat_row_view(s: &State, id: i64) -> El {
     let is_online = chat
         .user_id
         .and_then(|uid| s.profile.user_statuses.get(&uid))
-        .is_some_and(|st| st == "в сети");
+        .is_some_and(|st| st == "онлайн" || st == "в сети")
+        || s.chat.chat_actions.contains_key(&chat.id);
     let avatar_base = if let Some(path) = &chat.photo_path
         && let Some(decoded) = s.media.images.get(path, true)
     {
@@ -268,14 +306,28 @@ fn chat_row_view(s: &State, id: i64) -> El {
                 .pixels_fit(&dec.pixels, SurfaceFit::Fit),
         );
     }
-    preview_row = preview_row.child(
-        el().grow(1.0).shrink().min_w(0.0).child(
-            text(preview_text)
-                .font(type_::BODY)
-                .color(preview_color)
-                .truncate(),
-        ),
-    );
+    if let Some(action) = &typing {
+        let label = action.trim_end_matches(|c: char| c == '…' || c == '.');
+        preview_row = preview_row.child(
+            row()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(4.0)
+                .center_y()
+                .child(text(label.to_string()).font(type_::BODY).color(tg_blue()).truncate())
+                .child(typing_dots_el(s.chat.typing_frame, tg_blue())),
+        );
+    } else {
+        preview_row = preview_row.child(
+            el().grow(1.0).shrink().min_w(0.0).child(
+                text(preview_text)
+                    .font(type_::BODY)
+                    .color(preview_color)
+                    .truncate(),
+            ),
+        );
+    }
     if is_pinned {
         preview_row = preview_row.child(pin_icon(t.text_secondary));
     }
