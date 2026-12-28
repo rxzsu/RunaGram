@@ -62,6 +62,36 @@ impl State {
         self.profile.open = true;
     }
 
+    /// Opens the full profile page for a chat already known to the sidebar.
+    pub fn open_profile_by_chat(&mut self, chat_id: i64) {
+        self.profile.selected_gift = None;
+        self.select_chat(chat_id);
+        self.profile.open = true;
+        self.request_profile_data(chat_id);
+    }
+
+    /// Opens the profile of a user by id: reuses an existing private chat or asks TDLib to
+    /// create/open it (`@extra=openprofile` -> `PublicChatResolved`).
+    pub fn open_profile_by_user_id(&mut self, user_id: i64) {
+        if user_id == 0 {
+            return;
+        }
+        self.profile.selected_gift = None;
+        if let Some(cid) = self
+            .sidebar
+            .chats
+            .values()
+            .find(|c| c.user_id == Some(user_id))
+            .map(|c| c.id)
+        {
+            self.open_profile_by_chat(cid);
+            return;
+        }
+        if let Some(td) = &self.td {
+            td.open_private_chat_profile(user_id);
+        }
+    }
+
     pub fn open_profile_by_username(&mut self, username: &str) {
         let clean = username.trim_start_matches('@');
         if clean.is_empty() {

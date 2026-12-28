@@ -1171,6 +1171,13 @@ pub fn message_bubble_block(
                     r = r.on_link(|s: &mut State, id: &str, tx: &mut rune::Tx| {
                         if let Some(url) = id.strip_prefix("url:") {
                             let _ = tx.open_url(url);
+                        } else if let Some(clean) = id.strip_prefix("mention:") {
+                            s.open_profile_by_username(clean);
+                        } else if let Some(uid) = id
+                            .strip_prefix("user:")
+                            .and_then(|v| v.parse::<i64>().ok())
+                        {
+                            s.open_profile_by_user_id(uid);
                         } else if let Some(rest) = id.strip_prefix("spoiler:")
                             && let Some((mid, off)) = rest.split_once(':')
                             && let (Ok(mid), Ok(off)) = (mid.parse::<i64>(), off.parse::<usize>())
@@ -1843,6 +1850,13 @@ pub fn album_bubble_block(
                 r = r.on_link(|s: &mut State, id: &str, tx: &mut rune::Tx| {
                     if let Some(url) = id.strip_prefix("url:") {
                         let _ = tx.open_url(url);
+                    } else if let Some(clean) = id.strip_prefix("mention:") {
+                        s.open_profile_by_username(clean);
+                    } else if let Some(uid) = id
+                        .strip_prefix("user:")
+                        .and_then(|v| v.parse::<i64>().ok())
+                    {
+                        s.open_profile_by_user_id(uid);
                     } else if let Some(rest) = id.strip_prefix("spoiler:")
                         && let Some((mid, off)) = rest.split_once(':')
                         && let (Ok(mid), Ok(off)) = (mid.parse::<i64>(), off.parse::<usize>())

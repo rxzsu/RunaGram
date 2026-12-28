@@ -522,6 +522,7 @@ pub enum EntityKind {
     Url,
     TextUrl(String),
     Mention,
+    MentionName(i64),
     Hashtag,
     BlockQuote,
     CustomEmoji(i64),

@@ -638,6 +638,16 @@ impl TdClient {
         }));
     }
 
+    /// Opens a private chat with `user_id` and resolves it as a profile (`@extra=openprofile`).
+    pub fn open_private_chat_profile(&self, user_id: i64) {
+        self.send_json(json!({
+            "@type": "createPrivateChat",
+            "@extra": "openprofile",
+            "user_id": user_id,
+            "force": false
+        }));
+    }
+
     pub fn create_new_supergroup_chat(&self, title: &str, is_channel: bool) {
         self.send_json(json!({
             "@type": "createNewSupergroupChat",

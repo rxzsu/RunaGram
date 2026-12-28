@@ -232,9 +232,18 @@ impl State {
     }
 
     pub fn audio_step(&mut self, delta: isize) {
-        let Some((uid, cur_idx, _)) = &self.media.active_audio else {
+        let Some((uid, cur_idx, p)) = &self.media.active_audio else {
             return;
         };
+        // "Back" restarts the current track once it has played for 3+ seconds;
+        // only earlier presses switch to the previous track.
+        if delta < 0 && clip_time_secs(p) >= 3.0 {
+            p.seek(std::time::Duration::ZERO);
+            if !p.is_playing() {
+                p.play();
+            }
+            return;
+        }
         let uid = *uid;
         let cur_idx = *cur_idx;
         let len = self

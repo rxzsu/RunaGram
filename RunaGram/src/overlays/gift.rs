@@ -81,8 +81,15 @@ pub fn gift_modal(s: &State, chat_id: i64, idx: usize) -> Option<El> {
                 .child(text(ch).font(type_::LABEL).color(Color::WHITE))
         };
         row()
+            .role("button")
+            .label(format!("Открыть профиль {name}"))
             .gap(8.0)
+            .px(6.0)
+            .py(2.0)
+            .radius(8.0)
+            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
             .center_y()
+            .on_press(move |s: &mut State| s.open_profile_by_user_id(uid))
             .child(avatar)
             .child(text(name).font(type_::BODY).color(tg_blue()).truncate())
     } else {
@@ -114,8 +121,15 @@ pub fn gift_modal(s: &State, chat_id: i64, idx: usize) -> Option<El> {
                 .child(text(ch).font(type_::LABEL).color(Color::WHITE))
         };
         row()
+            .role("button")
+            .label(format!("Открыть профиль {name}"))
             .gap(8.0)
+            .px(6.0)
+            .py(2.0)
+            .radius(8.0)
+            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
             .center_y()
+            .on_press(move |s: &mut State| s.open_profile_by_chat(cid))
             .child(avatar)
             .child(text(name).font(type_::BODY).color(tg_blue()).truncate())
     };

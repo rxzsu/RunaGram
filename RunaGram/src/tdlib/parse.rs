@@ -760,7 +760,18 @@ fn extract_message_entities(msg: &Value) -> Vec<TextEntity> {
                         .unwrap_or("")
                         .to_string(),
                 ),
-                "textEntityTypeMention" | "textEntityTypeMentionName" => EntityKind::Mention,
+                "textEntityTypeMention" => EntityKind::Mention,
+                "textEntityTypeMentionName" => {
+                    let uid = ty
+                        .get("user_id")
+                        .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+                        .unwrap_or(0);
+                    if uid == 0 {
+                        EntityKind::Mention
+                    } else {
+                        EntityKind::MentionName(uid)
+                    }
+                }
                 "textEntityTypeHashtag" => EntityKind::Hashtag,
                 "textEntityTypeBlockQuote" | "textEntityTypeExpandableBlockQuote" => {
                     EntityKind::BlockQuote

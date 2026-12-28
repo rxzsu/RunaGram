@@ -139,7 +139,25 @@ pub fn entities_to_rich(
                 sp.underline = Some(accent.alpha(0.75));
                 links.push(Link::new(start..end, format!("url:{normalized}")).href(&normalized));
             }
-            EntityKind::Mention | EntityKind::Hashtag => {
+            EntityKind::Mention => {
+                sp.color = Some(accent);
+                sp.underline = Some(accent.alpha(0.55));
+                let raw = &text[raw_start..raw_end];
+                let clean = raw.trim_start_matches('@');
+                links.push(
+                    Link::new(start..end, format!("mention:{clean}"))
+                        .href(format!("https://t.me/{clean}")),
+                );
+            }
+            EntityKind::MentionName(uid) => {
+                sp.color = Some(accent);
+                sp.underline = Some(accent.alpha(0.55));
+                links.push(
+                    Link::new(start..end, format!("user:{uid}"))
+                        .href(format!("tg://user?id={uid}")),
+                );
+            }
+            EntityKind::Hashtag => {
                 sp.color = Some(accent);
             }
             EntityKind::BlockQuote => {
@@ -276,6 +294,10 @@ pub fn entities_to_td_json(entities: &[TextEntity]) -> Value {
                 EntityKind::Url => json!({ "@type": "textEntityTypeUrl" }),
                 EntityKind::TextUrl(url) => json!({ "@type": "textEntityTypeTextUrl", "url": url }),
                 EntityKind::Mention => json!({ "@type": "textEntityTypeMention" }),
+                EntityKind::MentionName(uid) => json!({
+                    "@type": "textEntityTypeMentionName",
+                    "user_id": uid
+                }),
                 EntityKind::Hashtag => json!({ "@type": "textEntityTypeHashtag" }),
                 EntityKind::BlockQuote => json!({ "@type": "textEntityTypeBlockQuote" }),
                 EntityKind::CustomEmoji(id) => {

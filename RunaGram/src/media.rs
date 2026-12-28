@@ -263,11 +263,25 @@ impl LottieStore {
     }
 
     fn start_raster(&mut self, path: &Path, kind: RasterKind, max_side: f32, target_fps: f32, looping: bool) {
-        if self.raster_workers.contains_key(path)
-            || self.raster_ready.contains(path)
-            || self.raster_failed.contains(path)
-        {
+        if self.raster_failed.contains(path) {
             return;
+        }
+        if let Some(existing) = self.raster_workers.get(path) {
+            if existing.kind == kind {
+                return;
+            }
+            // Grid cards play once, modal animations loop at a higher resolution. Switching
+            // kinds (opening/closing the gift modal) must restart the worker with the new
+            // profile, otherwise the modal would show the finished grid animation frozen.
+            if let Some(old) = self.raster_workers.remove(path) {
+                old.stop.store(true, Ordering::Relaxed);
+            }
+            self.raster_ready.remove(path);
+            self.raster_pixels.remove(path);
+        } else if self.raster_ready.contains(path) || self.raster_pixels.contains_key(path) {
+            // Stale state from a finished worker: restart from frame 0.
+            self.raster_ready.remove(path);
+            self.raster_pixels.remove(path);
         }
         let key: RasterCacheKey = (path.to_path_buf(), kind);
         self.raster_cache_order.retain(|k| k != &key);
