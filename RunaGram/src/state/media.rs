@@ -1,32 +1,25 @@
 use super::*;
 use rune::open_path;
 
-fn open_audio_clip_player(
-    path: &std::path::Path,
-    waker: Option<rune::Waker>,
-) -> Option<rune::AudioClipPlayer> {
+fn decode_audio_clip(path: &std::path::Path) -> Result<rune::AudioClip, String> {
     let ext_hint = path
         .extension()
         .and_then(|e| e.to_str())
         .map(|e| if e.eq_ignore_ascii_case("oga") { "ogg" } else { e });
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("[audio] read failed {}: {e}", path.display());
-            return None;
-        }
-    };
-    let clip = match rune::AudioClip::decode_with_hint(bytes, ext_hint, rune::AudioTrim::Auto) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("[audio] decode failed {}: {e}", path.display());
-            return None;
-        }
-    };
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("read failed {}: {e}", path.display()))?;
+    rune::AudioClip::decode_with_hint(bytes, ext_hint, rune::AudioTrim::Auto)
+        .map_err(|e| format!("decode failed {}: {e}", path.display()))
+}
+
+fn open_clip_player(
+    clip: rune::AudioClip,
+    waker: Option<rune::Waker>,
+) -> Option<rune::AudioClipPlayer> {
     let player = match rune::AudioClipPlayer::open(clip) {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("[audio] open failed {}: {e}", path.display());
+            eprintln!("[audio] open failed: {e}");
             return None;
         }
     };
@@ -36,6 +29,20 @@ fn open_audio_clip_player(
         player.set_waker(w);
     }
     Some(player)
+}
+
+fn open_audio_clip_player(
+    path: &std::path::Path,
+    waker: Option<rune::Waker>,
+) -> Option<rune::AudioClipPlayer> {
+    let clip = match decode_audio_clip(path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("[audio] {e}");
+            return None;
+        }
+    };
+    open_clip_player(clip, waker)
 }
 
 fn clip_time_secs(p: &rune::AudioClipPlayer) -> f64 {
@@ -64,6 +71,14 @@ impl State {
             }
             return;
         }
+        if let Some((pc, pm, _)) = &self.media.voice_decode
+            && *pc == chat_id
+            && *pm == msg_id
+        {
+            // Second click while still decoding cancels the pending playback.
+            self.media.voice_decode = None;
+            return;
+        }
         if let Some((_, _, old)) = self.media.active_voice.take() {
             old.pause();
         }
@@ -73,13 +88,20 @@ impl State {
         if let Some(path) = path_opt
             && path.exists()
         {
-            eprintln!("[voice] play msg={msg_id} path={}", path.display());
-            if let Some(p) = open_audio_clip_player(&path, self.td_waker.clone()) {
-                let rate = self.media.voice_rates.get(&msg_id).copied().unwrap_or(1.0);
-                p.set_rate(rate);
-                p.play();
-                self.media.active_voice = Some((chat_id, msg_id, p));
-            }
+            eprintln!("[voice] decode msg={msg_id} path={}", path.display());
+            // Decoding (M4A/OGG via rune-audio) can take hundreds of ms, so do it off the UI
+            // thread and open/play the clip from `poll_voice` once the waker fires.
+            let (tx, rx) = std::sync::mpsc::channel();
+            let waker = self.td_waker.clone();
+            let p = path.clone();
+            std::thread::spawn(move || {
+                let res = decode_audio_clip(&p);
+                let _ = tx.send((chat_id, msg_id, res));
+                if let Some(w) = waker {
+                    w();
+                }
+            });
+            self.media.voice_decode = Some((chat_id, msg_id, rx));
         } else if let Some(fid) = fid_opt
             && fid != 0
         {
@@ -92,8 +114,38 @@ impl State {
     }
 
     pub fn poll_voice(&mut self) -> (bool, bool) {
-        let Some((_, _, p)) = &self.media.active_voice else {
-            return (false, false);
+        let mut changed = false;
+        let mut ready: Option<(i64, i64, rune::AudioClip)> = None;
+        if let Some((req_cid, req_mid, rx)) = self.media.voice_decode.take() {
+            match rx.try_recv() {
+                Ok((cid, mid, Ok(clip))) => {
+                    ready = Some((cid, mid, clip));
+                    changed = true;
+                }
+                Ok((cid, mid, Err(err))) => {
+                    eprintln!("[voice] decode failed msg={mid}: {err}");
+                    let _ = (cid, mid);
+                    changed = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.media.voice_decode = Some((req_cid, req_mid, rx));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    changed = true;
+                }
+            }
+        }
+        if let Some((cid, mid, clip)) = ready
+            && self.media.active_voice.is_none()
+            && let Some(p) = open_clip_player(clip, self.td_waker.clone())
+        {
+            let rate = self.media.voice_rates.get(&mid).copied().unwrap_or(1.0);
+            p.set_rate(rate);
+            p.play();
+            self.media.active_voice = Some((cid, mid, p));
+        }
+        let Some((cid, _, p)) = &self.media.active_voice else {
+            return (changed, changed);
         };
         let playing = p.is_playing();
         let dur = p.duration().as_secs_f64();
@@ -102,7 +154,10 @@ impl State {
             self.media.active_voice = None;
             return (true, false);
         }
-        (playing, playing)
+        // Only ask for redraws when the voice bubble is actually on screen; otherwise the
+        // audio keeps advancing but the rendered tree would stay identical.
+        let visible = self.chat.selected_chat == Some(*cid) && !self.profile.open;
+        (changed || (playing && visible), playing)
     }
 
     pub fn play_profile_audio(&mut self, user_id: i64, idx: usize) {
@@ -538,9 +593,24 @@ impl State {
     }
 
     pub fn poll_video(&mut self) -> (bool, bool) {
-        let inline_playing = self.media.inline_videos.values().any(|p| p.is_playing());
         let Some(v) = self.video_overlay.as_ref() else {
-            return (inline_playing, inline_playing);
+            let inline_playing = self.media.inline_videos.values().any(|p| p.is_playing());
+            if !inline_playing {
+                self.media.inline_tick_at = None;
+                return (false, false);
+            }
+            // Inline video frames are presented by the native surface itself; only the
+            // remaining-time badge needs a view refresh, about once a second.
+            let now = std::time::Instant::now();
+            let tick = self
+                .media
+                .inline_tick_at
+                .is_none_or(|t| now.duration_since(t) >= std::time::Duration::from_secs(1));
+            if tick {
+                self.media.inline_tick_at = Some(now);
+                return (true, true);
+            }
+            return (false, true);
         };
         let Some(p) = &v.player else {
             return (false, false);

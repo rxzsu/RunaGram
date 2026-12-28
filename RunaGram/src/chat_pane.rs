@@ -1081,7 +1081,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         let mut att_row = row()
             .key("pending-attachments-row")
             .gap(6.0)
-            .wrap()
+            .flex_wrap()
             .center_y();
         for (idx, p) in s.chat.pending_attachments.iter().enumerate() {
             let lower = p.to_string_lossy().to_lowercase();

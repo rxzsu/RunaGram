@@ -278,6 +278,12 @@ pub struct MediaState {
     pub inline_videos: HashMap<i64, rune::Player>,
     pub active_voice: Option<(i64, i64, rune::AudioClipPlayer)>,
     pub pending_voice_play: Option<(i64, i64, i32)>,
+    pub voice_decode: Option<(
+        i64,
+        i64,
+        mpsc::Receiver<(i64, i64, Result<rune::AudioClip, String>)>,
+    )>,
+    pub inline_tick_at: Option<std::time::Instant>,
     pub voice_rates: HashMap<i64, f32>,
     pub active_audio: Option<(i64, usize, rune::AudioClipPlayer)>,
     pub pending_audio_play: Option<(i64, usize, i32)>,

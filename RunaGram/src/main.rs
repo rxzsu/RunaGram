@@ -362,7 +362,8 @@ fn main() {
         let (video_changed, video_wake) = s.poll_video();
         changed |= video_changed;
         if video_wake {
-            tx.wake_after(std::time::Duration::from_millis(33));
+            let ms = if s.video_overlay.is_some() { 33 } else { 250 };
+            tx.wake_after(std::time::Duration::from_millis(ms));
         }
         let (voice_changed, voice_wake) = s.poll_voice();
         changed |= voice_changed;
