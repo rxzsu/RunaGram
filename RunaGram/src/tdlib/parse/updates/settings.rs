@@ -278,21 +278,27 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
             let code = val.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
             let extra = val.get("@extra").and_then(|v| v.as_str());
             let is_load_chats_end = code == 404 && extra == Some("loadChats");
+            // `getChatPinnedMessage` returns 404 when a chat has no pinned message — expected.
+            let is_no_pinned = code == 404
+                && extra.is_some_and(|e| e.starts_with("pin:"));
             if let Some(emoji) =
                 extra.and_then(|s| s.strip_prefix("anim_emoji:"))
             {
                 if code == 404 {
                     events.push(TdEvent::AnimatedEmojiMissing(emoji.to_string()));
                 }
-            } else if !is_load_chats_end {
+            } else if !is_load_chats_end && !is_no_pinned {
                 let is_account_save = extra.is_some_and(is_settings_save_extra);
                 let is_proxy_action = extra.and_then(proxy_action_message).is_some();
-                let msg = val
+                let raw_msg = val
                     .get("message")
                     .and_then(|v| v.as_str())
                     .unwrap_or("TDLib error")
                     .to_string();
-                crate::log::td(format!("error: {msg}"));
+                let msg = friendly_td_error(code, &raw_msg);
+                crate::log::td(format!(
+                    "error: {raw_msg} (code={code}, extra={extra:?})"
+                ));
                 if extra == Some("openprofile") {
                     events.push(TdEvent::ProfileResolveFailed { message: msg.clone() });
                 }
@@ -327,5 +333,22 @@ fn proxy_action_message(extra: &str) -> Option<&'static str> {
         "proxy:add" | "proxy:enable" => Some("Прокси применён"),
         "proxy:disable" => Some("Прокси отключён"),
         _ => None,
+    }
+}
+
+/// Human-readable Russian text for common TDLib error messages.
+fn friendly_td_error(code: i64, msg: &str) -> String {
+    let lower = msg.to_lowercase();
+    match code {
+        404 => "Не найдено".into(),
+        401 => "Требуется авторизация".into(),
+        403 => "Доступ запрещён".into(),
+        420 | 429 => "Слишком много запросов — попробуйте позже".into(),
+        500..=599 => "Ошибка сервера Telegram — попробуйте позже".into(),
+        _ if lower.contains("not found") => "Не найдено".into(),
+        _ if lower.contains("too many requests") => {
+            "Слишком много запросов — попробуйте позже".into()
+        }
+        _ => msg.to_string(),
     }
 }
