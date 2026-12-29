@@ -426,10 +426,12 @@ pub fn message_bubble_block(
     let is_out = msg.is_outgoing && !is_channel_post;
     let is_video_note = msg.media_kind.as_deref() == Some("video_note");
     let is_video = !is_video_note && msg.media_kind.as_deref() == Some("video");
+    let is_gif = msg.media_kind.as_deref() == Some("gif");
     let is_voice = msg.media_kind.as_deref() == Some("voice");
     let is_sticker = msg.media_kind.as_deref() == Some("sticker");
     let is_doc = !is_video
         && !is_video_note
+        && !is_gif
         && !is_voice
         && !is_sticker
         && (msg.media_kind.as_deref() == Some("document") || msg.file_name.is_some());
@@ -443,6 +445,7 @@ pub fn message_bubble_block(
         && !is_doc
         && !is_video
         && !is_video_note
+        && !is_gif
         && !is_voice
         && !is_sticker
         && msg.reply_to_message_id.is_none()
@@ -459,7 +462,7 @@ pub fn message_bubble_block(
     let photo_only = has_photo
         && msg.text.is_empty()
         && msg.reply_to_message_id.is_none()
-        && msg.file_name.is_none();
+        && (is_gif || msg.file_name.is_none());
     let video_only = is_video
         && msg.text.is_empty()
         && msg.reply_to_message_id.is_none();

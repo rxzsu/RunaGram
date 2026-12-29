@@ -119,6 +119,7 @@ pub struct SidebarState {
     pub archive_loaded: bool,
     pub chat_context_menu: Option<(i64, f32, f32)>,
     pub active_stories: HashMap<i64, crate::tdlib::ActiveStoryInfo>,
+    pub stories_expanded: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -293,6 +294,11 @@ pub struct ProfileState {
     pub blocked_users: HashSet<i64>,
     pub protected_chats: HashSet<i64>,
     pub available_gifts: Vec<crate::tdlib::AvailableGiftItem>,
+    pub gift_shop_user: Option<i64>,
+    pub gift_shop_note: TextEdit,
+    pub gift_shop_anon: bool,
+    pub story_viewer: Option<(i64, usize)>,
+    pub loaded_stories: HashMap<(i64, i32), crate::tdlib::StoryViewItem>,
     pub rating_modal_open: bool,
     pub rating_show_pending: bool,
     pub profile_audios: HashMap<i64, Vec<ProfileAudioItem>>,

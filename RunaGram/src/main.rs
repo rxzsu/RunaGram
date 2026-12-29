@@ -22,6 +22,7 @@ mod sidebar;
 mod state;
 mod tdlib;
 mod title_bar;
+mod wallet_sign;
 
 use rune::tok::{self, type_};
 use rune::{App, AppSpec, Chrome, Color, Cx, El, Key, KeyEvent, Titlebar, Tx, col, el, row, text};
@@ -124,6 +125,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if s.chat.scheduled_open {
         body_stack = body_stack.child(overlays::scheduled_modal(s, t));
+    }
+    if s.profile.story_viewer.is_some() {
+        body_stack = body_stack.child(overlays::story_viewer_modal(s, t));
+    }
+    if s.profile.gift_shop_user.is_some() {
+        body_stack = body_stack.child(overlays::gift_shop_modal(s, t));
     }
     if let Some(toast) = overlays::status_toast_pill(s) {
         body_stack = body_stack.child(toast);
@@ -235,6 +242,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 }
                 if s.chat.scheduled_open {
                     s.chat.scheduled_open = false;
+                    return true;
+                }
+                if s.profile.story_viewer.is_some() {
+                    s.close_story_viewer();
+                    return true;
+                }
+                if s.profile.gift_shop_user.take().is_some() {
                     return true;
                 }
                 if s.chat.forward_draft.take().is_some() {

@@ -329,6 +329,13 @@ impl State {
                     || l.ends_with(".webm")
             });
         let album_paths = if all_media { Some(paths.clone()) } else { None };
+        let local_album_id = if all_media {
+            let aid = self.chat.next_temp_id;
+            self.chat.next_temp_id -= 1;
+            aid
+        } else {
+            0
+        };
         let mut last_temp_id = None;
         for (idx, path) in paths.into_iter().enumerate() {
             let cap = if idx == 0 { caption.as_str() } else { "" };
@@ -394,7 +401,7 @@ impl State {
                 forward_count: 0,
                 reply_count: 0,
                 author_signature: String::new(),
-                media_album_id: 0,
+                media_album_id: local_album_id,
                 gift_info: None,
                 ton_transfer: None,
                 poll: None,
@@ -973,6 +980,84 @@ impl State {
         self.settings.wallet_send_status.clear();
         if let Some(td) = &self.td {
             td.load_ton_wallet_state();
+        }
+    }
+
+    pub fn open_story_viewer(&mut self, chat_id: i64) {
+        let ids = self
+            .sidebar
+            .active_stories
+            .get(&chat_id)
+            .map(|st| st.story_ids.clone())
+            .unwrap_or_default();
+        if ids.is_empty() {
+            if let Some(td) = &self.td {
+                td.get_chat_active_stories(chat_id);
+            }
+            return;
+        }
+        let sid = ids[0];
+        self.profile.story_viewer = Some((chat_id, 0));
+        if let Some(td) = &self.td {
+            td.get_story(chat_id, sid);
+            td.open_story(chat_id, sid);
+        }
+    }
+
+    pub fn step_story_viewer(&mut self, delta: isize) {
+        let Some((chat_id, idx)) = self.profile.story_viewer else {
+            return;
+        };
+        let ids = self
+            .sidebar
+            .active_stories
+            .get(&chat_id)
+            .map(|st| st.story_ids.clone())
+            .unwrap_or_default();
+        if ids.is_empty() {
+            self.close_story_viewer();
+            return;
+        }
+        let prev_sid = ids.get(idx).copied().unwrap_or(0);
+        let next_i = idx as isize + delta;
+        if next_i < 0 || next_i as usize >= ids.len() {
+            self.close_story_viewer();
+            return;
+        }
+        let next_idx = next_i as usize;
+        let next_sid = ids[next_idx];
+        self.profile.story_viewer = Some((chat_id, next_idx));
+        if let Some(td) = &self.td {
+            if prev_sid != 0 {
+                td.close_story(chat_id, prev_sid);
+            }
+            td.get_story(chat_id, next_sid);
+            td.open_story(chat_id, next_sid);
+        }
+    }
+
+    pub fn close_story_viewer(&mut self) {
+        if let Some((chat_id, idx)) = self.profile.story_viewer.take()
+            && let Some(sid) = self
+                .sidebar
+                .active_stories
+                .get(&chat_id)
+                .and_then(|st| st.story_ids.get(idx))
+                .copied()
+            && let Some(td) = &self.td
+        {
+            td.close_story(chat_id, sid);
+        }
+    }
+
+    pub fn open_gift_shop(&mut self, user_id: i64) {
+        self.profile.gift_shop_user = Some(user_id);
+        self.profile.gift_shop_note = TextEdit::new("");
+        self.profile.gift_shop_anon = false;
+        if self.profile.available_gifts.is_empty()
+            && let Some(td) = &self.td
+        {
+            td.get_available_gifts();
         }
     }
 }

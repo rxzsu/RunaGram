@@ -32,59 +32,114 @@ pub fn sidebar(s: &State, t: Theme) -> El {
     };
 
     let mut scroll_body = col().w_full();
-    let archived_count = s
+    let archived_chats: Vec<&crate::tdlib::ChatSummary> = s
         .sidebar
         .chats
         .values()
         .filter(|c| c.is_archived)
-        .count();
-    if s.sidebar.show_archive || archived_count > 0 {
-        let label = if s.sidebar.show_archive {
-            "← Назад к чатам".to_string()
+        .collect();
+    let archived_count = archived_chats.len();
+    if s.sidebar.show_archive || (archived_count > 0 && s.sidebar.chat_filter == ChatFilter::All) {
+        let mut names: Vec<&str> = archived_chats.iter().map(|c| c.title.as_str()).collect();
+        names.sort_unstable();
+        let preview = if s.sidebar.show_archive {
+            "Нажмите, чтобы вернуться к чатам".to_string()
         } else {
-            format!("Архив чатов ({archived_count})")
+            names.join(", ")
         };
+        let title = if s.sidebar.show_archive {
+            "← Назад к чатам"
+        } else {
+            "Архив"
+        };
+        let archive_icon = el().size(20.0, 20.0).shape(
+            Shape::new()
+                .fill_svg(
+                    "M3.0 4.5 L17.0 4.5 L17.0 7.5 L3.0 7.5 Z",
+                    Color::WHITE,
+                )
+                .fill_svg(
+                    "M4.0 8.5 L16.0 8.5 L16.0 15.5 C16.0 16.05 15.55 16.5 15.0 16.5 L5.0 16.5 C4.45 16.5 4.0 16.05 4.0 15.5 Z",
+                    Color::WHITE,
+                )
+                .stroke_svg(
+                    "M7.8 11.3 L12.2 11.3",
+                    1.6,
+                    LineCap::Round,
+                    tg_blue(),
+                ),
+        );
         scroll_body = scroll_body.child(
             row()
                 .key("archive-row")
                 .role("button")
-                .label("Архив чатов")
+                .label("Архив")
                 .w_full()
-                .h(40.0)
-                .px(16.0)
+                .h(58.0)
+                .px(12.0)
                 .gap(10.0)
                 .center_y()
-                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
                 .press_scale(0.98)
                 .motion(motion::SNAPPY)
                 .on_press(|s: &mut State| s.toggle_archive_view())
                 .child(
-                    el().size(24.0, 24.0)
-                        .radius(12.0)
+                    el().size(44.0, 44.0)
+                        .radius(22.0)
                         .fill(if s.sidebar.show_archive {
-                            tg_blue().alpha(0.25)
+                            Color::srgb_u8(0x2F, 0x35, 0x42)
                         } else {
-                            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10)
+                            tg_blue()
                         })
                         .center()
-                        .child(
-                            text(if s.sidebar.show_archive { "←" } else { "AR" })
-                                .font(TextStyle::new(9.5, 700.0))
-                                .color(if s.sidebar.show_archive {
-                                    tg_blue()
-                                } else {
-                                    t.text_secondary
-                                }),
-                        ),
+                        .child(if s.sidebar.show_archive {
+                            text("←")
+                                .font(TextStyle::new(18.0, 600.0))
+                                .color(Color::WHITE)
+                        } else {
+                            archive_icon
+                        }),
                 )
                 .child(
-                    text(label)
-                        .font(TextStyle::new(12.5, 600.0))
-                        .color(if s.sidebar.show_archive {
-                            tg_blue()
-                        } else {
-                            t.text_secondary
-                        }),
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            text(title)
+                                .font(TextStyle::new(13.5, 600.0))
+                                .color(t.text),
+                        )
+                        .child(
+                            row()
+                                .w_full()
+                                .gap(6.0)
+                                .center_y()
+                                .child(
+                                    el().grow(1.0).shrink().min_w(0.0).child(
+                                        text(preview)
+                                            .font(TextStyle::new(12.0, 400.0))
+                                            .color(t.text_secondary)
+                                            .truncate(),
+                                    ),
+                                )
+                                .child(if !s.sidebar.show_archive {
+                                    el().px(6.0)
+                                        .h(18.0)
+                                        .min_w(18.0)
+                                        .radius(9.0)
+                                        .fill(Color::srgba_u8(0x52, 0x57, 0x62, 0xFF))
+                                        .center()
+                                        .child(
+                                            text(archived_count.to_string())
+                                                .font(TextStyle::new(10.5, 600.0))
+                                                .color(Color::WHITE),
+                                        )
+                                } else {
+                                    el().size(0.0, 0.0)
+                                }),
+                        ),
                 ),
         );
     }
@@ -122,20 +177,26 @@ pub fn sidebar(s: &State, t: Theme) -> El {
             row()
                 .w_full()
                 .h(54.0)
-                .px(14.0)
+                .px(12.0)
+                .gap(6.0)
                 .center_y()
                 .justify_between()
-                .child(account_header_btn(s, t))
+                .child(
+                    el().shrink()
+                        .min_w(0.0)
+                        .child(account_header_btn(s, t)),
+                )
                 .child(
                     row()
                         .gap(4.0)
                         .center_y()
+                        .child(stories_compact_stack(s, t))
                         .child(
                             el().key("sidebar-contacts-btn")
                                 .role("button")
                                 .label("Контакты")
-                                .size(34.0, 34.0)
-                                .radius(17.0)
+                                .size(32.0, 32.0)
+                                .radius(16.0)
                                 .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
                                 .press_scale(0.92)
                                 .motion(motion::SNAPPY)
@@ -151,8 +212,8 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                             el().key("sidebar-menu-btn")
                                 .role("button")
                                 .label("Меню")
-                                .size(34.0, 34.0)
-                                .radius(17.0)
+                                .size(32.0, 32.0)
+                                .radius(16.0)
                                 .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
                                 .press_scale(0.92)
                                 .motion(motion::SNAPPY)
@@ -169,44 +230,67 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                         ),
                 ),
         )
+        .child(if s.sidebar.stories_expanded {
+            stories_strip(s, t)
+        } else {
+            el().key("stories-strip-collapsed").size(0.0, 0.0)
+        })
         .child(
             el().w_full().px(10.0).pb(8.0).child(
                 text_input(&s.sidebar.search, type_::BODY)
                     .key("search-input")
                     .label("Поиск чатов")
-                    .placeholder(s.i18n.tr("lng_dlg_filter", "Поиск чатов…"), t.text_secondary)
+                    .placeholder(s.i18n.tr("lng_dlg_filter", "Поиск"), t.text_secondary)
                     .color(t.text)
                     .w_full()
                     .h(34.0)
-                    .px(12.0)
+                    .px(14.0)
                     .py(7.0)
                     .radius(17.0)
-                    .fill(t.card)
+                    .fill(Color::srgb_u8(0x1E, 0x22, 0x2A))
                     .on_edit(|s: &mut State| &mut s.sidebar.search),
             ),
         );
     if s.prefs.show_folders && !s.sidebar.folders.is_empty() {
+        let all_unread: i32 = s
+            .sidebar
+            .chats
+            .values()
+            .filter(|c| !c.is_archived && c.unread_count > 0)
+            .map(|c| c.unread_count)
+            .sum();
         let mut pills = row()
             .key("chat-filters")
             .w_full()
-            .px(10.0)
-            .pb(8.0)
-            .gap(4.0)
-            .child(folder_pill(
+            .padding(3.0)
+            .gap(2.0)
+            .radius(16.0)
+            .fill(Color::srgb_u8(0x1A, 0x1E, 0x25))
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
+            .child(folder_tab(
                 s.sidebar.chat_filter,
                 ChatFilter::All,
-                &s.i18n.tr("lng_filters_all", "Все"),
+                &s.i18n.tr("lng_filters_all", "Все чаты"),
+                all_unread,
                 t,
             ));
-        for f in &s.sidebar.folders {
-            pills = pills.child(folder_pill(
+        for f in s.sidebar.folders.iter().take(2) {
+            let f_unread: i32 = s
+                .sidebar
+                .chats
+                .values()
+                .filter(|c| c.folder_positions.contains_key(&f.id) && c.unread_count > 0)
+                .map(|c| c.unread_count)
+                .sum();
+            pills = pills.child(folder_tab(
                 s.sidebar.chat_filter,
                 ChatFilter::Folder(f.id),
                 &f.title,
+                f_unread,
                 t,
             ));
         }
-        root = root.child(pills);
+        root = root.child(el().w_full().px(10.0).pb(8.0).child(pills));
     }
     root.child(
         col().w_full()
@@ -335,7 +419,10 @@ fn chat_row_view(s: &State, id: i64) -> El {
     let avatar = with_online_dot(avatar_base, av_size, is_online && s.prefs.online_dot, Color::srgb_u8(0x14, 0x15, 0x19));
     let story_ring = s.sidebar.active_stories.get(&id).filter(|st| st.story_count > 0);
     let avatar = if let Some(st) = story_ring {
-        el().size(av_size + 4.0, av_size + 4.0)
+        el().key(format!("story-ring-{id}"))
+            .role("button")
+            .label("Открыть историю")
+            .size(av_size + 4.0, av_size + 4.0)
             .radius((av_size + 4.0) / 2.0)
             .border(
                 2.0,
@@ -346,6 +433,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
                 },
             )
             .center()
+            .on_press(move |s: &mut State| s.open_story_viewer(id))
             .child(avatar)
     } else {
         avatar
@@ -686,6 +774,297 @@ fn pin_icon(color: Color) -> El {
     el().size(15.0, 15.0).center().shape(s)
 }
 
+fn sorted_story_chats(s: &State) -> Vec<(i64, bool)> {
+    let mut story_chats: Vec<(i64, bool)> = s
+        .sidebar
+        .active_stories
+        .values()
+        .filter(|st| st.story_count > 0)
+        .map(|st| (st.chat_id, st.has_unread))
+        .collect();
+    story_chats.sort_by_key(|&(cid, unread)| {
+        (!unread, !s.sidebar.chats.contains_key(&cid), std::cmp::Reverse(cid))
+    });
+    story_chats
+}
+
+fn stories_compact_stack(s: &State, t: Theme) -> El {
+    let story_chats: Vec<(i64, bool)> = sorted_story_chats(s).into_iter().take(3).collect();
+    let expanded = s.sidebar.stories_expanded;
+    let bg = Color::srgb_u8(0x14, 0x15, 0x19);
+
+    let inner = if story_chats.is_empty() {
+        el().size(24.0, 24.0)
+            .radius(12.0)
+            .border(1.5, t.text_secondary.alpha(0.5))
+            .center()
+            .child(
+                text("+")
+                    .font(TextStyle::new(13.0, 600.0))
+                    .color(t.text_secondary),
+            )
+    } else {
+        let count = story_chats.len();
+        let size = 26.0_f32;
+        let step = 15.0_f32;
+        let total_w = size + step * (count.saturating_sub(1) as f32);
+        let mut stack = el().size(total_w, size);
+        // Draw back-to-front so the leftmost (newest/unread) avatar sits on top.
+        for (idx, (cid, has_unread)) in story_chats.iter().enumerate().rev() {
+            let x = (idx as f32) * step;
+            let ring = if *has_unread {
+                Color::srgb_u8(0x2E, 0xE8, 0x8A)
+            } else {
+                t.text_secondary.alpha(0.5)
+            };
+            let chat = s.sidebar.chats.get(cid);
+            let av = if let Some(chat) = chat
+                && let Some(p) = &chat.photo_path
+                && let Some(dec) = s.media.images.get(p, true)
+            {
+                el().size(20.0, 20.0)
+                    .radius(10.0)
+                    .clip_rounded(10.0)
+                    .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+            } else {
+                let ch = chat
+                    .and_then(|c| c.title.chars().next())
+                    .unwrap_or('•')
+                    .to_uppercase()
+                    .to_string();
+                el().size(20.0, 20.0)
+                    .radius(10.0)
+                    .fill(tg_blue().alpha(0.85))
+                    .center()
+                    .child(text(ch).font(TextStyle::new(9.5, 700.0)).color(Color::WHITE))
+            };
+            stack = stack.child(
+                el().absolute(x, 0.0)
+                    .size(size, size)
+                    .radius(size / 2.0)
+                    .fill(bg)
+                    .border(2.0, ring)
+                    .center()
+                    .child(av),
+            );
+        }
+        stack
+    };
+
+    el().key("stories-toggle-btn")
+        .role("button")
+        .label(if expanded { "Скрыть истории" } else { "Показать истории" })
+        .h(32.0)
+        .px(4.0)
+        .radius(16.0)
+        .fill(if expanded {
+            tg_blue().alpha(0.18)
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+        .press_scale(0.94)
+        .motion(motion::SNAPPY)
+        .center()
+        .on_press(|s: &mut State| {
+            s.sidebar.stories_expanded = !s.sidebar.stories_expanded;
+        })
+        .child(inner)
+}
+
+fn stories_strip(s: &State, t: Theme) -> El {
+    let me_photo = s.settings.me.as_ref().and_then(|m| m.photo_path.as_ref());
+    let me_initial = s
+        .settings
+        .me
+        .as_ref()
+        .and_then(|m| m.first_name.chars().next())
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_else(|| "М".into());
+    let me_av = if let Some(p) = me_photo
+        && let Some(dec) = s.media.images.get(p, true)
+    {
+        el().size(48.0, 48.0)
+            .radius(24.0)
+            .clip_rounded(24.0)
+            .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+    } else {
+        el().size(48.0, 48.0)
+            .radius(24.0)
+            .fill(Color::srgb_u8(0x2B, 0x31, 0x3D))
+            .center()
+            .child(text(me_initial).font(TextStyle::new(16.0, 600.0)).color(Color::WHITE))
+    };
+    let my_story = col()
+        .key("my-story-btn")
+        .role("button")
+        .label("Моя история")
+        .w(74.0)
+        .gap(4.0)
+        .items_center()
+        .press_scale(0.95)
+        .motion(motion::SNAPPY)
+        .on_press(|s: &mut State| {
+            s.toast("Публикация историй скоро".into());
+        })
+        .child(
+            el().size(52.0, 52.0)
+                .center()
+                .child(me_av)
+                .child(
+                    el().absolute(32.0, 32.0)
+                        .size(20.0, 20.0)
+                        .radius(10.0)
+                        .fill(tg_blue())
+                        .border(2.0, Color::srgb_u8(0x14, 0x15, 0x19))
+                        .center()
+                        .child(
+                            text("+")
+                                .font(TextStyle::new(13.0, 700.0))
+                                .color(Color::WHITE),
+                        ),
+                ),
+        )
+        .child(
+            text("Моя история")
+                .font(TextStyle::new(10.5, 500.0))
+                .color(t.text)
+                .truncate(),
+        );
+
+    let mut strip = row()
+        .key("stories-strip")
+        .w_full()
+        .px(10.0)
+        .pb(10.0)
+        .gap(6.0)
+        .transition(Transition::offset(0.0, -10.0).combined(Transition::opacity()))
+        .motion(motion::SNAPPY)
+        .child(my_story);
+
+    for (cid, has_unread) in sorted_story_chats(s).into_iter().take(12) {
+        let chat = s.sidebar.chats.get(&cid);
+        let title = chat.map_or("Канал", |c| c.title.as_str());
+        let av = if let Some(chat) = chat
+            && let Some(p) = &chat.photo_path
+            && let Some(dec) = s.media.images.get(p, true)
+        {
+            el().size(44.0, 44.0)
+                .radius(22.0)
+                .clip_rounded(22.0)
+                .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+        } else {
+            let ch = title
+                .chars()
+                .next()
+                .unwrap_or('?')
+                .to_uppercase()
+                .to_string();
+            el().size(44.0, 44.0)
+                .radius(22.0)
+                .fill(tg_blue().alpha(0.75))
+                .center()
+                .child(text(ch).font(TextStyle::new(15.0, 600.0)).color(Color::WHITE))
+        };
+        let ring = if has_unread {
+            Color::srgb_u8(0x2E, 0xE8, 0x8A)
+        } else {
+            t.text_secondary.alpha(0.45)
+        };
+        strip = strip.child(
+            col()
+                .key(format!("story-chip-{cid}"))
+                .role("button")
+                .label(format!("История {title}"))
+                .w(64.0)
+                .gap(4.0)
+                .items_center()
+                .press_scale(0.95)
+                .motion(motion::SNAPPY)
+                .on_press(move |s: &mut State| s.open_story_viewer(cid))
+                .child(
+                    el().size(52.0, 52.0)
+                        .radius(26.0)
+                        .border(2.0, ring)
+                        .center()
+                        .child(av),
+                )
+                .child(
+                    text(title.to_string())
+                        .font(TextStyle::new(10.5, 500.0))
+                        .color(t.text)
+                        .truncate(),
+                ),
+        );
+    }
+    strip
+}
+
+fn folder_tab(active: ChatFilter, kind: ChatFilter, label: &str, unread: i32, t: Theme) -> El {
+    let selected = active == kind;
+    let key = match kind {
+        ChatFilter::All => "folder-all".to_string(),
+        ChatFilter::Folder(id) => format!("folder-{id}"),
+    };
+    let mut inner = row().gap(6.0).center_y().child(
+        text(label.to_string())
+            .font(TextStyle::new(12.5, if selected { 600.0 } else { 500.0 }))
+            .color(if selected { tg_blue() } else { t.text_secondary })
+            .truncate(),
+    );
+    if unread > 0 {
+        inner = inner.child(
+            el().px(6.0)
+                .h(17.0)
+                .min_w(17.0)
+                .radius(8.5)
+                .fill(if selected {
+                    tg_blue()
+                } else {
+                    Color::srgba_u8(0x52, 0x57, 0x62, 0xFF)
+                })
+                .center()
+                .child(
+                    text(unread.to_string())
+                        .font(TextStyle::new(10.0, 700.0))
+                        .color(Color::WHITE),
+                ),
+        );
+    }
+    el().key(key)
+        .role("button")
+        .label(label.to_string())
+        .grow(1.0)
+        .shrink()
+        .h(30.0)
+        .px(10.0)
+        .radius(13.0)
+        .fill(if selected {
+            tg_blue().alpha(0.18)
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(if selected {
+            tg_blue().alpha(0.24)
+        } else {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06)
+        })
+        .press_scale(0.97)
+        .motion(motion::SNAPPY)
+        .center()
+        .on_press(move |s: &mut State| {
+            s.sidebar.chat_filter = kind;
+            if let ChatFilter::Folder(fid) = kind
+                && let Some(td) = &s.td
+            {
+                td.load_folder_chats(fid, 40);
+            }
+            s.rebuild_chat_order();
+        })
+        .child(inner)
+}
+
+#[allow(dead_code)]
 fn folder_pill(active: ChatFilter, kind: ChatFilter, label: &str, t: Theme) -> El {
     let selected = active == kind;
     let key = match kind {

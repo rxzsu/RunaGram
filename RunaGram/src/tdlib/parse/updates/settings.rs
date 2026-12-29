@@ -386,17 +386,24 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     e == "loadChats"
                         || e == "load_chats_archive"
                         || e.starts_with("loadFolder:")
+                        || e.starts_with("loadActiveStories:")
                 });
             // `getChatPinnedMessage` returns 404 when a chat has no pinned message — expected.
             let is_no_pinned = code == 404
                 && extra.is_some_and(|e| e.starts_with("pin:"));
+            // Public channels hide their subscriber list from non-admins.
+            let is_members_inaccessible = extra.is_some_and(|e| e.starts_with("members:"))
+                && val
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|m| m.to_lowercase().contains("member list is inaccessible"));
             if let Some(emoji) =
                 extra.and_then(|s| s.strip_prefix("anim_emoji:"))
             {
                 if code == 404 {
                     events.push(TdEvent::AnimatedEmojiMissing(emoji.to_string()));
                 }
-            } else if !is_load_chats_end && !is_no_pinned {
+            } else if !is_load_chats_end && !is_no_pinned && !is_members_inaccessible {
                 let is_account_save = extra.is_some_and(is_settings_save_extra);
                 let is_proxy_action = extra.and_then(proxy_action_message).is_some();
                 let raw_msg = val

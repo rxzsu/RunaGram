@@ -576,7 +576,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                     "pm-gift",
                     "Отправить подарок".into(),
                     t.text,
-                    Box::new(|s: &mut State, _tx: &mut rune::Tx| s.set_profile_tab(ProfileTab::Gifts)),
+                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.open_gift_shop(uid)),
                 ))
                 .child(menu_item(
                     "pm-money",

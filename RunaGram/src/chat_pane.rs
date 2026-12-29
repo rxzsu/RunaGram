@@ -451,7 +451,12 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
     let active_match_id = s.chat.chat_search_matches.get(s.chat.chat_search_index).copied();
     if let Some(list) = s.chat.messages.get(&chat_id) {
         let mut last_day: Option<i64> = None;
-        let mut i = 0usize;
+        // Keep the rendered tree bounded on very long chats for smooth 60 fps scrolling.
+        let mut i = if active_match_id.is_some() {
+            0usize
+        } else {
+            list.len().saturating_sub(120)
+        };
         while i < list.len() {
             let msg = &list[i];
             let dkey = format::day_key(msg.date);

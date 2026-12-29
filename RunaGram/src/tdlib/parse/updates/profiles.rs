@@ -47,17 +47,102 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .unwrap_or(0) as i32;
                 let stories = src.get("stories").and_then(|v| v.as_array());
                 let story_count = stories.map_or(0, Vec::len);
-                let has_unread = stories.is_some_and(|arr| {
-                    arr.iter().any(|st| {
-                        st.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32
-                            > max_read_story_id
+                let story_ids: Vec<i32> = stories
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|st| {
+                                st.get("story_id")
+                                    .and_then(|v| v.as_i64())
+                                    .map(|n| n as i32)
+                            })
+                            .collect()
                     })
-                });
+                    .unwrap_or_default();
+                let has_unread = story_ids.iter().any(|&sid| sid > max_read_story_id);
                 events.push(TdEvent::ChatActiveStoriesUpdated(ActiveStoryInfo {
                     chat_id,
                     max_read_story_id,
                     story_count,
                     has_unread,
+                    story_ids,
+                }));
+            }
+        }
+        Some("story") => {
+            let id = val.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let poster_chat_id = val
+                .get("poster_chat_id")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let date = val.get("date").and_then(|v| v.as_i64()).unwrap_or(0);
+            let caption = val
+                .get("caption")
+                .and_then(|c| c.get("text"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let content = val.get("content");
+            let ctype = content
+                .and_then(|c| c.get("@type"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let is_video = ctype == "storyContentVideo";
+            let (photo_file_id, photo_path) = if ctype == "storyContentPhoto" {
+                content
+                    .and_then(|c| c.get("photo"))
+                    .and_then(|p| p.get("sizes"))
+                    .and_then(|s| s.as_array())
+                    .and_then(|arr| arr.last())
+                    .and_then(|sz| sz.get("photo"))
+                    .map(|f| {
+                        let fid = f.get("id").and_then(|v| v.as_i64()).map(|n| n as i32);
+                        let path = f
+                            .get("local")
+                            .filter(|l| {
+                                l.get("is_downloading_completed")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false)
+                            })
+                            .and_then(|l| l.get("path"))
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
+                            .map(PathBuf::from);
+                        (fid, path)
+                    })
+                    .unwrap_or((None, None))
+            } else if ctype == "storyContentVideo" {
+                content
+                    .and_then(|c| c.get("video").or_else(|| c.get("alternative_video")))
+                    .and_then(|v| v.get("thumbnail"))
+                    .and_then(|t| t.get("file"))
+                    .map(|f| {
+                        let fid = f.get("id").and_then(|v| v.as_i64()).map(|n| n as i32);
+                        let path = f
+                            .get("local")
+                            .filter(|l| {
+                                l.get("is_downloading_completed")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false)
+                            })
+                            .and_then(|l| l.get("path"))
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
+                            .map(PathBuf::from);
+                        (fid, path)
+                    })
+                    .unwrap_or((None, None))
+            } else {
+                (None, None)
+            };
+            if id != 0 && poster_chat_id != 0 {
+                events.push(TdEvent::StoryLoaded(StoryViewItem {
+                    id,
+                    poster_chat_id,
+                    date,
+                    caption,
+                    photo_file_id,
+                    photo_path,
+                    is_video,
                 }));
             }
         }

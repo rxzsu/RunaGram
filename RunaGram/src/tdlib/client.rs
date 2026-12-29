@@ -1580,15 +1580,33 @@ impl TdClient {
             let content = if matches!(ext.as_str(), "mp4" | "mov" | "mkv" | "webm" | "avi") {
                 json!({
                     "@type": "inputMessageVideo",
-                    "video": { "@type": "inputFileLocal", "path": path_str },
+                    "video": {
+                        "@type": "inputVideo",
+                        "video": { "@type": "inputFileLocal", "path": path_str },
+                        "start_timestamp": 0,
+                        "added_sticker_file_ids": [],
+                        "duration": 0,
+                        "width": 0,
+                        "height": 0,
+                        "supports_streaming": true
+                    },
                     "caption": cap,
-                    "supports_streaming": true
+                    "show_caption_above_media": false,
+                    "has_spoiler": false
                 })
             } else {
                 json!({
                     "@type": "inputMessagePhoto",
-                    "photo": { "@type": "inputFileLocal", "path": path_str },
-                    "caption": cap
+                    "photo": {
+                        "@type": "inputPhoto",
+                        "photo": { "@type": "inputFileLocal", "path": path_str },
+                        "added_sticker_file_ids": [],
+                        "width": 0,
+                        "height": 0
+                    },
+                    "caption": cap,
+                    "show_caption_above_media": false,
+                    "has_spoiler": false
                 })
             };
             contents.push(content);
@@ -2007,6 +2025,19 @@ impl TdClient {
             "@type": "mintGift",
             "received_gift_id": received_gift_id,
             "keep_on_profile": keep_on_profile
+        }));
+    }
+
+    pub fn load_active_stories(&self, archive: bool) {
+        let list_type = if archive {
+            "storyListArchive"
+        } else {
+            "storyListMain"
+        };
+        self.send_json(json!({
+            "@type": "loadActiveStories",
+            "@extra": format!("loadActiveStories:{list_type}"),
+            "story_list": { "@type": list_type }
         }));
     }
 

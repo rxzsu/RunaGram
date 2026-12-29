@@ -18,6 +18,9 @@ impl State {
         for g in &mut self.chat.saved_gifs {
             if g.file_id == file_id {
                 g.path = Some(path.clone());
+                if g.thumb_file_id.is_none() {
+                    need_picker_thumb = true;
+                }
             }
             if g.thumb_file_id == Some(file_id) {
                 g.thumb_path = Some(path.clone());
@@ -28,6 +31,9 @@ impl State {
             for st in &mut pack.stickers {
                 if st.file_id == file_id {
                     st.path = Some(path.clone());
+                    if st.thumb_file_id.is_none() {
+                        need_picker_thumb = true;
+                    }
                 }
                 if st.thumb_file_id == Some(file_id) {
                     st.thumb_path = Some(path.clone());
@@ -39,6 +45,9 @@ impl State {
             for st in &mut pack.stickers {
                 if st.file_id == file_id {
                     st.path = Some(path.clone());
+                    if st.thumb_file_id.is_none() {
+                        need_picker_thumb = true;
+                    }
                 }
                 if st.thumb_file_id == Some(file_id) {
                     st.thumb_path = Some(path.clone());
@@ -47,6 +56,16 @@ impl State {
             }
         }
         if need_picker_thumb {
+            self.media.images.request(path.clone(), false);
+        }
+        let mut need_story_media = false;
+        for st in self.profile.loaded_stories.values_mut() {
+            if st.photo_file_id == Some(file_id) {
+                st.photo_path = Some(path.clone());
+                need_story_media = true;
+            }
+        }
+        if need_story_media {
             self.media.images.request(path.clone(), false);
         }
         let mut need_cover = false;
@@ -296,6 +315,8 @@ impl State {
                     self.status_hint.clear();
                     if let Some(td) = &self.td {
                         td.load_chats(50);
+                        td.load_active_stories(false);
+                        td.load_active_stories(true);
                         td.get_me();
                         td.get_installed_backgrounds(true);
                         td.load_ton_wallet_state();
@@ -535,6 +556,8 @@ impl State {
                         self.media.images.request(tp.clone(), false);
                     } else if let Some(tid) = g.thumb_file_id {
                         self.request_file(tid, 12);
+                    } else if let Some(p) = &g.path {
+                        self.media.images.request(p.clone(), false);
                     }
                 }
                 self.chat.saved_gifs = gifs;
@@ -552,6 +575,10 @@ impl State {
                         self.media.images.request(tp.clone(), false);
                     } else if let Some(tid) = st.thumb_file_id {
                         self.request_file(tid, 10);
+                    } else if let Some(p) = &st.path {
+                        self.media.images.request(p.clone(), false);
+                    } else if st.file_id != 0 {
+                        self.request_file(st.file_id, 10);
                     }
                 }
                 if let Some(existing) = self
@@ -578,6 +605,10 @@ impl State {
                         self.media.images.request(tp.clone(), false);
                     } else if let Some(tid) = st.thumb_file_id {
                         self.request_file(tid, 12);
+                    } else if let Some(p) = &st.path {
+                        self.media.images.request(p.clone(), false);
+                    } else if st.file_id != 0 {
+                        self.request_file(st.file_id, 12);
                     }
                 }
                 if let Some(existing) = self
@@ -1258,7 +1289,31 @@ impl State {
                 self.profile.available_gifts = gifts;
             }
             TdEvent::ChatActiveStoriesUpdated(info) => {
-                self.sidebar.active_stories.insert(info.chat_id, info);
+                if info.story_count == 0 {
+                    self.sidebar.active_stories.remove(&info.chat_id);
+                } else {
+                    let chat_id = info.chat_id;
+                    self.sidebar.active_stories.insert(chat_id, info);
+                    if let Some(chat) = self.sidebar.chats.get(&chat_id) {
+                        if let Some(p) = &chat.photo_path {
+                            self.media.images.request(p.clone(), true);
+                        } else if let Some(fid) = chat.photo_file_id {
+                            self.request_file(fid, 4);
+                        }
+                    } else if let Some(td) = &self.td {
+                        td.get_chat(chat_id);
+                    }
+                }
+            }
+            TdEvent::StoryLoaded(st) => {
+                if let Some(p) = &st.photo_path {
+                    self.media.images.request(p.clone(), false);
+                } else if let Some(fid) = st.photo_file_id {
+                    self.request_file(fid, 16);
+                }
+                self.profile
+                    .loaded_stories
+                    .insert((st.poster_chat_id, st.id), st);
             }
             TdEvent::ProxyActive { label, id } => {
                 self.proxy.active = label;

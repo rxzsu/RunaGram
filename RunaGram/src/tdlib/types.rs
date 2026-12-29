@@ -720,6 +720,18 @@ pub struct ActiveStoryInfo {
     pub max_read_story_id: i32,
     pub story_count: usize,
     pub has_unread: bool,
+    pub story_ids: Vec<i32>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoryViewItem {
+    pub id: i32,
+    pub poster_chat_id: i64,
+    pub date: i64,
+    pub caption: String,
+    pub photo_file_id: Option<i32>,
+    pub photo_path: Option<PathBuf>,
+    pub is_video: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1090,6 +1102,7 @@ pub enum TdEvent {
     SavedTagsLoaded(Vec<SavedTagItem>),
     AvailableGiftsLoaded(Vec<AvailableGiftItem>),
     ChatActiveStoriesUpdated(ActiveStoryInfo),
+    StoryLoaded(StoryViewItem),
     ChannelStatsLoaded {
         chat_id: i64,
         stats: ChannelStats,

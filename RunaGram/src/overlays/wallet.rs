@@ -282,16 +282,22 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
                     .fill(tg_blue())
                     .center()
                     .on_press(|s: &mut State| {
-                        let to = s.settings.wallet_send_to.text.trim();
-                        let amt = s.settings.wallet_send_amount.text.trim();
-                        if to.is_empty() || amt.is_empty() {
-                            s.settings.wallet_send_status = "Укажите адрес и сумму".into();
+                        let to = s.settings.wallet_send_to.text.trim().to_string();
+                        let amt = s.settings.wallet_send_amount.text.trim().to_string();
+                        if let Err(e) = crate::wallet_sign::validate_address(&to) {
+                            s.settings.wallet_send_status = e.into();
+                        } else if let Err(e) = crate::wallet_sign::parse_gram_to_nanograms(&amt) {
+                            s.settings.wallet_send_status = e.into();
                         } else if s.settings.wallet_seed_phrase.is_empty() {
                             s.settings.wallet_send_status =
                                 "Сначала получите seed-фразу ниже (для WalletTg подпись идёт локально, не на сервере Telegram).".into();
+                        } else if let Err(e) =
+                            crate::wallet_sign::validate_mnemonic(&s.settings.wallet_seed_phrase)
+                        {
+                            s.settings.wallet_send_status = e.into();
                         } else {
                             s.settings.wallet_send_status =
-                                "Seed-фраза в памяти. Для отправки реального перевода WalletTg нужна pure-Rust подпись SignedRequest (seqno + subwalletId + Ed25519 BOC).".into();
+                                "Адрес, сумма и 24 слова проверены. Для отправки реального перевода WalletTg осталось подключить Ed25519 BOC-подпись SignedRequest.".into();
                         }
                     })
                     .child(
