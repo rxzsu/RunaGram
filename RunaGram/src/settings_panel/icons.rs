@@ -10,9 +10,33 @@ pub(super) fn tab_icon(tab: SettingsTab, color: Color) -> El {
         SettingsTab::Chats => chat_icon(color),
         SettingsTab::Notifications => bell_icon(color),
         SettingsTab::Data => data_icon(color),
+        SettingsTab::Stars => star_icon(18.0, Color::srgb_u8(0xFF, 0xC8, 0x3D)),
         SettingsTab::Proxy => globe_icon(color),
         SettingsTab::About => info_icon(color),
     }
+}
+
+pub(super) fn star_icon(size: f32, color: Color) -> El {
+    // 5-pointed star in a 20×20 coordinate box, scaled cleanly to `size`.
+    let k = size / 20.0;
+    let pts = [
+        (10.0, 1.5),
+        (12.6, 6.9),
+        (18.5, 7.7),
+        (14.2, 11.9),
+        (15.2, 17.8),
+        (10.0, 15.0),
+        (4.8, 17.8),
+        (5.8, 11.9),
+        (1.5, 7.7),
+        (7.4, 6.9),
+    ];
+    let mut d = format!("M{:.2} {:.2}", pts[0].0 * k, pts[0].1 * k);
+    for &(x, y) in &pts[1..] {
+        d.push_str(&format!(" L{:.2} {:.2}", x * k, y * k));
+    }
+    d.push_str(" Z");
+    el().size(size, size).shape(Shape::new().fill_svg(&d, color))
 }
 
 pub(super) fn lock_icon(color: Color) -> El {

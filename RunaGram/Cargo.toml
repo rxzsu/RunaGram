@@ -3,6 +3,10 @@ name = "runagram"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = []
+miniapps = ["dep:wry", "dep:tao"]
+
 [dependencies]
 rune = { path = "vendor/rune/crates/rune", default-features = true, features = ["native-file-dialog", "audio-decode"] }
 rune-deflate = { path = "vendor/rune/crates/rune-deflate" }
@@ -11,6 +15,8 @@ libloading = "0.9"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tlottie = { git = "https://github.com/dkaraush/tlottie.git", rev = "b6488610e87b568b58786af51c06d6c81acc57e1" }
+wry = { version = "0.57", optional = true }
+tao = { version = "0.34", optional = true }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

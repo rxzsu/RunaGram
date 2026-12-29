@@ -32,6 +32,7 @@ mod notifications;
 mod privacy;
 mod devices;
 mod data;
+mod stars;
 mod proxy;
 mod about;
 
@@ -44,6 +45,7 @@ use self::notifications::notifications_detail;
 use self::privacy::privacy_detail;
 use self::devices::devices_detail;
 use self::data::data_detail;
+use self::stars::stars_detail;
 use self::proxy::proxy_detail;
 use self::about::about_detail;
 
@@ -156,6 +158,7 @@ fn detail_content(s: &State, tab: SettingsTab, t: Theme) -> El {
         SettingsTab::Chats => chats_detail(s, t),
         SettingsTab::Notifications => notifications_detail(s, t),
         SettingsTab::Data => data_detail(s, t),
+        SettingsTab::Stars => stars_detail(s, t),
         SettingsTab::Proxy => proxy_detail(s, t),
         SettingsTab::About | SettingsTab::Root => about_detail(t),
     }

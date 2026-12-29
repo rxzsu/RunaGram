@@ -435,6 +435,16 @@ impl TdClient {
         }));
     }
 
+    pub fn close_web_app(&self, launch_id: i64) {
+        if launch_id == 0 {
+            return;
+        }
+        self.send_json(json!({
+            "@type": "closeWebApp",
+            "web_app_launch_id": launch_id
+        }));
+    }
+
     pub fn get_saved_animations(&self) {
         self.send_json(json!({
             "@type": "getSavedAnimations",
@@ -578,6 +588,47 @@ impl TdClient {
             "offset": "",
             "limit": limit,
             "@extra": "ton_nfts"
+        }));
+    }
+
+    pub fn get_ton_wallet_secret_phrase(&self, password: &str) {
+        self.send_json(json!({
+            "@type": "getTonWalletSecretPhrase",
+            "@extra": "ton_secret_phrase",
+            "password": password
+        }));
+    }
+
+    pub fn get_user_ton_wallet_addresses(&self, user_ids: Vec<i64>) {
+        self.send_json(json!({
+            "@type": "getUserTonWalletAddresses",
+            "@extra": "ton_user_addrs",
+            "user_ids": user_ids
+        }));
+    }
+
+    pub fn send_ton_wallet_transfer(
+        &self,
+        user_id: i64,
+        address: &str,
+        amount_nanograms: i64,
+        comment: &str,
+        is_comment_encrypted: bool,
+        sending_id: i32,
+        regular_transfer_data_b64: &str,
+        gasless_transfer_data_b64: &str,
+    ) {
+        self.send_json(json!({
+            "@type": "sendTonWalletTransfer",
+            "@extra": "ton_send_transfer",
+            "user_id": user_id,
+            "address": address,
+            "amount": amount_nanograms,
+            "comment": comment,
+            "is_comment_encrypted": is_comment_encrypted,
+            "sending_id": sending_id,
+            "regular_transfer_data": regular_transfer_data_b64,
+            "gasless_transfer_data": gasless_transfer_data_b64
         }));
     }
 
@@ -1651,6 +1702,80 @@ impl TdClient {
             "@type": "setProfileAccentColor",
             "profile_accent_color_id": profile_accent_color_id,
             "profile_background_custom_emoji_id": 0
+        }));
+    }
+
+    pub fn get_star_transactions(&self, owner_user_id: i64, direction: u8, limit: i32) {
+        let mut req = json!({
+            "@type": "getStarTransactions",
+            "@extra": format!("stars_tx:{direction}"),
+            "owner_id": {
+                "@type": "messageSenderUser",
+                "user_id": owner_user_id
+            },
+            "subscription_id": "",
+            "offset": "",
+            "limit": limit
+        });
+        match direction {
+            1 => req["direction"] = json!({ "@type": "transactionDirectionIncoming" }),
+            2 => req["direction"] = json!({ "@type": "transactionDirectionOutgoing" }),
+            _ => {}
+        }
+        self.send_json(req);
+    }
+
+    pub fn get_star_subscriptions(&self) {
+        self.send_json(json!({
+            "@type": "getStarSubscriptions",
+            "@extra": "stars_subs",
+            "only_expiring": false,
+            "offset": ""
+        }));
+    }
+
+    pub fn remove_contacts(&self, user_ids: Vec<i64>) {
+        self.send_json(json!({
+            "@type": "removeContacts",
+            "user_ids": user_ids
+        }));
+    }
+
+    pub fn set_user_blocked(&self, user_id: i64, blocked: bool) {
+        let mut req = json!({
+            "@type": "setMessageSenderBlockList",
+            "sender_id": {
+                "@type": "messageSenderUser",
+                "user_id": user_id
+            }
+        });
+        if blocked {
+            req["block_list"] = json!({ "@type": "blockListMain" });
+        }
+        self.send_json(req);
+    }
+
+    pub fn create_new_secret_chat(&self, user_id: i64) {
+        self.send_json(json!({
+            "@type": "createNewSecretChat",
+            "@extra": format!("secret:{user_id}"),
+            "user_id": user_id
+        }));
+    }
+
+    pub fn set_chat_auto_delete_time(&self, chat_id: i64, seconds: i32) {
+        self.send_json(json!({
+            "@type": "setChatMessageAutoDeleteTime",
+            "chat_id": chat_id,
+            "message_auto_delete_time": seconds
+        }));
+    }
+
+    pub fn toggle_chat_has_protected_content(&self, chat_id: i64, protected: bool) {
+        self.send_json(json!({
+            "@type": "toggleChatHasProtectedContent",
+            "chat_id": chat_id,
+            "has_protected_content": protected
         }));
     }
 }

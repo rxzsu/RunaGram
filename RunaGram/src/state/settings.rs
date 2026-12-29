@@ -10,6 +10,7 @@ impl State {
             SettingsTab::Root => {
                 self.load_account();
                 self.load_proxies();
+                self.load_stars();
             }
             SettingsTab::Account => self.load_account(),
             SettingsTab::Privacy => self.load_privacy(),
@@ -18,6 +19,7 @@ impl State {
             SettingsTab::Chats => self.load_chats_settings(),
             SettingsTab::Appearance => self.load_appearance_settings(),
             SettingsTab::Data => self.load_data(),
+            SettingsTab::Stars => self.load_stars(),
             SettingsTab::Proxy => self.load_proxies(),
             SettingsTab::About => {}
         }
@@ -38,6 +40,7 @@ impl State {
             SettingsTab::Chats => self.load_chats_settings(),
             SettingsTab::Appearance => self.load_appearance_settings(),
             SettingsTab::Data => self.load_data(),
+            SettingsTab::Stars => self.load_stars(),
             SettingsTab::Proxy => self.load_proxies(),
             SettingsTab::Root | SettingsTab::About => {}
         }
@@ -213,6 +216,26 @@ impl State {
             && let Some(td) = &self.td
         {
             td.get_localization_target_info(false);
+        }
+    }
+
+    pub fn load_stars(&mut self) {
+        let dir = self.settings.star_filter;
+        if let Some(me_id) = self.settings.me.as_ref().map(|m| m.id)
+            && let Some(td) = &self.td
+        {
+            td.get_star_transactions(me_id, dir, 50);
+            td.get_star_subscriptions();
+        }
+    }
+
+    pub fn set_star_filter(&mut self, dir: u8) {
+        self.settings.star_filter = dir;
+        self.settings.star_txs_loaded = false;
+        if let Some(me_id) = self.settings.me.as_ref().map(|m| m.id)
+            && let Some(td) = &self.td
+        {
+            td.get_star_transactions(me_id, dir, 50);
         }
     }
 

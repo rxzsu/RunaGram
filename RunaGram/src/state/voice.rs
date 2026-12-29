@@ -236,6 +236,7 @@ impl State {
                     author_signature: String::new(),
                     media_album_id: 0,
                     gift_info: None,
+            ton_transfer: None,
                     forward_origin: None,
                 });
                 if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {

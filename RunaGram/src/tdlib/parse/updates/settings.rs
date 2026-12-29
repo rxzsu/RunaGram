@@ -352,7 +352,12 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
         Some("error") => {
             let code = val.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
             let extra = val.get("@extra").and_then(|v| v.as_str());
-            let is_load_chats_end = code == 404 && extra == Some("loadChats");
+            let is_load_chats_end = code == 404
+                && extra.is_some_and(|e| {
+                    e == "loadChats"
+                        || e == "load_chats_archive"
+                        || e.starts_with("loadFolder:")
+                });
             // `getChatPinnedMessage` returns 404 when a chat has no pinned message — expected.
             let is_no_pinned = code == 404
                 && extra.is_some_and(|e| e.starts_with("pin:"));

@@ -17,6 +17,179 @@ pub fn message_bubble_block(
 ) -> El {
     let msg_id = msg.id;
     let render_key = s.chat.stable_msg_keys.get(&msg_id).copied().unwrap_or(msg_id);
+    if let Some(tt) = &msg.ton_transfer {
+        let sender_name = s.sender_display_name(msg);
+        let gram = (tt.amount as f64) / 1_000_000_000.0;
+        let gram_str = if (gram - gram.round()).abs() < 0.001 {
+            format!("{:.0}", gram)
+        } else {
+            format!("{:.2}", gram)
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .replace('.', ",")
+        };
+        let caption_top = if msg.is_outgoing {
+            format!("Вы отправили {gram_str} GRAM")
+        } else {
+            format!("{sender_name} отправил(а) Вам {gram_str} GRAM")
+        };
+        let badge_text = if msg.is_outgoing {
+            "отправлено"
+        } else {
+            "получено"
+        };
+        let amount_text = if msg.is_outgoing {
+            format!("-{gram_str} GRAM")
+        } else {
+            format!("+{gram_str} GRAM")
+        };
+        // Format wallet address in crisp 4-character groups on 2 lines.
+        let grouped_addr = {
+            let chunks: Vec<String> = tt
+                .peer_address
+                .chars()
+                .collect::<Vec<_>>()
+                .chunks(4)
+                .map(|c| c.iter().collect::<String>())
+                .collect();
+            if chunks.len() > 6 {
+                let mid = (chunks.len() + 1) / 2;
+                format!("{}\n{}", chunks[..mid].join(" "), chunks[mid..].join(" "))
+            } else {
+                chunks.join(" ")
+            }
+        };
+        let mut mono_span = rune::Span::new(0, grouped_addr.len());
+        mono_span.mono = true;
+        let diamond = el().size(38.0, 38.0).shape(
+            Shape::new()
+                // Top left facet
+                .fill_svg(
+                    "M19.0 3.0 L4.5 14.5 L19.0 16.2 Z",
+                    Color::srgba_u8(0xE6, 0xF7, 0xFF, 0xFA),
+                )
+                // Top right facet
+                .fill_svg(
+                    "M19.0 3.0 L33.5 14.5 L19.0 16.2 Z",
+                    Color::srgba_u8(0xB8, 0xE6, 0xFF, 0xF0),
+                )
+                // Bottom left facet
+                .fill_svg(
+                    "M4.5 14.5 L19.0 35.0 L19.0 16.2 Z",
+                    Color::srgba_u8(0x9C, 0xDC, 0xFF, 0xE8),
+                )
+                // Bottom right facet
+                .fill_svg(
+                    "M33.5 14.5 L19.0 35.0 L19.0 16.2 Z",
+                    Color::srgba_u8(0x64, 0xC2, 0xFF, 0xE0),
+                ),
+        );
+        let copy_addr = tt.peer_address.clone();
+        let card = el()
+            .key(format!("ton-tx-card-{render_key}"))
+            .role("button")
+            .label("Скопировать адрес кошелька")
+            .w(260.0)
+            .radius(18.0)
+            .continuous_corners()
+            .clip_rounded(18.0)
+            .linear_gradient(
+                2.35,
+                [
+                    (0.0, Color::srgb_u8(0x20, 0xB2, 0xFF)),
+                    (0.52, Color::srgb_u8(0x00, 0x7A, 0xF7)),
+                    (1.0, Color::srgb_u8(0x00, 0x4E, 0xC4)),
+                ],
+            )
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x32))
+            .shadow(10.0, 26.0, Color::srgba_u8(0x00, 0x40, 0xA8, 0x55))
+            .press_scale(0.97)
+            .motion(motion::SNAPPY)
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                let _ = tx.copy(&copy_addr);
+                s.toast("Адрес кошелька скопирован".into());
+            })
+            // Subtle metallic sheen highlight circle in top-left.
+            .child(
+                el().absolute(-36.0, -44.0)
+                    .size(160.0, 120.0)
+                    .radius(80.0)
+                    .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16)),
+            )
+            .child(
+                col()
+                    .w_full()
+                    .px(16.0)
+                    .pt(20.0)
+                    .pb(16.0)
+                    .gap(5.0)
+                    .items_center()
+                    .child(diamond)
+                    .child(
+                        text(amount_text)
+                            .font(TextStyle::new(21.0, 700.0))
+                            .color(Color::WHITE),
+                    )
+                    .child(
+                        text(sender_name.to_uppercase())
+                            .font(TextStyle::new(11.0, 700.0))
+                            .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xE2)),
+                    )
+                    .child(
+                        el().pt(2.0).child(
+                            rune::rich(grouped_addr, vec![mono_span])
+                                .font(TextStyle::new(9.5, 500.0))
+                                .color(Color::srgba_u8(0xE8, 0xF5, 0xFF, 0xC8)),
+                        ),
+                    ),
+            )
+            .child(
+                el().pin(None, Some(10.0), Some(10.0), None)
+                    .px(9.0)
+                    .py(3.5)
+                    .radius(10.0)
+                    .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x24))
+                    .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x2A))
+                    .child(
+                        text(badge_text)
+                            .font(TextStyle::new(10.0, 600.0))
+                            .color(Color::WHITE),
+                    ),
+            );
+        let mut wrap = col()
+            .key(format!("msg-{render_key}"))
+            .w_full()
+            .py(6.0)
+            .gap(6.0)
+            .items_center()
+            .child(
+                el().px(12.0)
+                    .py(4.0)
+                    .radius(12.0)
+                    .fill(Color::srgba_u8(0x14, 0x16, 0x1C, 0x99))
+                    .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                    .child(
+                        text(caption_top)
+                            .font(TextStyle::new(12.0, 500.0))
+                            .color(Color::WHITE),
+                    ),
+            )
+            .child(card);
+        if !tt.comment.is_empty() {
+            wrap = wrap.child(
+                el().px(10.0)
+                    .py(3.0)
+                    .radius(10.0)
+                    .fill(Color::srgba_u8(0x14, 0x16, 0x1C, 0x80))
+                    .child(
+                        text(tt.comment.clone())
+                            .font(TextStyle::new(11.5, 400.0))
+                            .color(Color::WHITE),
+                    ),
+            );
+        }
+        return wrap;
+    }
     if let Some(gi) = &msg.gift_info {
         let sender_name = s.sender_display_name(msg);
         let from_label = if msg.is_outgoing || sender_name == "Вы" {

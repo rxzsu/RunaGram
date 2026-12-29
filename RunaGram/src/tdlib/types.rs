@@ -675,7 +675,36 @@ pub struct ChatMessage {
     pub author_signature: String,
     pub media_album_id: i64,
     pub gift_info: Option<GiftMessageInfo>,
+    pub ton_transfer: Option<TonTransferInfo>,
     pub forward_origin: Option<ForwardOrigin>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TonTransferInfo {
+    pub sender_user_id: i64,
+    pub transaction_id: String,
+    pub peer_address: String,
+    pub amount: i64,
+    pub comment: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct StarTransactionItem {
+    pub id: String,
+    pub star_count: i64,
+    pub nanostar_count: i32,
+    pub date: i64,
+    pub label: String,
+    pub is_refund: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct StarSubscriptionItem {
+    pub id: String,
+    pub chat_id: i64,
+    pub expiration_date: i64,
+    pub is_canceled: bool,
+    pub star_count: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -997,6 +1026,18 @@ pub enum TdEvent {
         name: String,
         value: String,
     },
+    OwnedStarCount {
+        star_count: i64,
+        nanostar_count: i32,
+    },
+    OwnedGramCount(i64),
+    StarTransactionsLoaded {
+        direction: u8,
+        star_count: i64,
+        nanostar_count: i32,
+        items: Vec<StarTransactionItem>,
+    },
+    StarSubscriptionsLoaded(Vec<StarSubscriptionItem>),
     ChannelStatsLoaded {
         chat_id: i64,
         stats: ChannelStats,
@@ -1008,6 +1049,7 @@ pub enum TdEvent {
         messages: Vec<ChatMessage>,
     },
     TonWalletState(WalletStateInfo),
+    TonWalletSecretPhrase(String),
     TonWalletTransactions {
         gram_amount: i64,
         txs: Vec<WalletTxItem>,

@@ -463,8 +463,6 @@ fn chat_row_view(s: &State, id: i64) -> El {
                 } else {
                     tg_blue()
                 })
-                .transition(Transition::scale(0.6).combined(Transition::opacity()))
-                .motion(motion::SNAPPY)
                 .center()
                 .child(
                     text(chat.unread_count.to_string())
@@ -519,8 +517,6 @@ fn chat_row_view(s: &State, id: i64) -> El {
         })
         .press_scale(0.98)
         .motion(motion::SNAPPY)
-        .scale_xy(drag_scale, drag_scale)
-        .transform_matrix([1.0, 0.0, 0.0, 1.0, 0.0, visual_dy])
         .on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut rune::Tx| {
             s.drag_chat(id, d, tx);
         })
@@ -530,7 +526,10 @@ fn chat_row_view(s: &State, id: i64) -> El {
         .child(avatar)
         .child(meta);
     if is_dragging {
-        row_el = row_el.shadow(8.0, 20.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x55));
+        row_el = row_el
+            .scale_xy(drag_scale, drag_scale)
+            .transform_matrix([1.0, 0.0, 0.0, 1.0, 0.0, visual_dy])
+            .shadow(8.0, 20.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x55));
     }
     row_el
 }

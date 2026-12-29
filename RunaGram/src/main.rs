@@ -10,6 +10,7 @@ mod format;
 mod log;
 mod markdown;
 mod media;
+mod miniapp;
 mod overlays;
 mod paths;
 mod prefs;
@@ -429,6 +430,13 @@ fn main() {
         changed |= cache_changed;
         if cache_wake {
             tx.wake_after(std::time::Duration::from_millis(1000));
+        }
+        let load_older_cid = s
+            .chat
+            .pending_load_older
+            .swap(0, std::sync::atomic::Ordering::Relaxed);
+        if load_older_cid != 0 {
+            s.load_older_messages(load_older_cid);
         }
         // Step twinkling spoiler particles smoothly when the open chat contains an unrevealed spoiler.
         if let Some(chat_id) = s.chat.selected_chat

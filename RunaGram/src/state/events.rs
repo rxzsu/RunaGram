@@ -526,9 +526,8 @@ impl State {
                 }
             }
             TdEvent::WebAppOpened { url } => {
-                eprintln!("[webapp] open url len={}", url.len());
-                let _ = rune::open_path(&url);
-                self.profile.chat_status = "Мини-приложение открыто в браузере".into();
+                crate::miniapp::open(&url);
+                self.profile.chat_status = crate::miniapp::status_message().into();
             }
             TdEvent::SavedAnimations(gifs) => {
                 for g in &gifs {
@@ -948,6 +947,12 @@ impl State {
                     self.settings.last_input = TextEdit::new(me.last_name.clone());
                     self.settings.name_loaded = true;
                 }
+                if !self.settings.star_count_loaded
+                    && let Some(td) = &self.td
+                {
+                    td.get_star_transactions(me.id, self.settings.star_filter, 50);
+                    td.get_star_subscriptions();
+                }
                 if !self.settings.username_loaded {
                     self.settings.username_input = TextEdit::new(me.username.clone());
                     self.settings.username_loaded = true;
@@ -1210,6 +1215,36 @@ impl State {
             TdEvent::ProfileAccentColors(colors) => {
                 self.settings.profile_accents = colors;
             }
+            TdEvent::OwnedStarCount {
+                star_count,
+                nanostar_count,
+            } => {
+                self.settings.star_count = star_count;
+                self.settings.nanostar_count = nanostar_count;
+                self.settings.star_count_loaded = true;
+            }
+            TdEvent::OwnedGramCount(gram_amount) => {
+                if let Some(ws) = self.settings.wallet_state.as_mut() {
+                    ws.gram_amount = gram_amount;
+                }
+            }
+            TdEvent::StarTransactionsLoaded {
+                direction,
+                star_count,
+                nanostar_count,
+                items,
+            } => {
+                self.settings.star_count = star_count;
+                self.settings.nanostar_count = nanostar_count;
+                self.settings.star_count_loaded = true;
+                if direction == self.settings.star_filter {
+                    self.settings.star_txs = items;
+                    self.settings.star_txs_loaded = true;
+                }
+            }
+            TdEvent::StarSubscriptionsLoaded(subs) => {
+                self.settings.star_subs = subs;
+            }
             TdEvent::ProxyActive { label, id } => {
                 self.proxy.active = label;
                 self.proxy.active_id = id;
@@ -1244,6 +1279,16 @@ impl State {
             }
             TdEvent::TonWalletState(ws) => {
                 self.settings.wallet_state = Some(ws);
+            }
+            TdEvent::TonWalletSecretPhrase(phrase) => {
+                // Keep strictly in memory, never log or write to disk.
+                self.settings.wallet_seed_phrase = phrase;
+                self.settings.wallet_password_input = TextEdit::new("");
+                self.settings.wallet_send_status = if self.settings.wallet_seed_phrase.is_empty() {
+                    "Seed-фраза пуста или неверный пароль 2FA".into()
+                } else {
+                    "Seed-фраза получена (только в памяти). Для отправки нужен модуль подписи TON BOC.".into()
+                };
             }
             TdEvent::TonWalletTransactions { gram_amount, txs } => {
                 if let Some(ws) = self.settings.wallet_state.as_mut() {

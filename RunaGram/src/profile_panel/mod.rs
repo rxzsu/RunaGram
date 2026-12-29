@@ -283,6 +283,14 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             false,
             |s: &mut State| s.set_profile_tab(ProfileTab::Gifts),
         ));
+        header_actions = header_actions.child(action_btn(
+            "profile-act-more",
+            "Ещё",
+            text("⋯").font(TextStyle::new(16.0, 700.0)).color(t.text),
+            t,
+            s.profile.more_menu_open,
+            |s: &mut State| s.profile.more_menu_open = !s.profile.more_menu_open,
+        ));
     }
 
     let rating_level = user_full
@@ -478,6 +486,126 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         .px(24.0)
         .pt(16.0)
         .pb(32.0);
+
+    if s.profile.more_menu_open
+        && let Some(uid) = chat.user_id
+    {
+        let ad_days = s.profile.auto_delete_days.get(&chat_id).copied().unwrap_or(0);
+        let ad_label = if ad_days == 0 {
+            "Автоудаление".to_string()
+        } else {
+            format!("Автоудаление ({ad_days} дн.)")
+        };
+        let is_blocked = s.profile.blocked_users.contains(&uid);
+        let is_protected = s.profile.protected_chats.contains(&chat_id);
+        let wallet_addr = user_full
+            .and_then(|u| u.ton_wallet_address.clone())
+            .unwrap_or_default();
+        let share_uname = username.to_string();
+        let menu_item = |key: &'static str, label: String, color: Color, on_press: Box<dyn Fn(&mut State, &mut rune::Tx)>| {
+            row()
+                .key(key)
+                .role("button")
+                .label(label.clone())
+                .w_full()
+                .h(36.0)
+                .px(12.0)
+                .radius(9.0)
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E))
+                .press_scale(0.98)
+                .motion(motion::SNAPPY)
+                .center_y()
+                .child(text(label).font(TextStyle::new(13.0, 500.0)).color(color))
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                    s.profile.more_menu_open = false;
+                    on_press(s, tx);
+                })
+        };
+        content = content.child(
+            col()
+                .key("profile-more-menu")
+                .w(260.0)
+                .padding(8.0)
+                .gap(2.0)
+                .radius(14.0)
+                .continuous_corners()
+                .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xE6))
+                .backdrop_blur(rune::BackdropBlur::new(22.0).saturate(1.4).brightness(1.02))
+                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                .shadow(12.0, 28.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x55))
+                .child(menu_item(
+                    "pm-autodelete",
+                    ad_label,
+                    t.text,
+                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.cycle_chat_auto_delete(chat_id)),
+                ))
+                .child(menu_item(
+                    "pm-share",
+                    "Поделиться контактом".into(),
+                    t.text,
+                    Box::new(move |s: &mut State, tx: &mut rune::Tx| {
+                        let link = if share_uname.is_empty() {
+                            format!("tg://user?id={uid}")
+                        } else {
+                            format!("https://t.me/{share_uname}")
+                        };
+                        let _ = tx.copy(link);
+                        s.toast("Ссылка на контакт скопирована".into());
+                    }),
+                ))
+                .child(menu_item(
+                    "pm-block",
+                    if is_blocked { "Разблокировать" } else { "Заблокировать" }.into(),
+                    t.text,
+                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.toggle_block_user(uid)),
+                ))
+                .child(menu_item(
+                    "pm-edit-contact",
+                    "Изменить контакт".into(),
+                    t.text,
+                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.open_contacts()),
+                ))
+                .child(menu_item(
+                    "pm-del-contact",
+                    "Удалить контакт".into(),
+                    Color::srgb_u8(0xFF, 0x5E, 0x55),
+                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.remove_user_contact(uid)),
+                ))
+                .child(menu_item(
+                    "pm-gift",
+                    "Отправить подарок".into(),
+                    t.text,
+                    Box::new(|s: &mut State, _tx: &mut rune::Tx| s.set_profile_tab(ProfileTab::Gifts)),
+                ))
+                .child(menu_item(
+                    "pm-money",
+                    "Деньги (GRAM)".into(),
+                    tg_blue(),
+                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                        s.open_wallet_send_to(wallet_addr.clone());
+                    }),
+                ))
+                .child(menu_item(
+                    "pm-secret",
+                    "Начать секретный чат".into(),
+                    t.text,
+                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.start_secret_chat(uid)),
+                ))
+                .child(menu_item(
+                    "pm-protect",
+                    if is_protected {
+                        "Разрешить копирование"
+                    } else {
+                        "Запретить копирование"
+                    }
+                    .into(),
+                    t.text,
+                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                        s.toggle_protected_content(chat_id);
+                    }),
+                )),
+        );
+    }
 
     if !s.profile.chat_status.is_empty() {
         let is_err = s.profile.chat_status.contains("не существует")

@@ -81,6 +81,12 @@ pub(super) fn root_list(s: &State, t: Theme, show_close: bool) -> El {
             0,
         ),
         (
+            SettingsTab::Stars,
+            "Мои звёзды",
+            "звезды звёзды telegram stars баланс операции подписки подарки",
+            1,
+        ),
+        (
             SettingsTab::Proxy,
             "Сеть и прокси",
             "сеть прокси socks5 http mtproto сервер порт интернет",
@@ -197,6 +203,16 @@ fn row_hint(tab: SettingsTab, s: &State) -> String {
                 format!("{}", s.settings.sessions.len())
             } else {
                 String::new()
+            }
+        }
+        SettingsTab::Stars => {
+            if !s.settings.star_count_loaded {
+                String::new()
+            } else if s.settings.nanostar_count > 0 {
+                let frac = (s.settings.nanostar_count / 100_000_000).clamp(1, 9);
+                format!("{},{frac}", s.settings.star_count)
+            } else {
+                s.settings.star_count.to_string()
             }
         }
         SettingsTab::About => "0.1.0".into(),

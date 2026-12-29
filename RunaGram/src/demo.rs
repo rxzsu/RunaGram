@@ -19,6 +19,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("privacy", privacy_scene),
     ("devices", devices_scene),
     ("data", data_scene),
+    ("stars", stars_scene),
     ("accounts", accounts_scene),
     ("video", video_scene),
     ("channel-profile", channel_profile_scene),
@@ -138,6 +139,7 @@ fn voice_player_scene(s: &mut State) {
         author_signature: String::new(),
         media_album_id: 0,
         gift_info: None,
+        ton_transfer: None,
         forward_origin: None,
     });
     if let Ok(clip) = rune::AudioClip::from_file(&fixture)
@@ -435,6 +437,53 @@ fn devices_scene(s: &mut State) {
     ];
     s.settings.sessions_loaded = true;
     s.settings.inactive_ttl_days = 180;
+}
+
+fn stars_scene(s: &mut State) {
+    demo_chats(s);
+    s.settings.open = true;
+    s.settings.tab = crate::state::SettingsTab::Stars;
+    s.settings.star_count = 253;
+    s.settings.nanostar_count = 400_000_000;
+    s.settings.star_count_loaded = true;
+    s.settings.star_txs_loaded = true;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    s.settings.star_txs = vec![
+        crate::tdlib::StarTransactionItem {
+            id: "1".into(),
+            star_count: 150,
+            nanostar_count: 0,
+            date: now - 300,
+            label: "Подарок Вам".into(),
+            is_refund: false,
+        },
+        crate::tdlib::StarTransactionItem {
+            id: "2".into(),
+            star_count: -50,
+            nanostar_count: 0,
+            date: now - 900,
+            label: "Подарок".into(),
+            is_refund: false,
+        },
+        crate::tdlib::StarTransactionItem {
+            id: "3".into(),
+            star_count: -1,
+            nanostar_count: 0,
+            date: now - 3600,
+            label: "Покупка в приложении".into(),
+            is_refund: false,
+        },
+    ];
+    s.settings.star_subs = vec![crate::tdlib::StarSubscriptionItem {
+        id: "s1".into(),
+        chat_id: -100,
+        expiration_date: now + 86400 * 30,
+        is_canceled: true,
+        star_count: 100,
+    }];
 }
 
 fn data_scene(s: &mut State) {
@@ -862,6 +911,7 @@ fn demo_chats(s: &mut State) {
             author_signature: "nsvl".into(),
             media_album_id: 0,
             gift_info: None,
+        ton_transfer: None,
             forward_origin: None,
         },
     );
@@ -905,6 +955,7 @@ fn demo_chats(s: &mut State) {
                 author_signature: String::new(),
                 media_album_id: 0,
                 gift_info: None,
+        ton_transfer: None,
             forward_origin: None,
             },
             ChatMessage {
@@ -955,6 +1006,7 @@ fn demo_chats(s: &mut State) {
                 author_signature: String::new(),
                 media_album_id: 0,
                 gift_info: None,
+        ton_transfer: None,
             forward_origin: None,
             },
             ChatMessage {
@@ -990,6 +1042,7 @@ fn demo_chats(s: &mut State) {
                 author_signature: String::new(),
                 media_album_id: 0,
                 gift_info: None,
+        ton_transfer: None,
             forward_origin: None,
             },
             ChatMessage {
@@ -1025,6 +1078,7 @@ fn demo_chats(s: &mut State) {
                 author_signature: String::new(),
                 media_album_id: 0,
                 gift_info: None,
+        ton_transfer: None,
             forward_origin: None,
             },
             ChatMessage {
@@ -1060,6 +1114,7 @@ fn demo_chats(s: &mut State) {
                 author_signature: String::new(),
                 media_album_id: 0,
                 gift_info: None,
+        ton_transfer: None,
             forward_origin: None,
             },
         ],

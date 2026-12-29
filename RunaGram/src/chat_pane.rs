@@ -1321,6 +1321,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 .fill(Color::srgba_u8(0x09, 0x0A, 0x0F, 0x48)),
         );
     }
+    let pending_load_older = s.chat.pending_load_older.clone();
     pane_el
         .child(
             col()
@@ -1331,6 +1332,9 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                     let t = ((dist - 40.0) / 110.0).clamp(0.0, 1.0);
                     scroll_btn_opacity_live.set(t);
                     scroll_btn_scale_live.set(0.75 + 0.25 * t);
+                    if pos.max[1] > 40.0 && pos.offset[1] < 180.0 {
+                        pending_load_older.store(chat_id, std::sync::atomic::Ordering::Relaxed);
+                    }
                 })
                 .w_full()
                 .h_full()

@@ -176,6 +176,7 @@ pub struct ChatState {
     pub scheduled_open: bool,
     pub status_toast: Option<(String, std::time::Instant)>,
     pub last_draft_sent: HashMap<i64, String>,
+    pub pending_load_older: Arc<std::sync::atomic::AtomicI64>,
 }
 
 /// Active microphone recording for a voice note.
@@ -237,6 +238,7 @@ impl Default for ChatState {
             scheduled_open: false,
             status_toast: None,
             last_draft_sent: HashMap::new(),
+            pending_load_older: Arc::new(std::sync::atomic::AtomicI64::new(0)),
         }
     }
 }
@@ -282,6 +284,10 @@ pub struct ProfileState {
     pub gift_filter: Option<String>,
     pub playlist_open: bool,
     pub gram_card_open: bool,
+    pub more_menu_open: bool,
+    pub auto_delete_days: HashMap<i64, i32>,
+    pub blocked_users: HashSet<i64>,
+    pub protected_chats: HashSet<i64>,
     pub rating_modal_open: bool,
     pub rating_show_pending: bool,
     pub profile_audios: HashMap<i64, Vec<ProfileAudioItem>>,
@@ -397,6 +403,7 @@ pub enum SettingsTab {
     Chats,
     Notifications,
     Data,
+    Stars,
     Proxy,
     About,
 }
@@ -412,6 +419,7 @@ impl SettingsTab {
             SettingsTab::Chats => "Чаты",
             SettingsTab::Notifications => "Уведомления",
             SettingsTab::Data => "Данные",
+            SettingsTab::Stars => "Звёзды Telegram",
             SettingsTab::Proxy => "Прокси",
             SettingsTab::About => "О приложении",
         }
@@ -427,6 +435,7 @@ impl SettingsTab {
             SettingsTab::Chats => "chats",
             SettingsTab::Notifications => "notifications",
             SettingsTab::Data => "data",
+            SettingsTab::Stars => "stars",
             SettingsTab::Proxy => "proxy",
             SettingsTab::About => "about",
         }
@@ -482,6 +491,13 @@ pub struct SettingsState {
     pub profile_accent_id: i32,
     pub reaction_notif: crate::tdlib::ReactionNotifSettings,
     pub language_packs: Vec<crate::tdlib::LanguagePackItem>,
+    pub star_count: i64,
+    pub nanostar_count: i32,
+    pub star_count_loaded: bool,
+    pub star_filter: u8, // 0 = all, 1 = incoming, 2 = outgoing
+    pub star_txs: Vec<crate::tdlib::StarTransactionItem>,
+    pub star_txs_loaded: bool,
+    pub star_subs: Vec<crate::tdlib::StarSubscriptionItem>,
     pub confirm: Option<SettingsConfirm>,
     pub delete_password: TextEdit,
     pub wallet_open: bool,
@@ -491,6 +507,9 @@ pub struct SettingsState {
     pub wallet_send_amount: TextEdit,
     pub wallet_send_comment: TextEdit,
     pub wallet_send_status: String,
+    pub wallet_password_input: TextEdit,
+    /// Unlocked 24-word seed phrase kept strictly in memory (never persisted or logged).
+    pub wallet_seed_phrase: String,
     pub wallet_state: Option<crate::tdlib::WalletStateInfo>,
     pub wallet_txs: Vec<crate::tdlib::WalletTxItem>,
     pub wallet_staking: Option<crate::tdlib::WalletStakingInfo>,
@@ -542,6 +561,13 @@ impl Default for SettingsState {
             profile_accent_id: 0,
             reaction_notif: crate::tdlib::ReactionNotifSettings::default(),
             language_packs: Vec::new(),
+            star_count: 0,
+            nanostar_count: 0,
+            star_count_loaded: false,
+            star_filter: 0,
+            star_txs: Vec::new(),
+            star_txs_loaded: false,
+            star_subs: Vec::new(),
             confirm: None,
             delete_password: TextEdit::new(""),
             wallet_open: false,
@@ -551,6 +577,8 @@ impl Default for SettingsState {
             wallet_send_amount: TextEdit::new(""),
             wallet_send_comment: TextEdit::new(""),
             wallet_send_status: String::new(),
+            wallet_password_input: TextEdit::new(""),
+            wallet_seed_phrase: String::new(),
             wallet_state: None,
             wallet_txs: Vec::new(),
             wallet_staking: None,

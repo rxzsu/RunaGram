@@ -34,6 +34,18 @@ pub(super) fn extract_message_preview(msg: &Value) -> String {
                 "Подарок".to_string()
             }
         }
+        Some("messageTonWalletTransfer") => {
+            let amount = msg
+                .get("content")
+                .and_then(|c| c.get("amount"))
+                .and_then(|v| {
+                    v.as_i64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                })
+                .unwrap_or(0);
+            let gram = (amount as f64) / 1_000_000_000.0;
+            format!("◆ {:.2} GRAM", gram).replace('.', ",")
+        }
         Some("messageAnimatedEmoji") => msg
             .get("content")
             .and_then(|c| c.get("emoji"))
@@ -590,6 +602,44 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         }
         _ => None,
     };
+    let ton_transfer = msg
+        .get("content")
+        .filter(|c| c.get("@type").and_then(|t| t.as_str()) == Some("messageTonWalletTransfer"))
+        .map(|c| {
+            let sender_user_id = c
+                .get("sender_user_id")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let transaction_id = c
+                .get("transaction_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let peer_address = c
+                .get("peer_address")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let amount = c
+                .get("amount")
+                .and_then(|v| {
+                    v.as_i64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                })
+                .unwrap_or(0);
+            let comment = c
+                .get("comment")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            TonTransferInfo {
+                sender_user_id,
+                transaction_id,
+                peer_address,
+                amount,
+                comment,
+            }
+        });
     let reply_to_message_id = msg
         .get("reply_to")
         .filter(|r| r.get("@type").and_then(|v| v.as_str()) == Some("messageReplyToMessage"))
@@ -692,6 +742,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         author_signature,
         media_album_id,
         gift_info,
+        ton_transfer,
         forward_origin,
     })
 }

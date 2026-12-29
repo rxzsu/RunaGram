@@ -2,6 +2,118 @@ use super::*;
 
 pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
     match val.get("@type").and_then(|v| v.as_str()) {
+        Some("updateOwnedStarCount") => {
+            if let Some(sa) = val.get("star_amount") {
+                let star_count = sa.get("star_count").and_then(|v| v.as_i64()).unwrap_or(0);
+                let nanostar_count = sa.get("nanostar_count").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                events.push(TdEvent::OwnedStarCount {
+                    star_count,
+                    nanostar_count,
+                });
+            }
+        }
+        Some("starTransactions") => {
+            let direction = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("stars_tx:"))
+                .and_then(|s| s.parse::<u8>().ok())
+                .unwrap_or(0);
+            let sa = val.get("star_amount");
+            let star_count = sa.and_then(|x| x.get("star_count")).and_then(|v| v.as_i64()).unwrap_or(0);
+            let nanostar_count = sa.and_then(|x| x.get("nanostar_count")).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let mut items = Vec::new();
+            if let Some(arr) = val.get("transactions").and_then(|v| v.as_array()) {
+                for tx in arr {
+                    let id = tx.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let t_sa = tx.get("star_amount");
+                    let t_stars = t_sa.and_then(|x| x.get("star_count")).and_then(|v| v.as_i64()).unwrap_or(0);
+                    let t_nano = t_sa.and_then(|x| x.get("nanostar_count")).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                    let date = tx.get("date").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let is_refund = tx.get("is_refund").and_then(|v| v.as_bool()).unwrap_or(false);
+                    let ty = tx.get("type").and_then(|t| t.get("@type")).and_then(|v| v.as_str()).unwrap_or("");
+                    let label = match ty {
+                        "starTransactionTypeGiftPurchase" => "Подарок",
+                        "starTransactionTypeGiftSale" => "Продажа подарка",
+                        "starTransactionTypeUpgradedGiftPurchase" => "NFT-подарок",
+                        "starTransactionTypeUpgradedGiftSale" => "Продажа NFT",
+                        "starTransactionTypeGiftTransfer" => "Передача подарка",
+                        "starTransactionTypeTelegramBotPurchase" => "Покупка в приложении",
+                        "starTransactionTypePaidMessageSend" => "Платное сообщение",
+                        "starTransactionTypePaidMessageReceive" => "Платное сообщение",
+                        "starTransactionTypeChannelPaidMediaPurchase" => "Платный контент",
+                        "starTransactionTypeChannelPaidMediaReceive" => "Доход с контента",
+                        "starTransactionTypeFragmentDeposit" => "Пополнение",
+                        "starTransactionTypeAppStoreDeposit" => "Пополнение (App Store)",
+                        "starTransactionTypeGooglePlayDeposit" => "Пополнение (Google Play)",
+                        "starTransactionTypePremiumBotDeposit" => "Пополнение",
+                        "starTransactionTypeChannelSubscriptionPurchase" => "Подписка",
+                        "starTransactionTypeChannelSubscriptionReceive" => "Оплата подписки",
+                        "starTransactionTypeStarGiveawayDeposit" => "Розыгрыш звёзд",
+                        _ if t_stars >= 0 => "Зачисление",
+                        _ => "Списание",
+                    }
+                    .to_string();
+                    items.push(StarTransactionItem {
+                        id,
+                        star_count: t_stars,
+                        nanostar_count: t_nano,
+                        date,
+                        label,
+                        is_refund,
+                    });
+                }
+            }
+            events.push(TdEvent::StarTransactionsLoaded {
+                direction,
+                star_count,
+                nanostar_count,
+                items,
+            });
+        }
+        Some("starSubscriptions") => {
+            let mut subs = Vec::new();
+            if let Some(arr) = val.get("subscriptions").and_then(|v| v.as_array()) {
+                for s in arr {
+                    let id = s.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let chat_id = s.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let expiration_date = s.get("expiration_date").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let is_canceled = s.get("is_canceled").and_then(|v| v.as_bool()).unwrap_or(false);
+                    let star_count = s
+                        .get("pricing")
+                        .and_then(|p| p.get("star_count"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0);
+                    subs.push(StarSubscriptionItem {
+                        id,
+                        chat_id,
+                        expiration_date,
+                        is_canceled,
+                        star_count,
+                    });
+                }
+            }
+            events.push(TdEvent::StarSubscriptionsLoaded(subs));
+        }
+        Some("updateOwnedGramCount") => {
+            let gram_amount = val
+                .get("gram_amount")
+                .and_then(|v| {
+                    v.as_i64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                })
+                .unwrap_or(0);
+            events.push(TdEvent::OwnedGramCount(gram_amount));
+        }
+        Some("tonWalletSecretPhrase") => {
+            // Never log the secret phrase.
+            let phrase = val
+                .get("secret_phrase")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            events.push(TdEvent::TonWalletSecretPhrase(phrase));
+        }
         Some("updateTonWalletState") => {
             if let Some(st) = val.get("state") {
                 let address = st

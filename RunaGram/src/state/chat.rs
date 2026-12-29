@@ -396,6 +396,7 @@ impl State {
                 author_signature: String::new(),
                 media_album_id: 0,
                 gift_info: None,
+                ton_transfer: None,
                 forward_origin: None,
             });
             if album_paths.is_none()
@@ -483,6 +484,7 @@ impl State {
                 author_signature: String::new(),
                 media_album_id: 0,
                 gift_info: None,
+                ton_transfer: None,
                 forward_origin: None,
             });
             if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
@@ -584,6 +586,7 @@ impl State {
             author_signature: String::new(),
             media_album_id: 0,
             gift_info: None,
+            ton_transfer: None,
             forward_origin: None,
         });
         if let Some(td) = &self.td {
@@ -885,5 +888,83 @@ impl State {
             td.set_profile_accent_color(id);
         }
         self.settings.status = "Акцент профиля обновлён".into();
+    }
+
+    pub fn cycle_chat_auto_delete(&mut self, chat_id: i64) {
+        let cur = self.profile.auto_delete_days.get(&chat_id).copied().unwrap_or(0);
+        let next = match cur {
+            0 => 1,
+            1 => 7,
+            7 => 30,
+            _ => 0,
+        };
+        self.profile.auto_delete_days.insert(chat_id, next);
+        if let Some(td) = &self.td {
+            td.set_chat_auto_delete_time(chat_id, next * 86400);
+        }
+        self.toast(if next == 0 {
+            "Автоудаление выключено".into()
+        } else {
+            format!("Автоудаление: {next} дн.")
+        });
+    }
+
+    pub fn toggle_block_user(&mut self, user_id: i64) {
+        let blocked = !self.profile.blocked_users.contains(&user_id);
+        if blocked {
+            self.profile.blocked_users.insert(user_id);
+        } else {
+            self.profile.blocked_users.remove(&user_id);
+        }
+        if let Some(td) = &self.td {
+            td.set_user_blocked(user_id, blocked);
+        }
+        self.toast(if blocked {
+            "Пользователь заблокирован".into()
+        } else {
+            "Пользователь разблокирован".into()
+        });
+    }
+
+    pub fn remove_user_contact(&mut self, user_id: i64) {
+        self.contacts.user_ids.retain(|&id| id != user_id);
+        if let Some(td) = &self.td {
+            td.remove_contacts(vec![user_id]);
+        }
+        self.toast("Контакт удалён".into());
+    }
+
+    pub fn start_secret_chat(&mut self, user_id: i64) {
+        if let Some(td) = &self.td {
+            td.create_new_secret_chat(user_id);
+        }
+        self.toast("Запрос на секретный чат отправлен".into());
+    }
+
+    pub fn toggle_protected_content(&mut self, chat_id: i64) {
+        let protected = !self.profile.protected_chats.contains(&chat_id);
+        if protected {
+            self.profile.protected_chats.insert(chat_id);
+        } else {
+            self.profile.protected_chats.remove(&chat_id);
+        }
+        if let Some(td) = &self.td {
+            td.toggle_chat_has_protected_content(chat_id, protected);
+        }
+        self.toast(if protected {
+            "Копирование запрещено".into()
+        } else {
+            "Копирование разрешено".into()
+        });
+    }
+
+    pub fn open_wallet_send_to(&mut self, address: String) {
+        self.settings.wallet_open = true;
+        self.settings.wallet_mode = 2; // send
+        self.settings.wallet_send_to = TextEdit::new(address);
+        self.settings.wallet_send_status.clear();
+        if let Some(td) = &self.td {
+            td.load_ton_wallet_state();
+        }
     }
 }

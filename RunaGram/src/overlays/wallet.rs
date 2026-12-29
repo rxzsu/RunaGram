@@ -165,22 +165,50 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
                     ),
             )
             .child(
-                el().key("wallet-dep-copy")
-                    .role("button")
-                    .label("Скопировать адрес для пополнения")
+                row()
                     .w_full()
-                    .h(36.0)
-                    .radius(10.0)
-                    .fill(tg_blue())
-                    .center()
-                    .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                        let _ = tx.copy(&copy_addr_dep);
-                        s.settings.wallet_send_status = "Адрес скопирован в буфер обмена".into();
-                    })
+                    .gap(8.0)
                     .child(
-                        text("Скопировать адрес")
-                            .font(TextStyle::new(13.0, 600.0))
-                            .color(Color::WHITE),
+                        el().key("wallet-dep-copy")
+                            .role("button")
+                            .label("Скопировать адрес для пополнения")
+                            .grow(1.0)
+                            .h(36.0)
+                            .radius(10.0)
+                            .fill(tg_blue())
+                            .center()
+                            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                                let _ = tx.copy(&copy_addr_dep);
+                                s.settings.wallet_send_status =
+                                    "Адрес скопирован в буфер обмена".into();
+                            })
+                            .child(
+                                text("Скопировать адрес")
+                                    .font(TextStyle::new(13.0, 600.0))
+                                    .color(Color::WHITE),
+                            ),
+                    )
+                    .child(
+                        el().key("wallet-dep-refresh")
+                            .role("button")
+                            .label("Обновить баланс и переводы")
+                            .px(12.0)
+                            .h(36.0)
+                            .radius(10.0)
+                            .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+                            .center()
+                            .on_press(|s: &mut State| {
+                                if let Some(td) = &s.td {
+                                    td.load_ton_wallet_state();
+                                    td.get_ton_wallet_transactions(30);
+                                }
+                                s.settings.wallet_send_status = "Обновление…".into();
+                            })
+                            .child(
+                                text("↻")
+                                    .font(TextStyle::new(14.0, 600.0))
+                                    .color(t.text),
+                            ),
                     ),
             )
             .child(if !s.settings.wallet_send_status.is_empty() {
@@ -258,9 +286,12 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
                         let amt = s.settings.wallet_send_amount.text.trim();
                         if to.is_empty() || amt.is_empty() {
                             s.settings.wallet_send_status = "Укажите адрес и сумму".into();
+                        } else if s.settings.wallet_seed_phrase.is_empty() {
+                            s.settings.wallet_send_status =
+                                "Сначала получите seed-фразу ниже (для WalletTg подпись идёт локально, не на сервере Telegram).".into();
                         } else {
                             s.settings.wallet_send_status =
-                                "Для подписи sendTonWalletTransfer требуется seed-подпись (скоро)".into();
+                                "Seed-фраза в памяти. Для отправки реального перевода WalletTg нужна pure-Rust подпись SignedRequest (seqno + subwalletId + Ed25519 BOC).".into();
                         }
                     })
                     .child(
@@ -269,6 +300,119 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
                             .color(Color::WHITE),
                     ),
             )
+            .child(
+                col().w_full()
+                    .gap(6.0)
+                    .pt(6.0)
+                    .child(
+                        text("Разблокировать seed-фразу (2FA-пароль Telegram)")
+                            .font(TextStyle::new(11.5, 500.0))
+                            .color(t.text_secondary),
+                    )
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(6.0)
+                            .child(
+                                rune::text_input(&s.settings.wallet_password_input, type_::BODY)
+                                    .key("wallet-2fa-input")
+                                    .label("Облачный пароль 2FA для кошелька")
+                                    .placeholder("Облачный пароль 2FA…", t.text_secondary)
+                                    .color(t.text)
+                                    .grow(1.0)
+                                    .h(34.0)
+                                    .px(10.0)
+                                    .radius(9.0)
+                                    .fill(Color::srgb_u8(0x11, 0x14, 0x1B))
+                                    .on_edit(|s: &mut State| &mut s.settings.wallet_password_input),
+                            )
+                            .child(
+                                el().key("wallet-2fa-unlock")
+                                    .role("button")
+                                    .label("Получить seed-фразу")
+                                    .px(12.0)
+                                    .h(34.0)
+                                    .radius(9.0)
+                                    .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+                                    .center()
+                                    .on_press(|s: &mut State| {
+                                        // Per td_api.tl: pass empty string first unless TDLib returns PASSWORD_MISSING.
+                                        let pw = s.settings.wallet_password_input.text.clone();
+                                        if let Some(td) = &s.td {
+                                            td.get_ton_wallet_secret_phrase(&pw);
+                                            s.settings.wallet_send_status =
+                                                "Запрос seed-фразы…".into();
+                                        }
+                                    })
+                                    .child(
+                                        text("Открыть")
+                                            .font(TextStyle::new(12.0, 600.0))
+                                            .color(t.text),
+                                    ),
+                            ),
+                    ),
+            )
+            .child(if !s.settings.wallet_seed_phrase.is_empty() {
+                let copy_seed = s.settings.wallet_seed_phrase.clone();
+                col().w_full()
+                    .padding(10.0)
+                    .gap(6.0)
+                    .radius(10.0)
+                    .fill(Color::srgb_u8(0x11, 0x14, 0x1B))
+                    .child(
+                        text(s.settings.wallet_seed_phrase.clone())
+                            .font(TextStyle::new(11.0, 400.0))
+                            .color(t.text)
+                            .wrap(),
+                    )
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(6.0)
+                            .child(
+                                el().key("wallet-seed-copy")
+                                    .role("button")
+                                    .label("Скопировать seed-фразу")
+                                    .grow(1.0)
+                                    .h(30.0)
+                                    .radius(8.0)
+                                    .fill(tg_blue().alpha(0.25))
+                                    .center()
+                                    .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                                        let _ = tx.copy(&copy_seed);
+                                        s.settings.wallet_send_status =
+                                            "Seed-фраза скопирована".into();
+                                    })
+                                    .child(
+                                        text("Копировать")
+                                            .font(TextStyle::new(11.5, 600.0))
+                                            .color(Color::WHITE),
+                                    ),
+                            )
+                            .child(
+                                el().key("wallet-seed-clear")
+                                    .role("button")
+                                    .label("Скрыть и очистить seed-фразу")
+                                    .grow(1.0)
+                                    .h(30.0)
+                                    .radius(8.0)
+                                    .fill(Color::srgba_u8(0xFF, 0x5E, 0x55, 0x38))
+                                    .center()
+                                    .on_press(|s: &mut State| {
+                                        s.settings.wallet_seed_phrase.clear();
+                                        s.settings.wallet_send_status =
+                                            "Seed-фраза удалена из памяти".into();
+                                    })
+                                    .child(
+                                        text("Очистить")
+                                            .font(TextStyle::new(11.5, 600.0))
+                                            .color(Color::srgb_u8(0xFF, 0x8A, 0x82)),
+                                    ),
+                            ),
+                    )
+            } else {
+                el().size(0.0, 0.0)
+            })
             .child(if !s.settings.wallet_send_status.is_empty() {
                 text(s.settings.wallet_send_status.clone())
                     .font(type_::LABEL)
