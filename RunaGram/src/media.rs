@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 /// Grid showcase: total animation plays per profile visit and pause between them.
+#[allow(dead_code)]
 const SHOWCASE_PLAYS: usize = 3;
+#[allow(dead_code)]
 const SHOWCASE_PAUSE: Duration = Duration::from_secs(3);
 /// Maximum number of parsed animations kept in memory; off-screen ones are evicted.
 const MAX_LOTTIE_HANDLES: usize = 16;
@@ -27,6 +29,7 @@ enum RasterMsg {
     Failed(PathBuf),
 }
 
+#[allow(dead_code)]
 enum ShowcasePhase {
     Idle,
     Playing { path: PathBuf, until: Option<Instant> },
@@ -34,6 +37,7 @@ enum ShowcasePhase {
     Done,
 }
 
+#[allow(dead_code)]
 struct Showcase {
     phase: ShowcasePhase,
     plays: usize,
@@ -341,6 +345,7 @@ impl LottieStore {
         }
     }
 
+    #[allow(dead_code)]
     fn pick_next_visible(&self) -> Option<PathBuf> {
         let g = self.visible.lock().ok()?;
         if g.is_empty() {

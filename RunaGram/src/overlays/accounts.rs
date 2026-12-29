@@ -354,13 +354,6 @@ pub fn account_switcher(s: &State, t: Theme) -> El {
         .child(card)
 }
 
-fn plus_icon(color: Color) -> El {
-    let s = Shape::new()
-        .stroke_svg("M10.0 5.0 L10.0 15.0", 1.8, LineCap::Round, color)
-        .stroke_svg("M5.0 10.0 L15.0 10.0", 1.8, LineCap::Round, color);
-    el().size(16.0, 16.0).shape(s)
-}
-
 fn check_icon(color: Color) -> El {
     let s = Shape::new().stroke_svg("M5.5 10.5 L8.8 13.6 L14.5 7.2", 1.9, LineCap::Round, color);
     el().size(18.0, 18.0).shape(s)

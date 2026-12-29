@@ -157,6 +157,7 @@ pub struct ChatState {
     pub spoiler_frame: u8,
     pub spoiler_tick_at: std::time::Instant,
     pub typing_frame: u8,
+    #[allow(dead_code)]
     pub typing_tick_at: std::time::Instant,
     pub reply_highlight_msg: Option<(i64, std::time::Instant)>,
     pub chat_search_open: bool,

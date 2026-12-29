@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use super::types::*;
 use crate::paths::{find_resource, resource_dirs};
 use crate::proxy::{ProxySettings, ProxyType};
