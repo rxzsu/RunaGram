@@ -397,6 +397,7 @@ impl State {
                 media_album_id: 0,
                 gift_info: None,
                 ton_transfer: None,
+                poll: None,
                 forward_origin: None,
             });
             if album_paths.is_none()
@@ -485,6 +486,7 @@ impl State {
                 media_album_id: 0,
                 gift_info: None,
                 ton_transfer: None,
+                poll: None,
                 forward_origin: None,
             });
             if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
@@ -587,6 +589,7 @@ impl State {
             media_album_id: 0,
             gift_info: None,
             ton_transfer: None,
+                poll: None,
             forward_origin: None,
         });
         if let Some(td) = &self.td {
@@ -636,6 +639,7 @@ impl State {
             return;
         }
         if let Some(td) = &self.td {
+            td.get_saved_messages_tags(0);
             td.create_private_chat(me_id);
         }
         self.select_chat(me_id);
@@ -876,8 +880,12 @@ impl State {
         self.settings
             .string_options
             .insert("language_pack_id".into(), pack_id.clone());
+        self.i18n.set_lang(pack_id.clone());
         if let Some(td) = &self.td {
+            td.set_string_option("localization_target", "tdesktop");
             td.set_string_option("language_pack_id", &pack_id);
+            td.synchronize_language_pack(&pack_id);
+            td.get_language_pack_strings(&pack_id, crate::i18n::CORE_KEYS);
         }
         self.settings.status = format!("Язык TDLib: {pack_id}");
     }

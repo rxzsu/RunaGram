@@ -676,7 +676,49 @@ pub struct ChatMessage {
     pub media_album_id: i64,
     pub gift_info: Option<GiftMessageInfo>,
     pub ton_transfer: Option<TonTransferInfo>,
+    pub poll: Option<PollInfo>,
     pub forward_origin: Option<ForwardOrigin>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PollOptionInfo {
+    pub text: String,
+    pub voter_count: i32,
+    pub vote_percentage: i32,
+    pub is_chosen: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct PollInfo {
+    pub question: String,
+    pub options: Vec<PollOptionInfo>,
+    pub total_voter_count: i32,
+    pub is_closed: bool,
+    pub is_anonymous: bool,
+    pub allows_multiple_answers: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct SavedTagItem {
+    pub emoji: String,
+    pub label: String,
+    pub count: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct AvailableGiftItem {
+    pub id: i64,
+    pub title: String,
+    pub star_count: i64,
+    pub resale_count: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActiveStoryInfo {
+    pub chat_id: i64,
+    pub max_read_story_id: i32,
+    pub story_count: usize,
+    pub has_unread: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1021,6 +1063,7 @@ pub enum TdEvent {
     ContactsLoaded(Vec<i64>),
     ReactionNotifSettings(ReactionNotifSettings),
     LanguagePacksLoaded(Vec<LanguagePackItem>),
+    LanguagePackStringsLoaded(Vec<(String, String)>),
     ProfileAccentColors(Vec<AccentSwatch>),
     StringOption {
         name: String,
@@ -1038,6 +1081,14 @@ pub enum TdEvent {
         items: Vec<StarTransactionItem>,
     },
     StarSubscriptionsLoaded(Vec<StarSubscriptionItem>),
+    MessageTranslated {
+        chat_id: i64,
+        message_id: i64,
+        text: String,
+    },
+    SavedTagsLoaded(Vec<SavedTagItem>),
+    AvailableGiftsLoaded(Vec<AvailableGiftItem>),
+    ChatActiveStoriesUpdated(ActiveStoryInfo),
     ChannelStatsLoaded {
         chat_id: i64,
         stats: ChannelStats,

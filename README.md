@@ -143,19 +143,20 @@ RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 - [x] Обновлён `vendor/rune` до `f45386f5` (+115 коммитов: D3D12 zero-copy видео на Windows, scroll/focus фиксы) и добавлена опциональная ленивая фича `miniapps` (`wry 0.57` + `tao 0.34`)
 
 ### Следующие цели
-- [ ] **Реальная подпись переводов Gram (`WalletTg`):** pure-Rust `SignedRequest<T>` (`seqno` + `subwalletId` + `Ed25519` BOC) для `sendTonWalletTransfer`, резервная копия (`enableTonWalletBackup`) и стейкинг (`getTonWalletStakeTransaction`)
-- [ ] **Опросы и чек-листы:** создание/голосование (`inputMessagePoll`, `setPollAnswer`, `stopPoll`), чек-листы (`inputMessageChecklist`)
-- [ ] **Перевод и расшифровка голоса:** `translateText` / `translateMessageText`, `recognizeSpeech` (Premium / `can_recognize_speech`)
-- [ ] **Истории (Stories):** просмотр и публикация (`getChatActiveStories`, `getStory`, `postStory`), платные комментарии/реакции
-- [ ] **Подарки (отправка / продажа / улучшение):** `getAvailableGifts`, `sendGift`, `sellGift`, `upgradeGift` и аукционы/минтинг (Layer 238: `mintGift`, `getGiftMintingUrl`)
-- [ ] **Звонки и голосовые чаты:** `createCall` / `acceptCall`, `createGroupCall`
-- [ ] **Управление папками и тегами Избранного:** `createChatFolder` / `editChatFolder`, `getSavedMessagesTags` / `getSavedMessagesTopicHistory`
-- [ ] **Прочие вложения:** геолокация (`inputMessageLocation`), карточка контакта (`inputMessageContact`), дайс (`inputMessageDice`)
-- [ ] **Новое из Layer 238:** Passkeys-авторизация, суммаризация/AI-тон сообщений, бот-форумы и живые черновики ботов, `audio_search_bot_username`
-- [ ] **Оптимизация idle-отрисовки (#22):** `wake_after` для спойлеров и видео, без предупреждений `idle window still drawing`
-- [ ] **Оптимизация скролла и рендера сообщений (#5):** виртуализация длинных чатов, батчинг обновлений в `poll`
-- [ ] **Релиз 1.0 (#9):** версия 1.0.0 в `Cargo.toml` и UI, changelog
-- [ ] **Автотесты и headless-сценарии (#8):** unit-тесты аккаунтов/настроек, `--script`-сценарии в CI
+- [x] **Перевод и расшифровка голоса** — `built` *(`translateMessageText`, `recognizeSpeech` в контекстном меню)*
+- [x] **Опросы (голосование и остановка)** — `built` *(`messagePoll` карточка с полосами процентов, `setPollAnswer`, `stopPoll`)*
+- [x] **Прочие вложения (клиент + превью)** — `built` *(`inputMessageDice`, `inputMessageLocation`, `inputMessageContact`)*
+- [x] **Теги Избранного** — `built` *(`getSavedMessagesTags` + `savedMessagesTags`)*
+- [x] **Управление папками** — `built` *(`createChatFolder`, `deleteChatFolder`, UI в Настройки → Чаты)*
+- [ ] **Реальная подпись переводов Gram (`WalletTg`)** — `in progress` *(UI, `getTonWalletSecretPhrase`, `sendTonWalletTransfer`, `updateOwnedGramCount`, `getTonWalletOwnershipProofChallenge`, `getTonWalletStakeTransaction`/`Unstake` готовы; осталась pure-Rust `SignedRequest<T>` Ed25519 BOC-подпись)*
+- [ ] **Подарки (отправка / продажа / улучшение)** — `in progress` *(просмотр, сетка, NFT-карточки, модалка, TDLib `getAvailableGifts`/`sendGift`/`sellGift`/`upgradeGift`/`mintGift` готовы; осталось UI магазина отправки)*
+- [ ] **Истории (Stories)** — `in progress` *(TDLib `getChatActiveStories`/`getStory`/`openStory`/`closeStory`, кольца сторис в сайдбаре готовы; осталось просмотрщик историй)*
+- [ ] **Звонки и голосовые чаты** — `не начато` *(`createCall` / `acceptCall`, `createGroupCall`)*
+- [ ] **Чек-листы** — `не начато` *(`inputMessageChecklist`)*
+- [ ] **Новое из Layer 238** — `не начато` *(Passkeys, суммаризация/AI-тон сообщений, бот-форумы, `audio_search_bot_username`)*
+- [ ] **Оптимизация idle-отрисовки (#22)** — `не начато` *(`wake_after` для спойлеров и видео, без предупреждений `idle window still drawing`)*
+- [ ] **Релиз 1.0 (#9)** — `не начато` *(версия `1.0.0` в `Cargo.toml` и UI, changelog)*
+- [ ] **Автотесты и headless-сценарии (#8)** — `не начато` *(unit-тесты аккаунтов/настроек, `--script`-сценарии в CI)*
 
 ## Безопасность
 

@@ -1212,6 +1212,9 @@ impl State {
             TdEvent::LanguagePacksLoaded(packs) => {
                 self.settings.language_packs = packs;
             }
+            TdEvent::LanguagePackStringsLoaded(entries) => {
+                self.i18n.apply(entries);
+            }
             TdEvent::ProfileAccentColors(colors) => {
                 self.settings.profile_accents = colors;
             }
@@ -1244,6 +1247,18 @@ impl State {
             }
             TdEvent::StarSubscriptionsLoaded(subs) => {
                 self.settings.star_subs = subs;
+            }
+            TdEvent::MessageTranslated { text, .. } => {
+                self.toast(format!("Перевод: {text}"));
+            }
+            TdEvent::SavedTagsLoaded(tags) => {
+                self.chat.saved_tags = tags;
+            }
+            TdEvent::AvailableGiftsLoaded(gifts) => {
+                self.profile.available_gifts = gifts;
+            }
+            TdEvent::ChatActiveStoriesUpdated(info) => {
+                self.sidebar.active_stories.insert(info.chat_id, info);
             }
             TdEvent::ProxyActive { label, id } => {
                 self.proxy.active = label;

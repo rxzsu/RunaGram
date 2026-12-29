@@ -9,7 +9,7 @@ pub(super) fn root_list(s: &State, t: Theme, show_close: bool) -> El {
         .h(58.0)
         .px(16.0)
         .center_y()
-        .child(text("Настройки").font(TITLE_20).color(t.text));
+        .child(text(s.i18n.tr("lng_menu_settings", "Настройки")).font(TITLE_20).color(t.text));
     header = header.justify_between().child(close_small(t));
     let _ = show_close;
 
@@ -17,7 +17,7 @@ pub(super) fn root_list(s: &State, t: Theme, show_close: bool) -> El {
         text_input(&s.settings.query, TextStyle::new(13.5, 400.0))
             .key("settings-search")
             .label("Поиск настроек")
-            .placeholder("Поиск настроек…", t.text_secondary)
+            .placeholder(s.i18n.tr("lng_dlg_filter", "Поиск настроек…"), t.text_secondary)
             .color(t.text)
             .w_full()
             .h(38.0)
@@ -40,61 +40,61 @@ pub(super) fn root_list(s: &State, t: Theme, show_close: bool) -> El {
     let catalog = [
         (
             SettingsTab::Account,
-            "Аккаунт",
+            s.i18n.tr("lng_settings_my_account", "Аккаунт"),
             "аккаунт профиль имя фамилия ник username био о себе",
             0usize,
         ),
         (
             SettingsTab::Privacy,
-            "Приватность",
+            s.i18n.tr("lng_settings_section_privacy", "Приватность"),
             "приватность видимость статус фото номер био дата рождения звонки приглашения прочтение новые чаты ttl удаление аккаунта",
             0,
         ),
         (
             SettingsTab::Devices,
-            "Устройства",
+            s.i18n.tr("lng_settings_section_devices", "Устройства"),
             "устройства сеансы сессии завершить активные сеансы безопасность",
             0,
         ),
         (
             SettingsTab::Appearance,
-            "Оформление",
+            s.i18n.tr("lng_settings_appearance", "Оформление"),
             "оформление внешний вид тема цвет чаты время галочки подарки анимации",
             0,
         ),
         (
             SettingsTab::Chats,
-            "Чаты",
+            s.i18n.tr("lng_settings_section_chat_settings", "Чаты"),
             "чаты список папки непрочитанные значки компактный время галочки",
             0,
         ),
         (
             SettingsTab::Notifications,
-            "Уведомления и звуки",
+            s.i18n.tr("lng_settings_section_notify", "Уведомления и звуки"),
             "уведомления звук звуки баннеры превью текст",
             0,
         ),
         (
             SettingsTab::Data,
-            "Данные и память",
+            s.i18n.tr("lng_settings_section_advanced", "Данные и память"),
             "данные память автозагрузка медиа видео аудио истории звонки хранилище статистика",
             0,
         ),
         (
             SettingsTab::Stars,
-            "Мои звёзды",
+            "Мои звёзды".to_string(),
             "звезды звёзды telegram stars баланс операции подписки подарки",
             1,
         ),
         (
             SettingsTab::Proxy,
-            "Сеть и прокси",
+            s.i18n.tr("lng_settings_proxy", "Сеть и прокси"),
             "сеть прокси socks5 http mtproto сервер порт интернет",
             1,
         ),
         (
             SettingsTab::About,
-            "О приложении",
+            s.i18n.tr("lng_settings_about", "О приложении"),
             "о приложении версия сборка runagram информация",
             1,
         ),
@@ -105,7 +105,7 @@ pub(super) fn root_list(s: &State, t: Theme, show_close: bool) -> El {
         .filter(|(_tab, title, keys, _)| {
             query.is_empty() || title.to_lowercase().contains(&query) || keys.contains(&query)
         })
-        .copied()
+        .cloned()
         .collect();
 
     if filtered.is_empty() {

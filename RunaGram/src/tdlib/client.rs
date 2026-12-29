@@ -1686,6 +1686,23 @@ impl TdClient {
         }));
     }
 
+    pub fn synchronize_language_pack(&self, language_pack_id: &str) {
+        self.send_json(json!({
+            "@type": "synchronizeLanguagePack",
+            "@extra": format!("sync_lang:{language_pack_id}"),
+            "language_pack_id": language_pack_id
+        }));
+    }
+
+    pub fn get_language_pack_strings(&self, language_pack_id: &str, keys: &[&str]) {
+        self.send_json(json!({
+            "@type": "getLanguagePackStrings",
+            "@extra": "lang_strings",
+            "language_pack_id": language_pack_id,
+            "keys": keys
+        }));
+    }
+
     pub fn set_string_option(&self, name: &str, value: &str) {
         self.send_json(json!({
             "@type": "setOption",
@@ -1776,6 +1793,277 @@ impl TdClient {
             "@type": "toggleChatHasProtectedContent",
             "chat_id": chat_id,
             "has_protected_content": protected
+        }));
+    }
+
+    pub fn translate_message_text(&self, chat_id: i64, message_id: i64, to_language_code: &str) {
+        self.send_json(json!({
+            "@type": "translateMessageText",
+            "@extra": format!("tr:{chat_id}:{message_id}"),
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "to_language_code": to_language_code,
+            "tone": ""
+        }));
+    }
+
+    pub fn recognize_speech(&self, chat_id: i64, message_id: i64) {
+        self.send_json(json!({
+            "@type": "recognizeSpeech",
+            "@extra": format!("asr:{chat_id}:{message_id}"),
+            "chat_id": chat_id,
+            "message_id": message_id
+        }));
+    }
+
+    pub fn set_poll_answer(&self, chat_id: i64, message_id: i64, option_ids: Vec<i32>) {
+        self.send_json(json!({
+            "@type": "setPollAnswer",
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "option_ids": option_ids
+        }));
+    }
+
+    pub fn stop_poll(&self, chat_id: i64, message_id: i64) {
+        self.send_json(json!({
+            "@type": "stopPoll",
+            "chat_id": chat_id,
+            "message_id": message_id
+        }));
+    }
+
+    pub fn send_dice_message(&self, chat_id: i64, topic_id: Option<i32>, emoji: &str) {
+        let mut req = json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "input_message_content": {
+                "@type": "inputMessageDice",
+                "emoji": emoji,
+                "clear_draft": false
+            }
+        });
+        if let Some(tid) = topic_id {
+            req["topic_id"] = json!({
+                "@type": "messageTopicForum",
+                "forum_topic_id": tid
+            });
+        }
+        self.send_json(req);
+    }
+
+    pub fn send_location_message(&self, chat_id: i64, topic_id: Option<i32>, lat: f64, lon: f64) {
+        let mut req = json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "input_message_content": {
+                "@type": "inputMessageLocation",
+                "location": {
+                    "@type": "location",
+                    "latitude": lat,
+                    "longitude": lon,
+                    "horizontal_accuracy": 0.0
+                }
+            }
+        });
+        if let Some(tid) = topic_id {
+            req["topic_id"] = json!({
+                "@type": "messageTopicForum",
+                "forum_topic_id": tid
+            });
+        }
+        self.send_json(req);
+    }
+
+    pub fn send_contact_message(
+        &self,
+        chat_id: i64,
+        topic_id: Option<i32>,
+        phone_number: &str,
+        first_name: &str,
+        last_name: &str,
+        user_id: i64,
+    ) {
+        let mut req = json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "input_message_content": {
+                "@type": "inputMessageContact",
+                "contact": {
+                    "@type": "contact",
+                    "phone_number": phone_number,
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "vcard": "",
+                    "user_id": user_id
+                }
+            }
+        });
+        if let Some(tid) = topic_id {
+            req["topic_id"] = json!({
+                "@type": "messageTopicForum",
+                "forum_topic_id": tid
+            });
+        }
+        self.send_json(req);
+    }
+
+    pub fn get_saved_messages_tags(&self, saved_messages_topic_id: i64) {
+        self.send_json(json!({
+            "@type": "getSavedMessagesTags",
+            "@extra": "saved_tags",
+            "saved_messages_topic_id": saved_messages_topic_id
+        }));
+    }
+
+    pub fn create_chat_folder(&self, title: &str, include_groups: bool, include_channels: bool) {
+        self.send_json(json!({
+            "@type": "createChatFolder",
+            "@extra": "folder_create",
+            "folder": {
+                "@type": "chatFolder",
+                "name": {
+                    "@type": "chatFolderName",
+                    "text": {
+                        "@type": "formattedText",
+                        "text": title.trim(),
+                        "entities": []
+                    },
+                    "animate_custom_emoji": true
+                },
+                "icon": { "@type": "chatFolderIcon", "name": "" },
+                "color_id": -1,
+                "is_shareable": false,
+                "pinned_chat_ids": [],
+                "included_chat_ids": [],
+                "excluded_chat_ids": [],
+                "exclude_muted": false,
+                "exclude_read": false,
+                "exclude_archived": true,
+                "include_contacts": true,
+                "include_non_contacts": true,
+                "include_bots": false,
+                "include_groups": include_groups,
+                "include_channels": include_channels
+            }
+        }));
+    }
+
+    pub fn delete_chat_folder(&self, folder_id: i32) {
+        self.send_json(json!({
+            "@type": "deleteChatFolder",
+            "chat_folder_id": folder_id,
+            "leave_chat_ids": []
+        }));
+    }
+
+    pub fn get_available_gifts(&self) {
+        self.send_json(json!({
+            "@type": "getAvailableGifts",
+            "@extra": "avail_gifts"
+        }));
+    }
+
+    pub fn send_gift(&self, gift_id: i64, owner_user_id: i64, text: &str, is_private: bool) {
+        self.send_json(json!({
+            "@type": "sendGift",
+            "@extra": "send_gift",
+            "gift_id": gift_id.to_string(),
+            "owner_id": {
+                "@type": "messageSenderUser",
+                "user_id": owner_user_id
+            },
+            "text": {
+                "@type": "formattedText",
+                "text": text.trim(),
+                "entities": []
+            },
+            "is_private": is_private,
+            "pay_for_upgrade": false
+        }));
+    }
+
+    pub fn sell_gift(&self, received_gift_id: &str) {
+        self.send_json(json!({
+            "@type": "sellGift",
+            "business_connection_id": "",
+            "received_gift_id": received_gift_id
+        }));
+    }
+
+    pub fn upgrade_gift(&self, received_gift_id: &str, keep_original_details: bool) {
+        self.send_json(json!({
+            "@type": "upgradeGift",
+            "business_connection_id": "",
+            "received_gift_id": received_gift_id,
+            "keep_original_details": keep_original_details,
+            "star_count": 0
+        }));
+    }
+
+    pub fn mint_gift(&self, received_gift_id: &str, keep_on_profile: bool) {
+        self.send_json(json!({
+            "@type": "mintGift",
+            "received_gift_id": received_gift_id,
+            "keep_on_profile": keep_on_profile
+        }));
+    }
+
+    pub fn get_chat_active_stories(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "getChatActiveStories",
+            "@extra": format!("stories:{chat_id}"),
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn get_story(&self, poster_chat_id: i64, story_id: i32) {
+        self.send_json(json!({
+            "@type": "getStory",
+            "story_poster_chat_id": poster_chat_id,
+            "story_id": story_id,
+            "only_local": false
+        }));
+    }
+
+    pub fn open_story(&self, poster_chat_id: i64, story_id: i32) {
+        self.send_json(json!({
+            "@type": "openStory",
+            "story_poster_chat_id": poster_chat_id,
+            "story_id": story_id
+        }));
+    }
+
+    pub fn close_story(&self, poster_chat_id: i64, story_id: i32) {
+        self.send_json(json!({
+            "@type": "closeStory",
+            "story_poster_chat_id": poster_chat_id,
+            "story_id": story_id
+        }));
+    }
+
+    pub fn get_ton_wallet_ownership_proof_challenge(&self) {
+        self.send_json(json!({
+            "@type": "getTonWalletOwnershipProofChallenge",
+            "@extra": "ton_proof_challenge"
+        }));
+    }
+
+    pub fn get_ton_wallet_stake_transaction(&self, amount_nanograms: i64, stake_all: bool) {
+        self.send_json(json!({
+            "@type": "getTonWalletStakeTransaction",
+            "@extra": "ton_stake_tx",
+            "amount": amount_nanograms,
+            "stake_all": stake_all
+        }));
+    }
+
+    pub fn get_ton_wallet_unstake_transaction(&self, amount_nanograms: i64, withdraw_all: bool) {
+        self.send_json(json!({
+            "@type": "getTonWalletUnstakeTransaction",
+            "@extra": "ton_unstake_tx",
+            "amount": amount_nanograms,
+            "withdraw_all": withdraw_all
         }));
     }
 }

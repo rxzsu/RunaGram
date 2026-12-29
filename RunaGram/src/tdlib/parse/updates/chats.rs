@@ -472,6 +472,47 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 });
             }
         }
+        Some("formattedText") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(rest) = extra.strip_prefix("tr:")
+                && let Some((c, m)) = rest.split_once(':')
+                && let (Ok(chat_id), Ok(message_id)) = (c.parse::<i64>(), m.parse::<i64>())
+            {
+                let text = val
+                    .get("text")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if !text.is_empty() {
+                    events.push(TdEvent::MessageTranslated {
+                        chat_id,
+                        message_id,
+                        text,
+                    });
+                }
+            }
+        }
+        Some("savedMessagesTags") => {
+            let mut tags = Vec::new();
+            if let Some(arr) = val.get("tags").and_then(|v| v.as_array()) {
+                for t in arr {
+                    let emoji = t
+                        .get("tag")
+                        .and_then(|r| r.get("emoji"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let label = t
+                        .get("label")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let count = t.get("count").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                    tags.push(SavedTagItem { emoji, label, count });
+                }
+            }
+            events.push(TdEvent::SavedTagsLoaded(tags));
+        }
         Some("updateChatReadOutbox") => {
             let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
             let last_read_outbox_message_id = val

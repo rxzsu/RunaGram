@@ -7,6 +7,7 @@ mod chat_pane;
 mod clipboard;
 mod demo;
 mod format;
+mod i18n;
 mod log;
 mod markdown;
 mod media;

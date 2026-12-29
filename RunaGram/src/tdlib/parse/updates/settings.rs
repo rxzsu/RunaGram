@@ -133,6 +133,35 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
             }
             events.push(TdEvent::LanguagePacksLoaded(packs));
         }
+        Some("languagePackStrings") | Some("updateLanguagePackStrings") => {
+            let mut entries = Vec::new();
+            if let Some(arr) = val.get("strings").and_then(|v| v.as_array()) {
+                for item in arr {
+                    let Some(key) = item.get("key").and_then(|v| v.as_str()) else {
+                        continue;
+                    };
+                    let val_obj = item.get("value").unwrap_or(&Value::Null);
+                    let text = match val_obj.get("@type").and_then(|v| v.as_str()) {
+                        Some("languagePackStringValueOrdinary") => val_obj
+                            .get("value")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        Some("languagePackStringValuePluralized") => val_obj
+                            .get("other_value")
+                            .or_else(|| val_obj.get("one_value"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        _ => String::new(),
+                    };
+                    entries.push((key.to_string(), text));
+                }
+            }
+            if !entries.is_empty() {
+                events.push(TdEvent::LanguagePackStringsLoaded(entries));
+            }
+        }
         Some("updateConnectionState") => {
             if let Some(st) = val
                 .get("state")

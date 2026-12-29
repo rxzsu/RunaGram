@@ -46,6 +46,35 @@ pub(super) fn extract_message_preview(msg: &Value) -> String {
             let gram = (amount as f64) / 1_000_000_000.0;
             format!("◆ {:.2} GRAM", gram).replace('.', ",")
         }
+        Some("messagePoll") => {
+            let q = msg
+                .get("content")
+                .and_then(|c| c.get("poll"))
+                .and_then(|p| p.get("question"))
+                .and_then(|x| x.get("text"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("Опрос");
+            format!("Опрос: {q}")
+        }
+        Some("messageDice") => {
+            let emoji = msg
+                .get("content")
+                .and_then(|c| c.get("emoji"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("🎲");
+            let val = msg
+                .get("content")
+                .and_then(|c| c.get("value"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            if val > 0 {
+                format!("{emoji} {val}")
+            } else {
+                emoji.to_string()
+            }
+        }
+        Some("messageLocation") => "Геолокация".to_string(),
+        Some("messageContact") => "Контакт".to_string(),
         Some("messageAnimatedEmoji") => msg
             .get("content")
             .and_then(|c| c.get("emoji"))
@@ -640,6 +669,64 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
                 comment,
             }
         });
+    let poll = msg
+        .get("content")
+        .filter(|c| c.get("@type").and_then(|t| t.as_str()) == Some("messagePoll"))
+        .and_then(|c| c.get("poll"))
+        .map(|p| {
+            let question = p
+                .get("question")
+                .and_then(|x| x.get("text"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let total_voter_count = p
+                .get("total_voter_count")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32;
+            let is_closed = p.get("is_closed").and_then(|v| v.as_bool()).unwrap_or(false);
+            let is_anonymous = p.get("is_anonymous").and_then(|v| v.as_bool()).unwrap_or(true);
+            let allows_multiple_answers = p
+                .get("allows_multiple_answers")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let options = p
+                .get("options")
+                .and_then(|a| a.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .map(|o| PollOptionInfo {
+                            text: o
+                                .get("text")
+                                .and_then(|x| x.get("text"))
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            voter_count: o
+                                .get("voter_count")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0) as i32,
+                            vote_percentage: o
+                                .get("vote_percentage")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0) as i32,
+                            is_chosen: o
+                                .get("is_chosen")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            PollInfo {
+                question,
+                options,
+                total_voter_count,
+                is_closed,
+                is_anonymous,
+                allows_multiple_answers,
+            }
+        });
     let reply_to_message_id = msg
         .get("reply_to")
         .filter(|r| r.get("@type").and_then(|v| v.as_str()) == Some("messageReplyToMessage"))
@@ -743,6 +830,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         media_album_id,
         gift_info,
         ton_transfer,
+        poll,
         forward_origin,
     })
 }

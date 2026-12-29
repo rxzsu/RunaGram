@@ -118,6 +118,7 @@ pub struct SidebarState {
     pub show_archive: bool,
     pub archive_loaded: bool,
     pub chat_context_menu: Option<(i64, f32, f32)>,
+    pub active_stories: HashMap<i64, crate::tdlib::ActiveStoryInfo>,
 }
 
 #[derive(Debug, Clone)]
@@ -177,6 +178,7 @@ pub struct ChatState {
     pub status_toast: Option<(String, std::time::Instant)>,
     pub last_draft_sent: HashMap<i64, String>,
     pub pending_load_older: Arc<std::sync::atomic::AtomicI64>,
+    pub saved_tags: Vec<crate::tdlib::SavedTagItem>,
 }
 
 /// Active microphone recording for a voice note.
@@ -239,6 +241,7 @@ impl Default for ChatState {
             status_toast: None,
             last_draft_sent: HashMap::new(),
             pending_load_older: Arc::new(std::sync::atomic::AtomicI64::new(0)),
+            saved_tags: Vec::new(),
         }
     }
 }
@@ -288,6 +291,7 @@ pub struct ProfileState {
     pub auto_delete_days: HashMap<i64, i32>,
     pub blocked_users: HashSet<i64>,
     pub protected_chats: HashSet<i64>,
+    pub available_gifts: Vec<crate::tdlib::AvailableGiftItem>,
     pub rating_modal_open: bool,
     pub rating_show_pending: bool,
     pub profile_audios: HashMap<i64, Vec<ProfileAudioItem>>,
@@ -498,6 +502,7 @@ pub struct SettingsState {
     pub star_txs: Vec<crate::tdlib::StarTransactionItem>,
     pub star_txs_loaded: bool,
     pub star_subs: Vec<crate::tdlib::StarSubscriptionItem>,
+    pub new_folder_name: TextEdit,
     pub confirm: Option<SettingsConfirm>,
     pub delete_password: TextEdit,
     pub wallet_open: bool,
@@ -568,6 +573,7 @@ impl Default for SettingsState {
             star_txs: Vec::new(),
             star_txs_loaded: false,
             star_subs: Vec::new(),
+            new_folder_name: TextEdit::new(""),
             confirm: None,
             delete_password: TextEdit::new(""),
             wallet_open: false,
@@ -791,6 +797,7 @@ pub struct State {
     pub forum: ForumState,
     pub contacts: ContactsState,
     pub prefs: AppPrefs,
+    pub i18n: crate::i18n::I18n,
     pub accounts: Vec<AccountSlot>,
     pub active: usize,
     pub accounts_file: AccountsFile,
@@ -824,6 +831,7 @@ impl Default for State {
             forum: ForumState::default(),
             contacts: ContactsState::default(),
             prefs,
+            i18n: crate::i18n::I18n::default(),
             accounts: Vec::new(),
             active: 0,
             accounts_file: load_accounts(),

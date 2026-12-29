@@ -83,7 +83,104 @@ pub(super) fn chats_detail(s: &State, t: Theme) -> El {
                 t,
             ),
         ]))
+        .child(section_label("Управление папками", t))
+        .child(folders_manager_card(s, t))
         .child(status_line(s, t))
+}
+
+fn folders_manager_card(s: &State, t: Theme) -> El {
+    let mut rows = col().w_full().gap(4.0);
+    for f in &s.sidebar.folders {
+        let fid = f.id;
+        rows = rows.child(
+            row()
+                .key(format!("folder-manage-{fid}"))
+                .w_full()
+                .h(34.0)
+                .px(8.0)
+                .radius(8.0)
+                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05))
+                .justify_between()
+                .center_y()
+                .child(text(f.title.clone()).font(BODY_13).color(t.text).truncate())
+                .child(
+                    el().key(format!("folder-del-{fid}"))
+                        .role("button")
+                        .label(format!("Удалить папку {}", f.title))
+                        .size(24.0, 24.0)
+                        .radius(12.0)
+                        .hover(Color::srgba_u8(0xFF, 0x5E, 0x55, 0x22))
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if let Some(td) = &s.td {
+                                td.delete_chat_folder(fid);
+                            }
+                            s.sidebar.folders.retain(|x| x.id != fid);
+                            if s.sidebar.chat_filter == crate::state::ChatFilter::Folder(fid) {
+                                s.sidebar.chat_filter = crate::state::ChatFilter::All;
+                            }
+                            s.rebuild_chat_order();
+                        })
+                        .child(
+                            text("×")
+                                .font(TextStyle::new(14.0, 600.0))
+                                .color(Color::srgb_u8(0xFF, 0x69, 0x61)),
+                        ),
+                ),
+        );
+    }
+    col()
+        .w_full()
+        .padding(12.0)
+        .gap(8.0)
+        .radius(16.0)
+        .continuous_corners()
+        .fill(card_bg())
+        .border_gradient(1.0, card_top_border(), card_bottom_border())
+        .child(rows)
+        .child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .child(
+                    text_input(&s.settings.new_folder_name, BODY_13)
+                        .key("folder-new-input")
+                        .label("Название новой папки")
+                        .placeholder("Новая папка…", t.text_secondary)
+                        .color(t.text)
+                        .grow(1.0)
+                        .h(34.0)
+                        .px(10.0)
+                        .radius(9.0)
+                        .fill(input_bg())
+                        .on_edit(|s: &mut State| &mut s.settings.new_folder_name),
+                )
+                .child(
+                    el().key("folder-new-btn")
+                        .role("button")
+                        .label("Создать папку")
+                        .px(12.0)
+                        .h(34.0)
+                        .radius(9.0)
+                        .fill(tg_blue())
+                        .press_scale(0.95)
+                        .motion(motion::SNAPPY)
+                        .center()
+                        .on_press(|s: &mut State| {
+                            let name = s.settings.new_folder_name.text.trim().to_string();
+                            if name.is_empty() {
+                                s.settings.status = "Введите название папки".into();
+                                return;
+                            }
+                            if let Some(td) = &s.td {
+                                td.create_chat_folder(&name, true, true);
+                            }
+                            s.settings.new_folder_name = TextEdit::new("");
+                            s.settings.status = format!("Папка «{name}» создана");
+                        })
+                        .child(text("Создать").font(SMALL_12).color(Color::WHITE)),
+                ),
+        )
 }
 
 fn auto_delete_label(secs: i64) -> String {

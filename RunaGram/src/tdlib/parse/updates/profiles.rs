@@ -2,6 +2,65 @@ use super::*;
 
 pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
     match val.get("@type").and_then(|v| v.as_str()) {
+        Some("availableGifts") => {
+            let mut gifts = Vec::new();
+            if let Some(arr) = val.get("gifts").and_then(|v| v.as_array()) {
+                for ag in arr {
+                    let g = ag.get("gift").unwrap_or(&Value::Null);
+                    let id = g
+                        .get("id")
+                        .and_then(|v| {
+                            v.as_i64()
+                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                        })
+                        .unwrap_or(0);
+                    let star_count = g.get("star_count").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let resale_count = ag
+                        .get("resale_count")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32;
+                    let title = ag
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("Подарок")
+                        .to_string();
+                    if id != 0 {
+                        gifts.push(AvailableGiftItem {
+                            id,
+                            title,
+                            star_count,
+                            resale_count,
+                        });
+                    }
+                }
+            }
+            events.push(TdEvent::AvailableGiftsLoaded(gifts));
+        }
+        Some("updateChatActiveStories") | Some("chatActiveStories") => {
+            let src = val.get("active_stories").unwrap_or(val);
+            let chat_id = src.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0 {
+                let max_read_story_id = src
+                    .get("max_read_story_id")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0) as i32;
+                let stories = src.get("stories").and_then(|v| v.as_array());
+                let story_count = stories.map_or(0, Vec::len);
+                let has_unread = stories.is_some_and(|arr| {
+                    arr.iter().any(|st| {
+                        st.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32
+                            > max_read_story_id
+                    })
+                });
+                events.push(TdEvent::ChatActiveStoriesUpdated(ActiveStoryInfo {
+                    chat_id,
+                    max_read_story_id,
+                    story_count,
+                    has_unread,
+                }));
+            }
+        }
         Some("users") => {
             if val.get("@extra").and_then(|v| v.as_str()) == Some("contacts") {
                 let ids: Vec<i64> = val

@@ -174,7 +174,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                 text_input(&s.sidebar.search, type_::BODY)
                     .key("search-input")
                     .label("Поиск чатов")
-                    .placeholder("Поиск чатов…", t.text_secondary)
+                    .placeholder(s.i18n.tr("lng_dlg_filter", "Поиск чатов…"), t.text_secondary)
                     .color(t.text)
                     .w_full()
                     .h(34.0)
@@ -192,7 +192,12 @@ pub fn sidebar(s: &State, t: Theme) -> El {
             .px(10.0)
             .pb(8.0)
             .gap(4.0)
-            .child(folder_pill(s.sidebar.chat_filter, ChatFilter::All, "Все", t));
+            .child(folder_pill(
+                s.sidebar.chat_filter,
+                ChatFilter::All,
+                &s.i18n.tr("lng_filters_all", "Все"),
+                t,
+            ));
         for f in &s.sidebar.folders {
             pills = pills.child(folder_pill(
                 s.sidebar.chat_filter,
@@ -328,6 +333,23 @@ fn chat_row_view(s: &State, id: i64) -> El {
             .child(text(initial).font(type_::LABEL).color(Color::WHITE))
     };
     let avatar = with_online_dot(avatar_base, av_size, is_online && s.prefs.online_dot, Color::srgb_u8(0x14, 0x15, 0x19));
+    let story_ring = s.sidebar.active_stories.get(&id).filter(|st| st.story_count > 0);
+    let avatar = if let Some(st) = story_ring {
+        el().size(av_size + 4.0, av_size + 4.0)
+            .radius((av_size + 4.0) / 2.0)
+            .border(
+                2.0,
+                if st.has_unread {
+                    tg_blue()
+                } else {
+                    t.text_secondary.alpha(0.45)
+                },
+            )
+            .center()
+            .child(avatar)
+    } else {
+        avatar
+    };
     let is_pinned = match s.sidebar.chat_filter {
         ChatFilter::All => chat.is_pinned,
         ChatFilter::Folder(fid) => chat

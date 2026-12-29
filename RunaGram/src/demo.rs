@@ -140,6 +140,7 @@ fn voice_player_scene(s: &mut State) {
         media_album_id: 0,
         gift_info: None,
         ton_transfer: None,
+        poll: None,
         forward_origin: None,
     });
     if let Ok(clip) = rune::AudioClip::from_file(&fixture)
@@ -912,6 +913,7 @@ fn demo_chats(s: &mut State) {
             media_album_id: 0,
             gift_info: None,
         ton_transfer: None,
+        poll: None,
             forward_origin: None,
         },
     );
@@ -956,6 +958,7 @@ fn demo_chats(s: &mut State) {
                 media_album_id: 0,
                 gift_info: None,
         ton_transfer: None,
+        poll: None,
             forward_origin: None,
             },
             ChatMessage {
@@ -1007,6 +1010,7 @@ fn demo_chats(s: &mut State) {
                 media_album_id: 0,
                 gift_info: None,
         ton_transfer: None,
+        poll: None,
             forward_origin: None,
             },
             ChatMessage {
@@ -1043,6 +1047,7 @@ fn demo_chats(s: &mut State) {
                 media_album_id: 0,
                 gift_info: None,
         ton_transfer: None,
+        poll: None,
             forward_origin: None,
             },
             ChatMessage {
@@ -1079,6 +1084,7 @@ fn demo_chats(s: &mut State) {
                 media_album_id: 0,
                 gift_info: None,
         ton_transfer: None,
+        poll: None,
             forward_origin: None,
             },
             ChatMessage {
@@ -1115,6 +1121,7 @@ fn demo_chats(s: &mut State) {
                 media_album_id: 0,
                 gift_info: None,
         ton_transfer: None,
+        poll: None,
             forward_origin: None,
             },
         ],

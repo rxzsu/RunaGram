@@ -101,6 +101,45 @@ pub fn message_context_menu(s: &State, t: Theme) -> El {
                 let _ = tx.copy(&c_text);
             }),
         ));
+        if msg_id > 0 {
+            menu = menu.child(menu_item(
+                "ctx-translate".into(),
+                "Перевести",
+                t.text,
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                    if let Some(td) = &s.td {
+                        td.translate_message_text(chat_id, msg_id, "ru");
+                    }
+                    s.toast("Перевод сообщения…".into());
+                }),
+            ));
+        }
+    }
+    if msg_id > 0 && msg.media_kind.as_deref() == Some("voice") {
+        menu = menu.child(menu_item(
+            "ctx-recognize-speech".into(),
+            "Расшифровать голос",
+            t.text,
+            Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                if let Some(td) = &s.td {
+                    td.recognize_speech(chat_id, msg_id);
+                }
+                s.toast("Запрос расшифровки отправлен…".into());
+            }),
+        ));
+    }
+    if msg_id > 0 && is_out && msg.poll.as_ref().is_some_and(|p| !p.is_closed) {
+        menu = menu.child(menu_item(
+            "ctx-stop-poll".into(),
+            "Остановить опрос",
+            t.text,
+            Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                if let Some(td) = &s.td {
+                    td.stop_poll(chat_id, msg_id);
+                }
+                s.toast("Опрос закрыт".into());
+            }),
+        ));
     }
     if msg_id > 0 {
         menu = menu.child(menu_item(

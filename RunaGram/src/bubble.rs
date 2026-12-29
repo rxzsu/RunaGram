@@ -190,6 +190,112 @@ pub fn message_bubble_block(
         }
         return wrap;
     }
+    if let Some(poll) = &msg.poll {
+        let is_closed = poll.is_closed;
+        let mut opts_col = col().w_full().gap(6.0);
+        for (idx, opt) in poll.options.iter().enumerate() {
+            let pct = opt.vote_percentage.clamp(0, 100);
+            let chosen = opt.is_chosen;
+            let bar_w = (pct as f32 / 100.0) * 244.0;
+            opts_col = opts_col.child(
+                el().key(format!("poll-opt-{render_key}-{idx}"))
+                    .role("button")
+                    .label(opt.text.clone())
+                    .w_full()
+                    .h(36.0)
+                    .radius(9.0)
+                    .clip_rounded(9.0)
+                    .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
+                    .border(
+                        1.0,
+                        if chosen {
+                            tg_blue().alpha(0.75)
+                        } else {
+                            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0D)
+                        },
+                    )
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                    .on_press(move |s: &mut State| {
+                        if !is_closed
+                            && msg_id > 0
+                            && let Some(td) = &s.td
+                        {
+                            td.set_poll_answer(chat_id, msg_id, vec![idx as i32]);
+                        }
+                    })
+                    .child(
+                        el().absolute(0.0, 0.0)
+                            .w(bar_w)
+                            .h(36.0)
+                            .fill(if chosen {
+                                tg_blue().alpha(0.32)
+                            } else {
+                                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E)
+                            }),
+                    )
+                    .child(
+                        row()
+                            .w_full()
+                            .h_full()
+                            .px(10.0)
+                            .justify_between()
+                            .center_y()
+                            .child(
+                                text(if chosen {
+                                    format!("✓ {}", opt.text)
+                                } else {
+                                    opt.text.clone()
+                                })
+                                .font(TextStyle::new(12.5, 500.0))
+                                .color(Color::WHITE)
+                                .truncate(),
+                            )
+                            .child(
+                                text(format!("{pct}%"))
+                                    .font(TextStyle::new(11.5, 600.0))
+                                    .color(t.text_secondary),
+                            ),
+                    ),
+            );
+        }
+        let meta = format!(
+            "{} · {} голос.",
+            if poll.is_closed {
+                "Опрос закрыт"
+            } else if poll.is_anonymous {
+                "Анонимный опрос"
+            } else {
+                "Опрос"
+            },
+            poll.total_voter_count
+        );
+        let align = if msg.is_outgoing {
+            row().w_full().justify_end()
+        } else {
+            row().w_full().justify_start()
+        };
+        return align.key(format!("msg-{render_key}")).py(4.0).child(
+            col().w(268.0)
+                .padding(12.0)
+                .gap(8.0)
+                .radius(14.0)
+                .continuous_corners()
+                .fill(Color::srgba_u8(0x18, 0x1D, 0x26, 0xF0))
+                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                .child(
+                    text(poll.question.clone())
+                        .font(TextStyle::new(13.5, 600.0))
+                        .color(Color::WHITE)
+                        .wrap(),
+                )
+                .child(opts_col)
+                .child(
+                    text(meta)
+                        .font(TextStyle::new(11.0, 400.0))
+                        .color(t.text_secondary),
+                ),
+        );
+    }
     if let Some(gi) = &msg.gift_info {
         let sender_name = s.sender_display_name(msg);
         let from_label = if msg.is_outgoing || sender_name == "Вы" {
