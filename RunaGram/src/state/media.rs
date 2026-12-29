@@ -631,11 +631,11 @@ impl State {
         }
     }
 
-    pub(super) fn video_file_arrived(&mut self, file_id: i32, path: &PathBuf) {
+    pub(super) fn video_file_arrived(&mut self, file_id: i32, path: &std::path::Path) {
         for list in self.chat.messages.values_mut() {
             for m in list.iter_mut() {
                 if m.video_file_id == Some(file_id) {
-                    m.video_path = Some(path.clone());
+                    m.video_path = Some(path.to_path_buf());
                 }
             }
         }
@@ -646,7 +646,7 @@ impl State {
         if should_start {
             let player = Self::make_video_player(path, self.td_waker.clone());
             if let Some(v) = self.video_overlay.as_mut() {
-                v.file_path = Some(path.clone());
+                v.file_path = Some(path.to_path_buf());
                 v.player = Some(player);
                 v.waiting = false;
                 v.last_playing = true;

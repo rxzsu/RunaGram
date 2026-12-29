@@ -122,7 +122,7 @@ impl State {
 
         self.td = self.accounts[idx].td.clone();
         self.active = idx;
-        let target_ui = std::mem::replace(&mut self.accounts[idx].ui, AccountUi::default());
+        let target_ui = std::mem::take(&mut self.accounts[idx].ui);
         self.restore_active_ui(target_ui);
         self.media.lightbox_path = None;
         self.load_chat_cache_for_active();
@@ -209,8 +209,8 @@ impl State {
                         .round()
                         .clamp(0.0, (self.accounts.len() - 1) as f32)
                         as usize;
-                    if let Some(cur_idx) = self.accounts.iter().position(|a| a.id == id) {
-                        if cur_idx != target_idx {
+                    if let Some(cur_idx) = self.accounts.iter().position(|a| a.id == id)
+                        && cur_idx != target_idx {
                             let step: isize = if target_idx > cur_idx { 1 } else { -1 };
                             let steps = target_idx.abs_diff(cur_idx);
                             for _ in 0..steps {
@@ -218,7 +218,6 @@ impl State {
                             }
                             tx.animated();
                         }
-                    }
                 }
                 self.account_drag = Some(drag);
             }
@@ -408,7 +407,7 @@ impl State {
                 .unwrap_or_else(|| idx.min(self.accounts.len() - 1));
             self.active = target;
             self.td = self.accounts[target].td.clone();
-            let ui = std::mem::replace(&mut self.accounts[target].ui, AccountUi::default());
+            let ui = std::mem::take(&mut self.accounts[target].ui);
             self.restore_active_ui(ui);
             if self.td.is_none() {
                 self.start_client_for_slot(target);

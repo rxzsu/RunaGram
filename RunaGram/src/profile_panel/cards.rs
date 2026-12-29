@@ -18,7 +18,7 @@ pub(super) fn bio_info_card(key: &'static str, label: &str, value: &str, icon: E
                 continue;
             }
             let stripped =
-                tok.trim_end_matches(|c: char| matches!(c, ',' | '.' | ';' | ':' | ')' | ']'));
+                tok.trim_end_matches([',', '.', ';', ':', ')', ']']);
             let trail = &tok[stripped.len()..];
             if stripped.starts_with('@')
                 && stripped.len() > 2

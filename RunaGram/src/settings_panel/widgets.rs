@@ -43,7 +43,6 @@ pub(super) fn icon_tile_bg() -> Color {
 
 /// Settings view rendered in place of the left chat-list pane (Telegram-style),
 /// (root list + detail pages).
-
 pub(super) fn status_line(s: &State, _t: Theme) -> El {
     if s.settings.status.is_empty() {
         el().key("settings-status").size(0.0, 0.0)
@@ -112,7 +111,6 @@ pub(super) fn field(
 }
 
 #[allow(clippy::too_many_arguments)]
-
 pub(super) fn field_h(
     key: &'static str,
     label: &'static str,

@@ -63,7 +63,7 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
                         .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x34))
                         .center()
                         .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
-                            let _ = tx.copy(&copy_addr);
+                            tx.copy(&copy_addr);
                         })
                         .child(
                             text("Копир.")
@@ -178,7 +178,7 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
                             .fill(tg_blue())
                             .center()
                             .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                                let _ = tx.copy(&copy_addr_dep);
+                                tx.copy(&copy_addr_dep);
                                 s.settings.wallet_send_status =
                                     "Адрес скопирован в буфер обмена".into();
                             })
@@ -379,7 +379,7 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
                                     .fill(tg_blue().alpha(0.25))
                                     .center()
                                     .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                                        let _ = tx.copy(&copy_seed);
+                                        tx.copy(&copy_seed);
                                         s.settings.wallet_send_status =
                                             "Seed-фраза скопирована".into();
                                     })
@@ -484,7 +484,7 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
                             .hover(Color::srgba_u8(0x28, 0x2D, 0x3A, 0xF0))
                             .center_y()
                             .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
-                                let _ = tx.copy(&addr_copy);
+                                tx.copy(&addr_copy);
                             })
                             .child(thumb)
                             .child(

@@ -122,7 +122,7 @@ pub fn gram_card_modal(s: &State, t: Theme) -> El {
                                 .center()
                                 .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                                     s.profile.chat_status = "Адрес TON скопирован".into();
-                                    let _ = tx.copy(&addr_copy);
+                                    tx.copy(&addr_copy);
                                 })
                                 .child(
                                     text("⊞")

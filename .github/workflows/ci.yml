@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RUNE_COMMIT: "7b217d54cca7c8400a1a4bd5dfc14d3202b63e4f"
+  RUNE_COMMIT: "f45386f510abf1170067e6b4b049f42dd77fbc7c"
   TDLIB_REPO: "rxzsu/tdjson-builds"
   CARGO_TERM_COLOR: always
 
@@ -54,6 +54,8 @@ jobs:
 
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Cargo
         uses: actions/cache@v6
@@ -67,10 +69,15 @@ jobs:
             cargo-windows-${{ env.RUNE_COMMIT }}-
             cargo-windows-
 
-      - name: Cargo check
+      - name: Cargo check (deps quiet)
         env:
           RUSTFLAGS: "-Awarnings"
         run: cargo check --manifest-path RunaGram/Cargo.toml --quiet
+
+      - name: Clippy on RunaGram (vendor warnings silenced, ours strict)
+        env:
+          RUSTFLAGS: "-Awarnings"
+        run: cargo clippy --no-deps --manifest-path RunaGram/Cargo.toml -- -D warnings
 
   release:
     name: Release Windows x64
@@ -103,6 +110,8 @@ jobs:
 
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Cargo (release)
         uses: actions/cache@v6

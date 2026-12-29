@@ -43,6 +43,7 @@ pub fn message_context_menu(s: &State, t: Theme) -> El {
         );
     }
 
+    #[allow(clippy::type_complexity)]
     let menu_item = |key: String, label: &'static str, color: Color, on_press: Box<dyn Fn(&mut State, &mut rune::Tx)>| {
         row()
             .key(key)
@@ -98,7 +99,7 @@ pub fn message_context_menu(s: &State, t: Theme) -> El {
             "Копировать",
             t.text,
             Box::new(move |_s: &mut State, tx: &mut rune::Tx| {
-                let _ = tx.copy(&c_text);
+                tx.copy(&c_text);
             }),
         ));
         if msg_id > 0 {

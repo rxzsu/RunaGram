@@ -92,7 +92,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
     );
     let header_meta = if let Some((sub, accent)) = status_info {
         let sub_el = if is_typing_header {
-            let clean = sub.trim_end_matches(|c: char| c == '…' || c == '.').to_string();
+            let clean = sub.trim_end_matches(['…', '.']).to_string();
             row()
                 .gap(4.0)
                 .center_y()

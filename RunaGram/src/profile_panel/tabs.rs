@@ -1,6 +1,6 @@
 use super::*;
 
-fn tab_messages<'a>(s: &'a State, chat_id: i64, tab: ProfileTab) -> Vec<&'a ChatMessage> {
+fn tab_messages(s: &State, chat_id: i64, tab: ProfileTab) -> Vec<&ChatMessage> {
     if let Some(items) = s.profile.profile_tab_items.get(&(chat_id, tab))
         && !items.is_empty()
     {

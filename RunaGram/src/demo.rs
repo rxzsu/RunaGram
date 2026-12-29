@@ -4,7 +4,8 @@
 use crate::state::{Screen, SettingsTab, State};
 use crate::tdlib::{ProfileTab, ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, MeProfile, ReactionInfo};
 
-pub const SCENES: &[(&str, fn(&mut State))] = &[
+pub type SceneFn = fn(&mut State);
+pub const SCENES: &[(&str, SceneFn)] = &[
     ("auth", auth_scene),
     ("chats", demo_chats),
     ("search", search_scene),

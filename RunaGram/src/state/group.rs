@@ -31,14 +31,13 @@ impl State {
         }
         if let Some(td) = &self.td {
             td.get_chat(chat_id);
-            if let Some(c) = self.sidebar.chats.get(&chat_id) {
-                if let Some(sgid) = c.supergroup_id {
+            if let Some(c) = self.sidebar.chats.get(&chat_id)
+                && let Some(sgid) = c.supergroup_id {
                     td.get_supergroup(sgid);
                     if !self.profile.group_members.contains_key(&chat_id) {
                         td.get_supergroup_members(chat_id, sgid, 50);
                     }
                 }
-            }
         }
     }
 

@@ -350,6 +350,7 @@ pub struct MediaState {
     pub inline_videos: HashMap<i64, rune::Player>,
     pub active_voice: Option<(i64, i64, rune::AudioClipPlayer)>,
     pub pending_voice_play: Option<(i64, i64, i32)>,
+    #[allow(clippy::type_complexity)]
     pub voice_decode: Option<(
         i64,
         i64,

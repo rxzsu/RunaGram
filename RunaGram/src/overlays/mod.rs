@@ -5,7 +5,6 @@ use rune::{
     BackdropBlur, Color, Drag, El, LineCap, Phase, Shape, SurfaceFit, TextStyle, Transition,
     VectorFit, col, el, lottie_fit, row, text,
 };
-use std::path::PathBuf;
 
 mod context_menu;
 mod lightbox;

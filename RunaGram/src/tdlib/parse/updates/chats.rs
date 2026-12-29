@@ -597,7 +597,7 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 .and_then(|v| v.as_str())
                 .and_then(|s| s.strip_prefix("pin:"))
                 .and_then(|s| s.parse::<i64>().ok())
-                && let Some(msg) = parse_message(&val) {
+                && let Some(msg) = parse_message(val) {
                     events.push(TdEvent::PinnedMessage {
                         chat_id,
                         message: msg,

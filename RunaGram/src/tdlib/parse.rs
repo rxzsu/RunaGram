@@ -266,6 +266,7 @@ pub(super) fn extract_td_file(file: &Value) -> (Option<i32>, Option<PathBuf>, Op
     (file_id, path, size)
 }
 
+#[allow(clippy::type_complexity)]
 pub(super) fn extract_message_media(
     msg: &Value,
 ) -> (

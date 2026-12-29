@@ -502,6 +502,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             .and_then(|u| u.ton_wallet_address.clone())
             .unwrap_or_default();
         let share_uname = username.to_string();
+        #[allow(clippy::type_complexity)]
         let menu_item = |key: &'static str, label: String, color: Color, on_press: Box<dyn Fn(&mut State, &mut rune::Tx)>| {
             row()
                 .key(key)
@@ -549,7 +550,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                         } else {
                             format!("https://t.me/{share_uname}")
                         };
-                        let _ = tx.copy(link);
+                        tx.copy(link);
                         s.toast("Ссылка на контакт скопирована".into());
                     }),
                 ))

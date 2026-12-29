@@ -420,7 +420,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
         );
     }
     if let Some(action) = &typing {
-        let label = action.trim_end_matches(|c: char| c == '…' || c == '.');
+        let label = action.trim_end_matches(['…', '.']);
         preview_row = preview_row.child(
             row()
                 .grow(1.0)
@@ -753,10 +753,10 @@ fn lock_icon(color: Color) -> El {
 }
 
 /// Custom emoji pixels (animated `.tgs` raster or static decoded image) for `custom_emoji_id`.
-fn custom_emoji_pixels<'a>(
-    s: &'a State,
+fn custom_emoji_pixels(
+    s: &State,
     custom_emoji_id: i64,
-) -> Option<&'a rune::Pixels> {
+) -> Option<&rune::Pixels> {
     let p = s.media.custom_emoji_paths.get(&custom_emoji_id)?;
     s.media
         .emoji_anims

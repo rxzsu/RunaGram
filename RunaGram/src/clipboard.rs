@@ -164,7 +164,7 @@ fn encode_dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
             let b = row[x * bpp];
             let g = row[x * bpp + 1];
             let r = row[x * bpp + 2];
-            let a = if bpp == 4 { 255 } else { 255 };
+            let a = 255u8;
             raw.extend_from_slice(&[r, g, b, a]);
         }
     }

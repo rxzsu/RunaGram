@@ -1,5 +1,6 @@
 use super::*;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn chat_extra_sections(
     s: &State,
     t: Theme,

@@ -282,14 +282,13 @@ impl State {
                 self.chat.voice_error = voice_error_text(&msg);
                 return (true, false);
             }
-            rune::RecorderState::Interrupted(msg) => {
-                if self.chat.voice_error.is_empty() {
+            rune::RecorderState::Interrupted(msg)
+                if self.chat.voice_error.is_empty() => {
                     self.chat.voice_error = format!(
                         "Запись прервана: {msg}. Нажмите «Отправить», чтобы сохранить её."
                     );
                     return (true, true);
                 }
-            }
             _ => {}
         }
         let Some(rec) = self.chat.voice_rec.as_mut() else {

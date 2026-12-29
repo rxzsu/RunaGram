@@ -312,7 +312,7 @@ impl ChatPermissions {
         d
     }
 
-    pub fn to_json(&self) -> serde_json::Value {
+    pub fn to_json(self) -> serde_json::Value {
         serde_json::json!({
             "@type": "chatPermissions",
             "can_send_basic_messages": self.can_send_basic_messages,

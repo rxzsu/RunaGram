@@ -1,6 +1,6 @@
 use super::*;
 
-pub fn photo_lightbox(s: &State, path: &PathBuf) -> El {
+pub fn photo_lightbox(s: &State, path: &std::path::Path) -> El {
     let t = tok::theme(true);
     let image_el = if let Some(decoded) = s.media.images.get(path, false) {
         let (pw, ph) = s.media.images.fit_size(path, 960.0, 620.0);

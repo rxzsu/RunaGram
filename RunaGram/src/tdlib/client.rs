@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code, clippy::too_many_arguments)]
 use super::types::*;
 use crate::paths::{find_resource, resource_dirs};
 use crate::proxy::{ProxySettings, ProxyType};

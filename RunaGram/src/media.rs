@@ -171,9 +171,11 @@ impl LottieStore {
             *g = Some(waker.clone());
         }
         if self.cache.is_none() {
-            let mut cfg = LottieCacheConfig::default();
-            cfg.max_entries = 24;
-            cfg.max_bytes = 24 * 1024 * 1024;
+            let mut cfg = LottieCacheConfig {
+                max_entries: 24,
+                max_bytes: 24 * 1024 * 1024,
+                ..Default::default()
+            };
             cfg.limits.lottie.max_total_vertices = GIFT_MAX_TOTAL_VERTICES;
             self.cache = Some(LottieCache::with_config(waker, cfg));
         }
@@ -686,7 +688,7 @@ impl EmojiAnimStore {
 
 /// tiny-skia produces premultiplied RGBA; Rune's `Pixels::set` expects straight alpha.
 fn unpremultiply_rgba(px: &mut [u8]) {
-    for p in px.chunks_exact_mut(4) {
+    for p in px.as_chunks_mut::<4>().0 {
         let a = p[3] as u32;
         if a == 0 {
             p[0] = 0;
@@ -728,6 +730,7 @@ fn raster_worker(
     let start = std::time::Instant::now();
 
     // Fast path: the whole loop is already cached — skip file read/parse/prepare.
+    #[allow(clippy::type_complexity)]
     let complete: Option<(Vec<Option<Arc<[u8]>>>, (u32, u32))> = {
         let g = entry.lock().unwrap_or_else(|e| e.into_inner());
         match &*g {
@@ -862,7 +865,7 @@ fn raster_worker(
                 .clamp(in_point, (out_point - 0.001).max(in_point));
             match renderer.render(frame, &mut u32_buf, w, h, render_opts) {
                 Ok(()) => {
-                    for (dst, px) in rgba_scratch.chunks_exact_mut(4).zip(&u32_buf) {
+                    for (dst, px) in rgba_scratch.as_chunks_mut::<4>().0.iter_mut().zip(&u32_buf) {
                         dst.copy_from_slice(&px.to_le_bytes());
                     }
                     unpremultiply_rgba(&mut rgba_scratch);

@@ -53,7 +53,7 @@ pub fn message_bubble_block(
                 .map(|c| c.iter().collect::<String>())
                 .collect();
             if chunks.len() > 6 {
-                let mid = (chunks.len() + 1) / 2;
+                let mid = chunks.len().div_ceil(2);
                 format!("{}\n{}", chunks[..mid].join(" "), chunks[mid..].join(" "))
             } else {
                 chunks.join(" ")
@@ -106,7 +106,7 @@ pub fn message_bubble_block(
             .press_scale(0.97)
             .motion(motion::SNAPPY)
             .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                let _ = tx.copy(&copy_addr);
+                tx.copy(&copy_addr);
                 s.toast("Адрес кошелька скопирован".into());
             })
             // Subtle metallic sheen highlight circle in top-left.
@@ -1380,7 +1380,7 @@ pub fn message_bubble_block(
                                         .radius(4.0)
                                         .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x18))
                                         .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
-                                            let _ = tx.copy(&copy_code);
+                                            tx.copy(&copy_code);
                                         })
                                         .child(
                                             text("</>")
