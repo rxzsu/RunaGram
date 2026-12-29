@@ -136,15 +136,26 @@ RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 - [x] Запись и отправка голосовых (#19): микрофон в композере, M4A/AAC через `rune::Recorder`, waveform, `inputMessageVoiceNote`
 - [x] Обработка ошибок сети, прокси и TDLib (#10): статус-баннеры и ретраи, переключение прокси без перезапуска, понятные ошибки сохранения, редакция секретов в логах
 - [x] Рефакторинг крупных модулей (#18): `overlays`, `settings_panel`, `profile_panel` и `tdlib/parse/updates` разбиты на подмодули; данные мигрируют `TelegGo` → `RunaGram` (`%APPDATA%\RunaGram`, env `RUNAGRAM_*` с фолбэком на `TELEGGO_*`)
+- [x] Форум-топики: отдельная колонка тем, кастомные эмодзи-иконки, поиск, создание тем и отправка в `topic_id`
+- [x] Повседневные фичи: черновики (`setChatDraftMessage`), ПКМ-меню чата (закреп, звук, непрочитанное, архив, очистка/удаление), архив чатов (`chatListArchive`), контакты (`getContacts`/`addContact`/`removeContacts`), ссылки на сообщения (`getMessageLink`), отправка альбомом (`sendMessageAlbum`), отложенные сообщения (`getChatScheduledMessages` + `messageSchedulingStateSendAtDate`), автоподгрузка старой истории при скролле
+- [x] Профиль, звёзды и Gram: меню «Ещё» (автоудаление, блок, секретный чат, защита от копирования, отправка в кошелёк), карточка перевода `messageTonWalletTransfer` (гранёный кристалл, адрес по 4 символа), экран «Мои звёзды» (`updateOwnedStarCount`, `getStarTransactions`, `getStarSubscriptions`), `updateOwnedGramCount` и запрос seed-фразы `getTonWalletSecretPhrase`
+- [x] Настройки TDLib (#7): уведомления о реакциях и опросах (`reactionNotificationSettings`), акцент профиля (`setProfileAccentColor`), язык TDLib (`getLocalizationTargetInfo` / `language_pack_id`)
+- [x] Обновлён `vendor/rune` до `f45386f5` (+115 коммитов: D3D12 zero-copy видео на Windows, scroll/focus фиксы) и добавлена опциональная ленивая фича `miniapps` (`wry 0.57` + `tao 0.34`)
 
 ### Следующие цели
+- [ ] **Реальная подпись переводов Gram (`WalletTg`):** pure-Rust `SignedRequest<T>` (`seqno` + `subwalletId` + `Ed25519` BOC) для `sendTonWalletTransfer`, резервная копия (`enableTonWalletBackup`) и стейкинг (`getTonWalletStakeTransaction`)
+- [ ] **Опросы и чек-листы:** создание/голосование (`inputMessagePoll`, `setPollAnswer`, `stopPoll`), чек-листы (`inputMessageChecklist`)
+- [ ] **Перевод и расшифровка голоса:** `translateText` / `translateMessageText`, `recognizeSpeech` (Premium / `can_recognize_speech`)
+- [ ] **Истории (Stories):** просмотр и публикация (`getChatActiveStories`, `getStory`, `postStory`), платные комментарии/реакции
+- [ ] **Подарки (отправка / продажа / улучшение):** `getAvailableGifts`, `sendGift`, `sellGift`, `upgradeGift` и аукционы/минтинг (Layer 238: `mintGift`, `getGiftMintingUrl`)
+- [ ] **Звонки и голосовые чаты:** `createCall` / `acceptCall`, `createGroupCall`
+- [ ] **Управление папками и тегами Избранного:** `createChatFolder` / `editChatFolder`, `getSavedMessagesTags` / `getSavedMessagesTopicHistory`
+- [ ] **Прочие вложения:** геолокация (`inputMessageLocation`), карточка контакта (`inputMessageContact`), дайс (`inputMessageDice`)
+- [ ] **Новое из Layer 238:** Passkeys-авторизация, суммаризация/AI-тон сообщений, бот-форумы и живые черновики ботов, `audio_search_bot_username`
 - [ ] **Оптимизация idle-отрисовки (#22):** `wake_after` для спойлеров и видео, без предупреждений `idle window still drawing`
 - [ ] **Оптимизация скролла и рендера сообщений (#5):** виртуализация длинных чатов, батчинг обновлений в `poll`
-- [ ] **Остаток настроек по TDLib (#7):** язык TDLib, закрытые друзья, уведомления о реакциях, акцент профиля
 - [ ] **Релиз 1.0 (#9):** версия 1.0.0 в `Cargo.toml` и UI, changelog
 - [ ] **Автотесты и headless-сценарии (#8):** unit-тесты аккаунтов/настроек, `--script`-сценарии в CI
-- [ ] **Документация и скриншоты (#11):** заметка про отличия от TelegGo и коммит Rune, инструкция по тестам
-- [ ] **Rune retained-paint (#3):** обновить `vendor/rune` до коммита с фиксами paint keep, проверить отсутствие debug-ассертов
 
 ## Безопасность
 
