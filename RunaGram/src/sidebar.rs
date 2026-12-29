@@ -1,6 +1,6 @@
 use crate::bubble::tg_checkmarks;
 use crate::format;
-use crate::state::{ChatFilter, SettingsTab, State, tg_blue};
+use crate::state::{ChatFilter, State, tg_blue};
 use crate::tdlib::ConnectionStatus;
 use rune::tok::{self, Theme, motion, radius, type_};
 use rune::{
@@ -9,11 +9,6 @@ use rune::{
 };
 
 pub fn sidebar(s: &State, t: Theme) -> El {
-    if let Some(chat_id) = s.chat.selected_chat
-        && s.sidebar.chats.get(&chat_id).is_some_and(|c| c.is_forum)
-    {
-        return forum_topics_sidebar(s, t, chat_id);
-    }
     let chat_list = if s.sidebar.chat_order.is_empty() {
         col().key("chat-list-empty").w_full().center().py(24.0).child(
             text("Нет чатов в этой папке")
@@ -586,25 +581,6 @@ fn folder_pill(active: ChatFilter, kind: ChatFilter, label: &str, t: Theme) -> E
         .on_press(move |s: &mut State| s.set_chat_filter(kind))
 }
 
-/// TDLib `forumTopicIcon.color` is an RGB integer; fall back to a stable palette when it is 0.
-fn topic_icon_color(color: i32, id: i32) -> Color {
-    if color > 0 {
-        let r = ((color >> 16) & 0xFF) as u8;
-        let g = ((color >> 8) & 0xFF) as u8;
-        let b = (color & 0xFF) as u8;
-        return Color::srgb_u8(r, g, b);
-    }
-    match id.rem_euclid(7) {
-        0 => Color::srgb_u8(0x2A, 0xAB, 0xEE),
-        1 => Color::srgb_u8(0xE0, 0x52, 0x4A),
-        2 => Color::srgb_u8(0xE5, 0x8A, 0x2A),
-        3 => Color::srgb_u8(0x8B, 0x5C, 0xF6),
-        4 => Color::srgb_u8(0x3B, 0xA5, 0x5D),
-        5 => Color::srgb_u8(0x2A, 0xA8, 0xC4),
-        _ => Color::srgb_u8(0xD6, 0x4D, 0x8A),
-    }
-}
-
 /// Telegram uses the first emoji in a topic title as its icon when no custom emoji is set.
 fn topic_fallback_emoji(name: &str) -> &'static str {
     for ch in name.chars() {
@@ -642,14 +618,67 @@ fn lock_icon(color: Color) -> El {
     el().size(13.0, 14.0).shape(s)
 }
 
+/// Custom emoji pixels (animated `.tgs` raster or static decoded image) for `custom_emoji_id`.
+fn custom_emoji_pixels<'a>(
+    s: &'a State,
+    custom_emoji_id: i64,
+) -> Option<&'a rune::Pixels> {
+    let p = s.media.custom_emoji_paths.get(&custom_emoji_id)?;
+    s.media
+        .emoji_anims
+        .pixels(p)
+        .or_else(|| s.media.images.get(p, false).map(|d| &d.pixels))
+}
+
+/// Single-line topic preview with blue sender name and inline custom emoji images.
+fn forum_topic_preview(s: &State, t: Theme, topic: &crate::tdlib::ForumTopicItem) -> El {
+    let sender = if topic.last_message_outgoing {
+        "Вы".to_string()
+    } else {
+        topic
+            .last_message_sender_id
+            .and_then(|uid| s.profile.user_names.get(&uid))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let prefix = if sender.is_empty() {
+        String::new()
+    } else {
+        format!("{sender}: ")
+    };
+    let raw = topic.last_message.as_str();
+    let display = format!("{prefix}{raw}");
+    let mut spans = Vec::new();
+    if !prefix.is_empty() {
+        spans.push(rune::Span::new(0, prefix.len()).color(tg_blue()));
+    }
+    let mut el = rune::rich(display.clone(), spans)
+        .font(TextStyle::new(12.0, 400.0))
+        .color(t.text_secondary)
+        .truncate();
+    for ent in &topic.last_message_entities {
+        if let crate::tdlib::EntityKind::CustomEmoji(ce_id) = ent.kind
+            && let Some(px) = custom_emoji_pixels(s, ce_id)
+        {
+            let start = prefix.len() + crate::markdown::utf16_to_utf8_offset(raw, ent.offset);
+            let end = prefix.len() + crate::markdown::utf16_to_utf8_offset(raw, ent.offset + ent.length);
+            if end > start && end <= display.len() {
+                el = el.inline_image(
+                    start..end,
+                    rune::InlineImage::new(px.clone(), 15.0, 12.0, 2.5),
+                );
+            }
+        }
+    }
+    el
+}
+
 fn forum_topic_row(s: &State, t: Theme, chat_id: i64, topic: &crate::tdlib::ForumTopicItem) -> El {
     let selected = s.forum.active_topic == Some(topic.id);
-    let color = topic_icon_color(topic.icon_color, topic.id);
     let icon = if topic.icon_emoji_id != 0
-        && let Some(p) = s.media.custom_emoji_paths.get(&topic.icon_emoji_id)
-        && let Some(dec) = s.media.images.get(p, false).or_else(|| s.media.images.get(p, true))
+        && let Some(px) = custom_emoji_pixels(s, topic.icon_emoji_id)
     {
-        el().size(23.0, 23.0).pixels_fit(&dec.pixels, SurfaceFit::Fit)
+        el().size(23.0, 23.0).pixels_fit(px, SurfaceFit::Fit)
     } else {
         let emoji = if topic.is_general {
             "💬"
@@ -657,30 +686,21 @@ fn forum_topic_row(s: &State, t: Theme, chat_id: i64, topic: &crate::tdlib::Foru
             topic_fallback_emoji(&topic.name)
         };
         if emoji == "💬" {
-            el().size(21.0, 21.0).shape(
+            el().size(20.0, 20.0).shape(
                 Shape::new()
-                    .stroke_svg("M3.0 4.5 L18.0 4.5 L18.0 14.5 L9.5 14.5 L5.0 18.0 L5.0 14.5 L3.0 14.5 Z", 1.7, LineCap::Round, Color::WHITE)
-                    .stroke_svg("M6.5 8.0 L14.5 8.0", 1.5, LineCap::Round, Color::WHITE)
-                    .stroke_svg("M6.5 11.0 L12.0 11.0", 1.5, LineCap::Round, Color::WHITE),
+                    .stroke_svg("M3.0 4.5 L18.0 4.5 L18.0 14.5 L9.5 14.5 L5.0 18.0 L5.0 14.5 L3.0 14.5 Z", 1.6, LineCap::Round, t.text_secondary)
+                    .stroke_svg("M6.5 8.0 L14.5 8.0", 1.4, LineCap::Round, t.text_secondary)
+                    .stroke_svg("M6.5 11.0 L12.0 11.0", 1.4, LineCap::Round, t.text_secondary),
             )
         } else {
             text(emoji)
-                .font(TextStyle::new(19.0, 400.0))
-                .color(Color::WHITE)
+                .font(TextStyle::new(18.0, 400.0))
+                .color(t.text_secondary)
         }
     };
-    let avatar = el()
-        .size(40.0, 40.0)
-        .radius(20.0)
-        .fill(color.alpha(if selected { 1.0 } else { 0.88 }))
-        .border(1.0, Color::WHITE.alpha(0.12))
-        .center()
-        .child(icon);
+    let avatar = el().size(28.0, 28.0).center().child(icon);
     let time_label = format::format_chat_time(topic.last_message_date);
     let mut title_row = row().w_full().center_y().gap(4.0);
-    if topic.is_pinned {
-        title_row = title_row.child(pin_icon(t.text_secondary.alpha(0.85)));
-    }
     title_row = title_row.child(
         text(topic.name.clone())
             .font(TextStyle::new(13.5, 600.0))
@@ -706,13 +726,11 @@ fn forum_topic_row(s: &State, t: Theme, chat_id: i64, topic: &crate::tdlib::Foru
         preview_row = preview_row.child(tg_checkmarks(true, tg_blue().alpha(0.85)));
     }
     preview_row = preview_row.child(
-        el().grow(1.0).shrink().min_w(0.0).child(
-            text(topic.last_message.clone())
-                .font(TextStyle::new(12.0, 400.0))
-                .color(t.text_secondary)
-                .truncate(),
-        ),
+        el().grow(1.0).shrink().min_w(0.0).child(forum_topic_preview(s, t, topic)),
     );
+    if topic.is_pinned {
+        preview_row = preview_row.child(pin_icon(t.text_secondary.alpha(0.8)));
+    }
     if topic.unread_mention_count > 0 {
         preview_row = preview_row.child(
             el().size(18.0, 18.0)
@@ -754,7 +772,7 @@ fn forum_topic_row(s: &State, t: Theme, chat_id: i64, topic: &crate::tdlib::Foru
         .label(topic.name.clone())
         .w_full()
         .h(58.0)
-        .gap(10.0)
+        .gap(8.0)
         .px(8.0)
         .radius(12.0)
         .fill(if selected {
@@ -782,7 +800,7 @@ fn forum_topic_row(s: &State, t: Theme, chat_id: i64, topic: &crate::tdlib::Foru
         )
 }
 
-fn forum_topics_sidebar(s: &State, t: Theme, chat_id: i64) -> El {
+pub fn forum_topics_panel(s: &State, t: Theme, chat_id: i64) -> El {
     let chat = s.sidebar.chats.get(&chat_id);
     let title = chat.map(|c| c.title.clone()).unwrap_or_else(|| "Форум".into());
     let members = s
@@ -799,7 +817,7 @@ fn forum_topics_sidebar(s: &State, t: Theme, chat_id: i64) -> El {
     let back_btn = el()
         .key("forum-back-btn")
         .role("button")
-        .label("К списку чатов")
+        .label("Закрыть форум")
         .size(32.0, 32.0)
         .radius(16.0)
         .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))

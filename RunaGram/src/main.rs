@@ -68,7 +68,20 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                             .color(t.text_secondary),
                     )
             };
-            row().w_full().h_full().fill(t.bg).child(side).child(pane)
+            let topics = if !s.settings.open
+                && !s.profile.open
+                && let Some(chat_id) = s.chat.selected_chat
+                && s.is_forum_chat(chat_id)
+            {
+                Some(sidebar::forum_topics_panel(s, t, chat_id))
+            } else {
+                None
+            };
+            let mut root = row().w_full().h_full().fill(t.bg).child(side);
+            if let Some(topics) = topics {
+                root = root.child(topics);
+            }
+            root.child(pane)
         }
     };
     let mut body_stack = el()

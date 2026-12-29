@@ -680,15 +680,27 @@ fn parse_forum_topic(val: &Value, chat_id: i64) -> Option<ForumTopicItem> {
         .and_then(|i| i.get("custom_emoji_id"))
         .and_then(parse_json_i64)
         .unwrap_or(0);
-    let (last_message, last_message_date, last_message_outgoing) = val
-        .get("last_message")
-        .filter(|v| v.is_object())
+    let last_msg = val.get("last_message").filter(|v| v.is_object());
+    let (last_message, last_message_date, last_message_outgoing) = last_msg
         .map(|lm| {
             (
                 extract_message_preview(lm),
                 lm.get("date").and_then(|v| v.as_i64()).unwrap_or(0),
                 lm.get("is_outgoing").and_then(|v| v.as_bool()).unwrap_or(false),
             )
+        })
+        .unwrap_or_default();
+    let last_message_sender_id = last_msg
+        .and_then(|lm| lm.get("sender_id"))
+        .filter(|s| s.get("@type").and_then(|v| v.as_str()) == Some("messageSenderUser"))
+        .and_then(|s| s.get("user_id"))
+        .and_then(parse_json_i64);
+    let last_message_entities = last_msg
+        .map(|lm| {
+            extract_message_entities(lm)
+                .into_iter()
+                .filter(|e| matches!(e.kind, crate::tdlib::EntityKind::CustomEmoji(_)))
+                .collect()
         })
         .unwrap_or_default();
     let notif = ChatNotif::from_json(val.get("notification_settings").unwrap_or(&Value::Null));
@@ -724,5 +736,7 @@ fn parse_forum_topic(val: &Value, chat_id: i64) -> Option<ForumTopicItem> {
         last_message,
         last_message_date,
         last_message_outgoing,
+        last_message_sender_id,
+        last_message_entities,
     })
 }

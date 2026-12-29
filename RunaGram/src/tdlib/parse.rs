@@ -739,7 +739,7 @@ fn extract_link_preview(msg: &Value) -> Option<LinkPreviewInfo> {
     })
 }
 
-fn extract_message_entities(msg: &Value) -> Vec<TextEntity> {
+pub(super) fn extract_message_entities(msg: &Value) -> Vec<TextEntity> {
     let Some(content) = msg.get("content") else {
         return Vec::new();
     };

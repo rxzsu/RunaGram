@@ -73,6 +73,39 @@ impl State {
         }
     }
 
+    /// Downloads custom emoji images needed by forum topic icons and previews.
+    pub fn request_custom_emojis(&mut self, ids: impl IntoIterator<Item = i64>) {
+        let mut need = Vec::new();
+        for id in ids {
+            if id != 0
+                && !self.media.custom_emoji_paths.contains_key(&id)
+                && self.media.custom_emoji_requested.insert(id)
+            {
+                need.push(id);
+            }
+        }
+        if !need.is_empty()
+            && let Some(td) = &self.td
+        {
+            td.get_custom_emoji_stickers(need);
+        }
+    }
+
+    pub fn request_topic_emojis(&mut self, topics: &[crate::tdlib::ForumTopicItem]) {
+        let ids: Vec<i64> = topics
+            .iter()
+            .flat_map(|t| {
+                std::iter::once(t.icon_emoji_id).chain(t.last_message_entities.iter().filter_map(|e| {
+                    match e.kind {
+                        crate::tdlib::EntityKind::CustomEmoji(id) => Some(id),
+                        _ => None,
+                    }
+                }))
+            })
+            .collect();
+        self.request_custom_emojis(ids);
+    }
+
     pub fn create_forum_topic_submit(&mut self) {
         let name = self.forum.new_topic_name.text.trim().to_string();
         let Some(chat_id) = self.chat.selected_chat else {

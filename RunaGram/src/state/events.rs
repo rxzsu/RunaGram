@@ -1258,6 +1258,9 @@ impl State {
                             .then_with(|| b.order.cmp(&a.order))
                     });
                 }
+                if let Some(list) = self.forum.topics.get(&chat_id).cloned() {
+                    self.request_topic_emojis(&list);
+                }
             }
             TdEvent::ForumTopicInfoUpdated {
                 chat_id,
@@ -1274,6 +1277,9 @@ impl State {
                     }
                     t.icon_color = icon_color;
                     t.icon_emoji_id = icon_emoji_id;
+                }
+                if icon_emoji_id != 0 {
+                    self.request_custom_emojis([icon_emoji_id]);
                 }
                 if self.forum.active_topic == Some(topic_id) && !name.is_empty() {
                     self.forum.active_topic_name = name;
@@ -1302,12 +1308,19 @@ impl State {
             }
             TdEvent::ForumTopicCreated { topic } => {
                 let chat_id = topic.chat_id;
+                let emoji_ids: Vec<i64> = std::iter::once(topic.icon_emoji_id)
+                    .chain(topic.last_message_entities.iter().filter_map(|e| match e.kind {
+                        crate::tdlib::EntityKind::CustomEmoji(id) => Some(id),
+                        _ => None,
+                    }))
+                    .collect();
                 let list = self.forum.topics.entry(chat_id).or_default();
                 if let Some(existing) = list.iter_mut().find(|x| x.id == topic.id) {
                     *existing = topic;
                 } else {
                     list.push(topic);
                 }
+                self.request_custom_emojis(emoji_ids);
                 self.forum.status.clear();
             }
             TdEvent::Error(err) => {

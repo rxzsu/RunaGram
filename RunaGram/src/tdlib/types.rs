@@ -697,6 +697,10 @@ pub struct ForumTopicItem {
     pub last_message: String,
     pub last_message_date: i64,
     pub last_message_outgoing: bool,
+    /// Sender user id of the last message when known (for "Name: text" topic previews).
+    pub last_message_sender_id: Option<i64>,
+    /// Entities of the last message text (used to render inline custom emoji in previews).
+    pub last_message_entities: Vec<TextEntity>,
 }
 
 #[derive(Debug, Clone)]
