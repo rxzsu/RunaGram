@@ -19,8 +19,12 @@ mod wallet;
 mod playlist;
 mod rating;
 mod gram;
+mod contacts;
+mod scheduled;
 
-pub use self::context_menu::{message_context_menu, forward_modal};
+pub use self::context_menu::{message_context_menu, chat_context_menu, forward_modal};
+pub use self::contacts::contacts_modal;
+pub use self::scheduled::{scheduled_modal, status_toast_pill};
 pub use self::lightbox::{photo_lightbox};
 pub use self::gift::{gift_modal};
 pub use self::accounts::{account_switcher};

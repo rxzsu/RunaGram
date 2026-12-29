@@ -4,12 +4,15 @@ use rune::Tx;
 
 impl State {
     pub fn select_chat(&mut self, chat_id: i64) {
+        // Persist draft for the previously open chat before switching.
+        self.flush_draft_for_current();
         if self.chat.voice_rec.is_some() {
             self.cancel_voice_recording();
         }
         self.chat.voice_error.clear();
         self.chat.selected_chat = Some(chat_id);
         self.chat.selected_msg = None;
+        self.chat.scheduled_open = false;
         self.profile.open = false;
         self.profile.selected_gift = None;
         self.profile.rating_modal_open = false;
@@ -22,6 +25,14 @@ impl State {
         self.media.lottie.trim_unused();
         self.chat.reply_to = None;
         self.chat.editing = None;
+        let draft = self
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .map(|c| c.draft_text.clone())
+            .unwrap_or_default();
+        self.chat.composer = TextEdit::new(draft.clone());
+        self.chat.last_draft_sent.insert(chat_id, draft);
         self.chat.chat_search_open = false;
         self.chat.chat_search_matches.clear();
         self.chat.chat_search_index = 0;
@@ -304,6 +315,20 @@ impl State {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         let topic_id = self.active_topic_for(chat_id);
+        let all_media = paths.len() >= 2
+            && paths.iter().all(|p| {
+                let l = p.to_string_lossy().to_lowercase();
+                l.ends_with(".png")
+                    || l.ends_with(".jpg")
+                    || l.ends_with(".jpeg")
+                    || l.ends_with(".webp")
+                    || l.ends_with(".bmp")
+                    || l.ends_with(".mp4")
+                    || l.ends_with(".mov")
+                    || l.ends_with(".mkv")
+                    || l.ends_with(".webm")
+            });
+        let album_paths = if all_media { Some(paths.clone()) } else { None };
         let mut last_temp_id = None;
         for (idx, path) in paths.into_iter().enumerate() {
             let cap = if idx == 0 { caption.as_str() } else { "" };
@@ -373,9 +398,16 @@ impl State {
                 gift_info: None,
                 forward_origin: None,
             });
-            if let Some(td) = &self.td {
+            if album_paths.is_none()
+                && let Some(td) = &self.td
+            {
                 td.send_file_message(chat_id, topic_id, &path_str, cap);
             }
+        }
+        if let Some(ap) = album_paths
+            && let Some(td) = &self.td
+        {
+            td.send_media_album(chat_id, &ap, &caption, None, topic_id);
         }
         if let Some(tid) = last_temp_id {
             tx.scroll_to_bottom("messages");
@@ -458,6 +490,11 @@ impl State {
                 chat.last_message_id = temp_id;
                 chat.last_message_date = now;
                 chat.last_message_outgoing = true;
+                chat.draft_text.clear();
+            }
+            self.chat.last_draft_sent.insert(chat_id, String::new());
+            if let Some(td) = &self.td {
+                td.set_chat_draft_message(chat_id, topic_id, "");
             }
             tx.scroll_to_bottom("messages");
             tx.launch_rising("composer-input", format!("msg-{temp_id}"), 18.0);
@@ -599,5 +636,254 @@ impl State {
             td.create_private_chat(me_id);
         }
         self.select_chat(me_id);
+    }
+
+    pub fn flush_draft_for_current(&mut self) {
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        if self.chat.editing.is_some() {
+            return;
+        }
+        let text = self.chat.composer.text.trim().to_string();
+        let prev = self.chat.last_draft_sent.get(&chat_id).map(|s| s.as_str()).unwrap_or("");
+        if text == prev {
+            return;
+        }
+        let topic_id = self.active_topic_for(chat_id);
+        if let Some(td) = &self.td {
+            td.set_chat_draft_message(chat_id, topic_id, &text);
+        }
+        if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+            c.draft_text = text.clone();
+            self.sidebar.cache_dirty = true;
+        }
+        self.chat.last_draft_sent.insert(chat_id, text);
+    }
+
+    pub fn toggle_chat_pin(&mut self, chat_id: i64) {
+        let (is_pinned, is_archived) = self
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .map(|c| (c.is_pinned, c.is_archived))
+            .unwrap_or((false, false));
+        let next = !is_pinned;
+        if let Some(td) = &self.td {
+            td.toggle_chat_is_pinned(chat_id, next, is_archived);
+        }
+        if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+            c.is_pinned = next;
+            self.sidebar.cache_dirty = true;
+        }
+        self.rebuild_chat_order();
+    }
+
+    pub fn toggle_chat_unread(&mut self, chat_id: i64) {
+        let (unread_count, marked) = self
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .map(|c| (c.unread_count, c.is_marked_as_unread))
+            .unwrap_or((0, false));
+        if unread_count > 0 || marked {
+            self.mark_chat_read(chat_id);
+            if let Some(td) = &self.td {
+                td.toggle_chat_is_marked_as_unread(chat_id, false);
+            }
+            if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                c.is_marked_as_unread = false;
+                self.sidebar.cache_dirty = true;
+            }
+        } else {
+            if let Some(td) = &self.td {
+                td.toggle_chat_is_marked_as_unread(chat_id, true);
+            }
+            if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                c.is_marked_as_unread = true;
+                self.sidebar.cache_dirty = true;
+            }
+        }
+    }
+
+    pub fn toggle_chat_archive(&mut self, chat_id: i64) {
+        let currently = self
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .is_some_and(|c| c.is_archived);
+        let next = !currently;
+        if let Some(td) = &self.td {
+            td.add_chat_to_list(chat_id, next);
+        }
+        if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+            c.is_archived = next;
+            self.sidebar.cache_dirty = true;
+        }
+        self.rebuild_chat_order();
+    }
+
+    pub fn delete_chat_history_action(&mut self, chat_id: i64, remove_from_list: bool, revoke: bool) {
+        if let Some(td) = &self.td {
+            td.delete_chat_history(chat_id, remove_from_list, revoke);
+        }
+        self.chat.messages.remove(&chat_id);
+        if remove_from_list {
+            self.sidebar.chats.remove(&chat_id);
+            if self.chat.selected_chat == Some(chat_id) {
+                self.chat.selected_chat = None;
+            }
+            self.sidebar.cache_dirty = true;
+            self.rebuild_chat_order();
+        }
+        self.toast(if remove_from_list {
+            "Чат удалён".into()
+        } else {
+            "История очищена".into()
+        });
+    }
+
+    pub fn toggle_archive_view(&mut self) {
+        self.sidebar.show_archive = !self.sidebar.show_archive;
+        if self.sidebar.show_archive {
+            self.sidebar.chat_filter = ChatFilter::All;
+            if !self.sidebar.archive_loaded
+                && let Some(td) = &self.td
+            {
+                td.load_archive_chats(40);
+                self.sidebar.archive_loaded = true;
+            }
+        }
+        self.rebuild_chat_order();
+    }
+
+    pub fn open_contacts(&mut self) {
+        self.contacts.open = true;
+        self.contacts.status.clear();
+        if !self.contacts.loaded
+            && let Some(td) = &self.td
+        {
+            td.get_contacts();
+        }
+    }
+
+    pub fn add_new_contact(&mut self) {
+        let phone = self.contacts.phone_input.text.trim().to_string();
+        let first = self.contacts.first_input.text.trim().to_string();
+        let last = self.contacts.last_input.text.trim().to_string();
+        if phone.is_empty() || first.is_empty() {
+            self.contacts.status = "Введите номер и имя".into();
+            return;
+        }
+        if let Some(td) = &self.td {
+            td.add_contact(0, &phone, &first, &last);
+            td.get_contacts();
+        }
+        self.contacts.status = "Контакт отправлен".into();
+        self.contacts.first_input = TextEdit::new("");
+        self.contacts.last_input = TextEdit::new("");
+    }
+
+    pub fn open_scheduled_messages(&mut self, chat_id: i64) {
+        self.chat.scheduled_open = true;
+        if let Some(td) = &self.td {
+            td.get_chat_scheduled_messages(chat_id);
+        }
+    }
+
+    pub fn schedule_current_message(&mut self, delay_secs: i64) {
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        let text = self.chat.composer.text.trim().to_string();
+        if text.is_empty() {
+            self.toast("Введите текст сообщения для отправки по расписанию".into());
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let send_date = (now + delay_secs) as i32;
+        let reply_id = self.chat.reply_to.as_ref().map(|(id, _)| *id);
+        let topic_id = self.active_topic_for(chat_id);
+        if let Some(td) = &self.td {
+            td.send_text_message_scheduled(chat_id, &text, send_date, reply_id, topic_id);
+            td.set_chat_draft_message(chat_id, topic_id, "");
+            td.get_chat_scheduled_messages(chat_id);
+        }
+        self.chat.composer = TextEdit::new("");
+        self.chat.reply_to = None;
+        self.chat.last_draft_sent.insert(chat_id, String::new());
+        if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+            c.draft_text.clear();
+            c.has_scheduled_messages = true;
+        }
+        self.toast("Сообщение запланировано".into());
+    }
+
+    pub fn request_message_link(&mut self, chat_id: i64, message_id: i64) {
+        if let Some(td) = &self.td {
+            td.get_message_link(chat_id, message_id);
+        }
+        self.toast("Получение ссылки…".into());
+    }
+
+    pub fn toast(&mut self, msg: String) {
+        self.chat.status_toast = Some((msg, std::time::Instant::now()));
+    }
+
+    pub fn cycle_reaction_notif_msg(&mut self) {
+        let mut s = self.settings.reaction_notif;
+        s.message_reaction_source = s.message_reaction_source.next();
+        self.settings.reaction_notif = s;
+        if let Some(td) = &self.td {
+            td.set_reaction_notification_settings(&s);
+        }
+    }
+
+    pub fn cycle_reaction_notif_story(&mut self) {
+        let mut s = self.settings.reaction_notif;
+        s.story_reaction_source = s.story_reaction_source.next();
+        self.settings.reaction_notif = s;
+        if let Some(td) = &self.td {
+            td.set_reaction_notification_settings(&s);
+        }
+    }
+
+    pub fn cycle_reaction_notif_poll(&mut self) {
+        let mut s = self.settings.reaction_notif;
+        s.poll_vote_source = s.poll_vote_source.next();
+        self.settings.reaction_notif = s;
+        if let Some(td) = &self.td {
+            td.set_reaction_notification_settings(&s);
+        }
+    }
+
+    pub fn toggle_reaction_notif_preview(&mut self) {
+        let mut s = self.settings.reaction_notif;
+        s.show_preview = !s.show_preview;
+        self.settings.reaction_notif = s;
+        if let Some(td) = &self.td {
+            td.set_reaction_notification_settings(&s);
+        }
+    }
+
+    pub fn set_language_pack(&mut self, pack_id: String) {
+        self.settings
+            .string_options
+            .insert("language_pack_id".into(), pack_id.clone());
+        if let Some(td) = &self.td {
+            td.set_string_option("language_pack_id", &pack_id);
+        }
+        self.settings.status = format!("Язык TDLib: {pack_id}");
+    }
+
+    pub fn set_profile_accent(&mut self, id: i32) {
+        self.settings.profile_accent_id = id;
+        if let Some(td) = &self.td {
+            td.set_profile_accent_color(id);
+        }
+        self.settings.status = "Акцент профиля обновлён".into();
     }
 }

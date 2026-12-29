@@ -32,6 +32,10 @@ pub(super) fn appearance_detail(s: &State, t: Theme) -> El {
         )]))
         .child(section_label("Акцентный цвет", t))
         .child(accent_picker(s, t))
+        .child(section_label("Акцент профиля", t))
+        .child(profile_accent_picker(s, t))
+        .child(section_label("Язык TDLib", t))
+        .child(language_picker(s, t))
         .child(section_label("Обои чатов", t))
         .child(wallpaper_picker(s, t))
         .child(status_line(s, t))
@@ -172,6 +176,146 @@ fn wallpaper_picker(s: &State, t: Theme) -> El {
         .continuous_corners()
         .fill(card_bg())
         .border_gradient(1.0, card_top_border(), card_bottom_border())
-        .child(text("Фон переписки").font(BODY_13).color(t.text))
+        .child(
+            text("Фон переписки").font(BODY_13).color(t.text),
+        )
         .child(grid)
+}
+
+fn profile_accent_picker(s: &State, _t: Theme) -> El {
+    let mut swatches = row().w_full().gap(8.0).center_y().flex_wrap();
+    for id in ACCENT_IDS {
+        let rgb = accent_rgb(id);
+        let color = Color::srgb_u8(
+            ((rgb >> 16) & 0xFF) as u8,
+            ((rgb >> 8) & 0xFF) as u8,
+            (rgb & 0xFF) as u8,
+        );
+        let selected = s.settings.profile_accent_id == id;
+        swatches = swatches.child(
+            el().key(format!("prof-accent-{id}"))
+                .role("button")
+                .label(format!("Акцент профиля {id}"))
+                .checked(selected)
+                .size(24.0, 24.0)
+                .radius(12.0)
+                .fill(color)
+                .border(
+                    if selected { 2.0 } else { 1.0 },
+                    if selected {
+                        Color::WHITE
+                    } else {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A)
+                    },
+                )
+                .press_scale(0.9)
+                .motion(motion::SNAPPY)
+                .on_press(move |s: &mut State| s.set_profile_accent(id)),
+        );
+    }
+    for c in s.settings.profile_accents.iter().take(14) {
+        let color = Color::srgb_u8(
+            ((c.rgb >> 16) & 0xFF) as u8,
+            ((c.rgb >> 8) & 0xFF) as u8,
+            (c.rgb & 0xFF) as u8,
+        );
+        let cid = c.id;
+        let selected = s.settings.profile_accent_id == cid;
+        swatches = swatches.child(
+            el().key(format!("prof-accent-c-{cid}"))
+                .role("button")
+                .label(format!("Акцент профиля {cid}"))
+                .checked(selected)
+                .size(24.0, 24.0)
+                .radius(12.0)
+                .fill(color)
+                .border(
+                    if selected { 2.0 } else { 1.0 },
+                    if selected {
+                        Color::WHITE
+                    } else {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A)
+                    },
+                )
+                .press_scale(0.9)
+                .motion(motion::SNAPPY)
+                .on_press(move |s: &mut State| s.set_profile_accent(cid)),
+        );
+    }
+    col()
+        .w_full()
+        .gap(8.0)
+        .padding(14.0)
+        .radius(16.0)
+        .continuous_corners()
+        .fill(card_bg())
+        .border_gradient(1.0, card_top_border(), card_bottom_border())
+        .child(swatches)
+}
+
+fn language_picker(s: &State, _t: Theme) -> El {
+    let cur = s
+        .settings
+        .string_options
+        .get("language_pack_id")
+        .map(|x| x.as_str())
+        .unwrap_or("ru");
+    let mut chips = row().w_full().gap(6.0).flex_wrap();
+    if s.settings.language_packs.is_empty() {
+        for (id, label) in [("ru", "Русский"), ("en", "English")] {
+            let selected = cur == id;
+            let pid = id.to_string();
+            chips = chips.child(
+                el().key(format!("lang-{id}"))
+                    .role("button")
+                    .label(format!("Язык {label}"))
+                    .h(30.0)
+                    .px(12.0)
+                    .radius(15.0)
+                    .fill(if selected {
+                        tg_blue()
+                    } else {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08)
+                    })
+                    .center()
+                    .on_press(move |s: &mut State| s.set_language_pack(pid.clone()))
+                    .child(text(label).font(SMALL_12).color(Color::WHITE)),
+            );
+        }
+    } else {
+        for lp in s.settings.language_packs.iter().take(12) {
+            let selected = cur == lp.id;
+            let pid = lp.id.clone();
+            let label = if lp.native_name.is_empty() {
+                lp.name.clone()
+            } else {
+                lp.native_name.clone()
+            };
+            chips = chips.child(
+                el().key(format!("lang-{}", lp.id))
+                    .role("button")
+                    .label(format!("Язык {label}"))
+                    .h(30.0)
+                    .px(12.0)
+                    .radius(15.0)
+                    .fill(if selected {
+                        tg_blue()
+                    } else {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08)
+                    })
+                    .center()
+                    .on_press(move |s: &mut State| s.set_language_pack(pid.clone()))
+                    .child(text(label).font(SMALL_12).color(Color::WHITE)),
+            );
+        }
+    }
+    col()
+        .w_full()
+        .gap(8.0)
+        .padding(14.0)
+        .radius(16.0)
+        .continuous_corners()
+        .fill(card_bg())
+        .border_gradient(1.0, card_top_border(), card_bottom_border())
+        .child(chips)
 }

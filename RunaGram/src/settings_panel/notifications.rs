@@ -115,6 +115,37 @@ pub(super) fn notifications_detail(s: &State, t: Theme) -> El {
             .child(card.key(format!("notif-card-{}", scope.key())));
     }
     out = out
+        .child(section_label("Реакции и опросы", t))
+        .child(list_card(vec![
+            cycle_row(
+                "notif-rx-msg",
+                "Реакции на сообщения",
+                s.settings.reaction_notif.message_reaction_source.label(),
+                |s: &mut State| s.cycle_reaction_notif_msg(),
+                t,
+            ),
+            cycle_row(
+                "notif-rx-story",
+                "Реакции на истории",
+                s.settings.reaction_notif.story_reaction_source.label(),
+                |s: &mut State| s.cycle_reaction_notif_story(),
+                t,
+            ),
+            cycle_row(
+                "notif-rx-poll",
+                "Голоса в опросах",
+                s.settings.reaction_notif.poll_vote_source.label(),
+                |s: &mut State| s.cycle_reaction_notif_poll(),
+                t,
+            ),
+            switch_row(
+                "notif-rx-preview",
+                "Показывать имя и эмодзи",
+                s.settings.reaction_notif.show_preview,
+                |s: &mut State| s.toggle_reaction_notif_preview(),
+                t,
+            ),
+        ]))
         .child(section_label("Служебные", t))
         .child(list_card(vec![
             switch_row(

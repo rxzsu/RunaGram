@@ -209,6 +209,11 @@ impl State {
 
     pub fn load_appearance_settings(&mut self) {
         self.load_option("disable_animated_emoji");
+        if self.settings.language_packs.is_empty()
+            && let Some(td) = &self.td
+        {
+            td.get_localization_target_info(false);
+        }
     }
 
     pub fn load_data(&mut self) {

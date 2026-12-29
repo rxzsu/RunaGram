@@ -2,6 +2,40 @@ use super::*;
 
 pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
     match val.get("@type").and_then(|v| v.as_str()) {
+        Some("users") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("contacts") {
+                let ids: Vec<i64> = val
+                    .get("user_ids")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|v| v.as_i64()).collect())
+                    .unwrap_or_default();
+                events.push(TdEvent::ContactsLoaded(ids));
+            }
+        }
+        Some("updateProfileAccentColors") => {
+            let mut swatches = Vec::new();
+            if let Some(arr) = val.get("colors").and_then(|v| v.as_array()) {
+                for c in arr {
+                    let id = c.get("id").and_then(|v| v.as_i64()).unwrap_or(-1) as i32;
+                    let rgb = c
+                        .get("dark_theme_colors")
+                        .and_then(|d| d.get("palette_colors"))
+                        .and_then(|p| p.as_array())
+                        .and_then(|a| a.first())
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as u32;
+                    if id >= 0 && rgb != 0 {
+                        swatches.push(AccentSwatch {
+                            id,
+                            rgb: rgb & 0x00FF_FFFF,
+                        });
+                    }
+                }
+            }
+            if !swatches.is_empty() {
+                events.push(TdEvent::ProfileAccentColors(swatches));
+            }
+        }
         Some("updateSupergroup") => {
             if let Some(sg) = val.get("supergroup")
                 && let Some((supergroup_id, meta)) = parse_supergroup_meta(sg)

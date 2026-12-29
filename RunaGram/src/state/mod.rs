@@ -115,6 +115,9 @@ pub struct SidebarState {
     pub manual_order: Vec<i64>,
     /// Active drag-and-drop reorder gesture.
     pub chat_drag: Option<ChatDrag>,
+    pub show_archive: bool,
+    pub archive_loaded: bool,
+    pub chat_context_menu: Option<(i64, f32, f32)>,
 }
 
 #[derive(Debug, Clone)]
@@ -169,6 +172,10 @@ pub struct ChatState {
     pub scroll_btn_scale: Live<f32>,
     pub voice_rec: Option<VoiceRecording>,
     pub voice_error: String,
+    pub scheduled_messages: HashMap<i64, Vec<ChatMessage>>,
+    pub scheduled_open: bool,
+    pub status_toast: Option<(String, std::time::Instant)>,
+    pub last_draft_sent: HashMap<i64, String>,
 }
 
 /// Active microphone recording for a voice note.
@@ -226,6 +233,10 @@ impl Default for ChatState {
             scroll_btn_scale: Live::new(0.75),
             voice_rec: None,
             voice_error: String::new(),
+            scheduled_messages: HashMap::new(),
+            scheduled_open: false,
+            status_toast: None,
+            last_draft_sent: HashMap::new(),
         }
     }
 }
@@ -463,9 +474,14 @@ pub struct SettingsState {
     pub auto_download: AutoDownloadPresets,
     pub auto_download_loaded: bool,
     pub bool_options: HashMap<String, bool>,
+    pub string_options: HashMap<String, String>,
     pub sounds: Vec<SavedSound>,
     pub sounds_loaded: bool,
     pub custom_accents: Vec<AccentSwatch>,
+    pub profile_accents: Vec<AccentSwatch>,
+    pub profile_accent_id: i32,
+    pub reaction_notif: crate::tdlib::ReactionNotifSettings,
+    pub language_packs: Vec<crate::tdlib::LanguagePackItem>,
     pub confirm: Option<SettingsConfirm>,
     pub delete_password: TextEdit,
     pub wallet_open: bool,
@@ -518,9 +534,14 @@ impl Default for SettingsState {
             auto_download: AutoDownloadPresets::default(),
             auto_download_loaded: false,
             bool_options: HashMap::new(),
+            string_options: HashMap::new(),
             sounds: Vec::new(),
             sounds_loaded: false,
             custom_accents: Vec::new(),
+            profile_accents: Vec::new(),
+            profile_accent_id: 0,
+            reaction_notif: crate::tdlib::ReactionNotifSettings::default(),
+            language_packs: Vec::new(),
             confirm: None,
             delete_password: TextEdit::new(""),
             wallet_open: false,
@@ -700,6 +721,30 @@ impl VideoOverlay {
     }
 }
 
+pub struct ContactsState {
+    pub open: bool,
+    pub loaded: bool,
+    pub user_ids: Vec<i64>,
+    pub phone_input: TextEdit,
+    pub first_input: TextEdit,
+    pub last_input: TextEdit,
+    pub status: String,
+}
+
+impl Default for ContactsState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            loaded: false,
+            user_ids: Vec::new(),
+            phone_input: TextEdit::new("+7"),
+            first_input: TextEdit::new(""),
+            last_input: TextEdit::new(""),
+            status: String::new(),
+        }
+    }
+}
+
 pub struct State {
     pub screen: Screen,
     pub status_hint: String,
@@ -716,6 +761,7 @@ pub struct State {
     pub settings: SettingsState,
     pub proxy: ProxyState,
     pub forum: ForumState,
+    pub contacts: ContactsState,
     pub prefs: AppPrefs,
     pub accounts: Vec<AccountSlot>,
     pub active: usize,
@@ -748,6 +794,7 @@ impl Default for State {
             settings: SettingsState::default(),
             proxy: ProxyState::default(),
             forum: ForumState::default(),
+            contacts: ContactsState::default(),
             prefs,
             accounts: Vec::new(),
             active: 0,

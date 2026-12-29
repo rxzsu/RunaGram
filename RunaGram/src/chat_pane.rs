@@ -678,6 +678,34 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             ),
         )
         .on_press(|s: &mut State| s.start_voice_recording());
+    let sched_btn = el()
+        .key("schedule-btn")
+        .role("button")
+        .label("Отложенные сообщения")
+        .size(42.0, 42.0)
+        .radius(21.0)
+        .continuous_corners()
+        .backdrop_blur(glass_bar)
+        .fill(glass_fill)
+        .border(1.0, glass_border)
+        .shadow(10.0, 24.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+        .press_scale(0.92)
+        .motion(motion::SNAPPY)
+        .center()
+        .child(
+            el().size(18.0, 18.0).shape(
+                Shape::new()
+                    .stroke_svg(
+                        "M9.0 2.0 A7.0 7.0 0 1 1 8.99 2.0 Z",
+                        1.5,
+                        LineCap::Round,
+                        t.text_secondary,
+                    )
+                    .stroke_svg("M9.0 5.0 V9.0 L11.8 10.6", 1.5, LineCap::Round, t.text_secondary),
+            ),
+        )
+        .on_press(move |s: &mut State| s.open_scheduled_messages(chat_id));
     let mut composer = row()
         .key("composer-row")
         .w_full()
@@ -686,6 +714,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .child(attach_btn)
         .child(emoji_btn)
         .child(composer_box)
+        .child(sched_btn)
         .child(mic_btn);
     if is_channel {
         let silent = s.chat.silent_send;

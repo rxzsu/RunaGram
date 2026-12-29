@@ -1371,4 +1371,286 @@ impl TdClient {
             "comment": ""
         }));
     }
+
+    pub fn set_chat_draft_message(&self, chat_id: i64, topic_id: Option<i32>, text: &str) {
+        let trimmed = text.trim();
+        let mut req = json!({
+            "@type": "setChatDraftMessage",
+            "chat_id": chat_id,
+        });
+        if let Some(tid) = topic_id {
+            req["topic_id"] = json!({
+                "@type": "messageTopicForum",
+                "forum_topic_id": tid
+            });
+        }
+        if !trimmed.is_empty() {
+            let (plain, entities) = crate::markdown::parse_markdown(trimmed);
+            req["draft_message"] = json!({
+                "@type": "draftMessage",
+                "date": 0,
+                "content": {
+                    "@type": "draftMessageContentText",
+                    "text": {
+                        "@type": "formattedText",
+                        "text": plain,
+                        "entities": crate::markdown::entities_to_td_json(&entities)
+                    }
+                }
+            });
+        }
+        self.send_json(req);
+    }
+
+    pub fn toggle_chat_is_marked_as_unread(&self, chat_id: i64, is_marked_as_unread: bool) {
+        self.send_json(json!({
+            "@type": "toggleChatIsMarkedAsUnread",
+            "chat_id": chat_id,
+            "is_marked_as_unread": is_marked_as_unread
+        }));
+    }
+
+    pub fn toggle_chat_is_pinned(&self, chat_id: i64, is_pinned: bool, archived: bool) {
+        let chat_list = if archived {
+            json!({ "@type": "chatListArchive" })
+        } else {
+            json!({ "@type": "chatListMain" })
+        };
+        self.send_json(json!({
+            "@type": "toggleChatIsPinned",
+            "chat_list": chat_list,
+            "chat_id": chat_id,
+            "is_pinned": is_pinned
+        }));
+    }
+
+    pub fn add_chat_to_list(&self, chat_id: i64, archived: bool) {
+        let chat_list = if archived {
+            json!({ "@type": "chatListArchive" })
+        } else {
+            json!({ "@type": "chatListMain" })
+        };
+        self.send_json(json!({
+            "@type": "addChatToList",
+            "chat_id": chat_id,
+            "chat_list": chat_list
+        }));
+    }
+
+    pub fn load_archive_chats(&self, limit: i32) {
+        self.send_json(json!({
+            "@type": "loadChats",
+            "@extra": "load_chats_archive",
+            "chat_list": { "@type": "chatListArchive" },
+            "limit": limit
+        }));
+    }
+
+    pub fn delete_chat_history(&self, chat_id: i64, remove_from_chat_list: bool, revoke: bool) {
+        self.send_json(json!({
+            "@type": "deleteChatHistory",
+            "chat_id": chat_id,
+            "remove_from_chat_list": remove_from_chat_list,
+            "revoke": revoke
+        }));
+    }
+
+    pub fn get_contacts(&self) {
+        self.send_json(json!({
+            "@type": "getContacts",
+            "@extra": "contacts"
+        }));
+    }
+
+    pub fn add_contact(&self, user_id: i64, phone_number: &str, first_name: &str, last_name: &str) {
+        self.send_json(json!({
+            "@type": "addContact",
+            "@extra": "add_contact",
+            "user_id": user_id,
+            "contact": {
+                "@type": "importedContact",
+                "phone_number": phone_number.trim(),
+                "first_name": first_name.trim(),
+                "last_name": last_name.trim()
+            },
+            "share_phone_number": false
+        }));
+    }
+
+    pub fn get_message_link(&self, chat_id: i64, message_id: i64) {
+        self.send_json(json!({
+            "@type": "getMessageLink",
+            "@extra": format!("msglink:{chat_id}:{message_id}"),
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "media_timestamp": 0,
+            "checklist_task_id": 0,
+            "poll_option_id": "",
+            "for_album": false,
+            "in_message_thread": false
+        }));
+    }
+
+    pub fn send_media_album(
+        &self,
+        chat_id: i64,
+        paths: &[std::path::PathBuf],
+        caption: &str,
+        reply_to_message_id: Option<i64>,
+        topic_id: Option<i32>,
+    ) {
+        if paths.is_empty() {
+            return;
+        }
+        let (plain, entities) = crate::markdown::parse_markdown(caption);
+        let td_entities = crate::markdown::entities_to_td_json(&entities);
+        let mut contents = Vec::new();
+        for (idx, path) in paths.iter().enumerate() {
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .unwrap_or_default();
+            let path_str = path.to_string_lossy().to_string();
+            let cap = if idx == 0 && !plain.is_empty() {
+                json!({
+                    "@type": "formattedText",
+                    "text": plain,
+                    "entities": td_entities
+                })
+            } else {
+                json!({
+                    "@type": "formattedText",
+                    "text": "",
+                    "entities": []
+                })
+            };
+            let content = if matches!(ext.as_str(), "mp4" | "mov" | "mkv" | "webm" | "avi") {
+                json!({
+                    "@type": "inputMessageVideo",
+                    "video": { "@type": "inputFileLocal", "path": path_str },
+                    "caption": cap,
+                    "supports_streaming": true
+                })
+            } else {
+                json!({
+                    "@type": "inputMessagePhoto",
+                    "photo": { "@type": "inputFileLocal", "path": path_str },
+                    "caption": cap
+                })
+            };
+            contents.push(content);
+        }
+        let mut req = json!({
+            "@type": "sendMessageAlbum",
+            "chat_id": chat_id,
+            "input_message_contents": contents
+        });
+        if let Some(reply_id) = reply_to_message_id {
+            req["reply_to"] = json!({
+                "@type": "inputMessageReplyToMessage",
+                "message_id": reply_id
+            });
+        }
+        if let Some(tid) = topic_id {
+            req["topic_id"] = json!({
+                "@type": "messageTopicForum",
+                "forum_topic_id": tid
+            });
+        }
+        self.send_json(req);
+    }
+
+    pub fn get_chat_scheduled_messages(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "getChatScheduledMessages",
+            "@extra": format!("scheduled:{chat_id}"),
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn send_text_message_scheduled(
+        &self,
+        chat_id: i64,
+        text: &str,
+        send_date_unix: i32,
+        reply_to_message_id: Option<i64>,
+        topic_id: Option<i32>,
+    ) {
+        let (plain, entities) = crate::markdown::parse_markdown(text);
+        let mut req = json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "options": {
+                "@type": "messageSendOptions",
+                "scheduling_state": {
+                    "@type": "messageSchedulingStateSendAtDate",
+                    "send_date": send_date_unix,
+                    "repeat_period": 0
+                }
+            },
+            "input_message_content": {
+                "@type": "inputMessageText",
+                "text": {
+                    "@type": "formattedText",
+                    "text": plain,
+                    "entities": crate::markdown::entities_to_td_json(&entities)
+                }
+            }
+        });
+        if let Some(reply_id) = reply_to_message_id {
+            req["reply_to"] = json!({
+                "@type": "inputMessageReplyToMessage",
+                "message_id": reply_id
+            });
+        }
+        if let Some(tid) = topic_id {
+            req["topic_id"] = json!({
+                "@type": "messageTopicForum",
+                "forum_topic_id": tid
+            });
+        }
+        self.send_json(req);
+    }
+
+    pub fn set_reaction_notification_settings(&self, s: &ReactionNotifSettings) {
+        self.send_json(json!({
+            "@type": "setReactionNotificationSettings",
+            "notification_settings": {
+                "@type": "reactionNotificationSettings",
+                "message_reaction_source": { "@type": s.message_reaction_source.to_td_type() },
+                "story_reaction_source": { "@type": s.story_reaction_source.to_td_type() },
+                "poll_vote_source": { "@type": s.poll_vote_source.to_td_type() },
+                "sound_id": s.sound_id,
+                "show_preview": s.show_preview
+            }
+        }));
+    }
+
+    pub fn get_localization_target_info(&self, only_local: bool) {
+        self.send_json(json!({
+            "@type": "getLocalizationTargetInfo",
+            "@extra": "lang_packs",
+            "only_local": only_local
+        }));
+    }
+
+    pub fn set_string_option(&self, name: &str, value: &str) {
+        self.send_json(json!({
+            "@type": "setOption",
+            "name": name,
+            "value": {
+                "@type": "optionValueString",
+                "value": value
+            }
+        }));
+    }
+
+    pub fn set_profile_accent_color(&self, profile_accent_color_id: i32) {
+        self.send_json(json!({
+            "@type": "setProfileAccentColor",
+            "profile_accent_color_id": profile_accent_color_id,
+            "profile_background_custom_emoji_id": 0
+        }));
+    }
 }

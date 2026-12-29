@@ -228,6 +228,14 @@ pub struct ChatSummary {
     pub permissions: ChatPermissions,
     pub notif: ChatNotif,
     pub unread_mention_count: i32,
+    #[serde(default)]
+    pub is_marked_as_unread: bool,
+    #[serde(default)]
+    pub is_archived: bool,
+    #[serde(default)]
+    pub draft_text: String,
+    #[serde(default)]
+    pub has_scheduled_messages: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -959,6 +967,36 @@ pub enum TdEvent {
         chat_id: i64,
         events: Vec<ChatEventItem>,
     },
+    ChatDraftChanged {
+        chat_id: i64,
+        draft_text: String,
+        order: Option<i64>,
+    },
+    ChatMarkedUnread {
+        chat_id: i64,
+        is_marked_as_unread: bool,
+    },
+    ChatArchiveChanged {
+        chat_id: i64,
+        is_archived: bool,
+    },
+    ChatScheduledLoaded {
+        chat_id: i64,
+        messages: Vec<ChatMessage>,
+    },
+    MessageLinkReady {
+        chat_id: i64,
+        message_id: i64,
+        link: String,
+    },
+    ContactsLoaded(Vec<i64>),
+    ReactionNotifSettings(ReactionNotifSettings),
+    LanguagePacksLoaded(Vec<LanguagePackItem>),
+    ProfileAccentColors(Vec<AccentSwatch>),
+    StringOption {
+        name: String,
+        value: String,
+    },
     ChannelStatsLoaded {
         chat_id: i64,
         stats: ChannelStats,
@@ -1404,4 +1442,79 @@ impl ConnectionStatus {
             Self::ConnectingToProxy => "Прокси не работает",
         }
     }
+}
+
+/// TDLib `ReactionNotificationSource`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReactionNotifSource {
+    None,
+    Contacts,
+    #[default]
+    All,
+}
+
+impl ReactionNotifSource {
+    pub fn from_td_type(t: &str) -> Self {
+        match t {
+            "reactionNotificationSourceNone" => Self::None,
+            "reactionNotificationSourceContacts" => Self::Contacts,
+            _ => Self::All,
+        }
+    }
+
+    pub fn to_td_type(self) -> &'static str {
+        match self {
+            Self::None => "reactionNotificationSourceNone",
+            Self::Contacts => "reactionNotificationSourceContacts",
+            Self::All => "reactionNotificationSourceAll",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "Выкл",
+            Self::Contacts => "Контакты",
+            Self::All => "Все",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::All => Self::Contacts,
+            Self::Contacts => Self::None,
+            Self::None => Self::All,
+        }
+    }
+}
+
+/// TDLib `reactionNotificationSettings`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReactionNotifSettings {
+    pub message_reaction_source: ReactionNotifSource,
+    pub story_reaction_source: ReactionNotifSource,
+    pub poll_vote_source: ReactionNotifSource,
+    pub sound_id: i64,
+    pub show_preview: bool,
+}
+
+impl Default for ReactionNotifSettings {
+    fn default() -> Self {
+        Self {
+            message_reaction_source: ReactionNotifSource::All,
+            story_reaction_source: ReactionNotifSource::Contacts,
+            poll_vote_source: ReactionNotifSource::Contacts,
+            sound_id: -1,
+            show_preview: true,
+        }
+    }
+}
+
+/// Subset of TDLib `languagePackInfo`.
+#[derive(Debug, Clone)]
+pub struct LanguagePackItem {
+    pub id: String,
+    pub name: String,
+    pub native_name: String,
+    pub is_official: bool,
+    pub is_installed: bool,
 }

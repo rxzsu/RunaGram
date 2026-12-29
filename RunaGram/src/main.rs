@@ -114,6 +114,18 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.chat.context_menu.is_some() {
         body_stack = body_stack.child(overlays::message_context_menu(s, t));
     }
+    if s.sidebar.chat_context_menu.is_some() {
+        body_stack = body_stack.child(overlays::chat_context_menu(s, t));
+    }
+    if s.contacts.open {
+        body_stack = body_stack.child(overlays::contacts_modal(s, t));
+    }
+    if s.chat.scheduled_open {
+        body_stack = body_stack.child(overlays::scheduled_modal(s, t));
+    }
+    if let Some(toast) = overlays::status_toast_pill(s) {
+        body_stack = body_stack.child(toast);
+    }
     if s.chat.forward_draft.is_some() {
         body_stack = body_stack.child(overlays::forward_modal(s, t));
     }
@@ -210,6 +222,17 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     return true;
                 }
                 if s.chat.context_menu.take().is_some() {
+                    return true;
+                }
+                if s.sidebar.chat_context_menu.take().is_some() {
+                    return true;
+                }
+                if s.contacts.open {
+                    s.contacts.open = false;
+                    return true;
+                }
+                if s.chat.scheduled_open {
+                    s.chat.scheduled_open = false;
                     return true;
                 }
                 if s.chat.forward_draft.take().is_some() {

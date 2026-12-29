@@ -31,7 +31,64 @@ pub fn sidebar(s: &State, t: Theme) -> El {
             )
     };
 
-    let mut scroll_body = col().w_full().child(chat_list);
+    let mut scroll_body = col().w_full();
+    let archived_count = s
+        .sidebar
+        .chats
+        .values()
+        .filter(|c| c.is_archived)
+        .count();
+    if s.sidebar.show_archive || archived_count > 0 {
+        let label = if s.sidebar.show_archive {
+            "← Назад к чатам".to_string()
+        } else {
+            format!("Архив чатов ({archived_count})")
+        };
+        scroll_body = scroll_body.child(
+            row()
+                .key("archive-row")
+                .role("button")
+                .label("Архив чатов")
+                .w_full()
+                .h(40.0)
+                .px(16.0)
+                .gap(10.0)
+                .center_y()
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                .press_scale(0.98)
+                .motion(motion::SNAPPY)
+                .on_press(|s: &mut State| s.toggle_archive_view())
+                .child(
+                    el().size(24.0, 24.0)
+                        .radius(12.0)
+                        .fill(if s.sidebar.show_archive {
+                            tg_blue().alpha(0.25)
+                        } else {
+                            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10)
+                        })
+                        .center()
+                        .child(
+                            text(if s.sidebar.show_archive { "←" } else { "AR" })
+                                .font(TextStyle::new(9.5, 700.0))
+                                .color(if s.sidebar.show_archive {
+                                    tg_blue()
+                                } else {
+                                    t.text_secondary
+                                }),
+                        ),
+                )
+                .child(
+                    text(label)
+                        .font(TextStyle::new(12.5, 600.0))
+                        .color(if s.sidebar.show_archive {
+                            tg_blue()
+                        } else {
+                            t.text_secondary
+                        }),
+                ),
+        );
+    }
+    scroll_body = scroll_body.child(chat_list);
     if !s.sidebar.public_chat_ids.is_empty() && s.sidebar.search.text.trim().chars().count() >= 3 {
         let mut pub_col = col()
             .key("public-chats")
@@ -70,23 +127,45 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                 .justify_between()
                 .child(account_header_btn(s, t))
                 .child(
-                    el().key("sidebar-menu-btn")
-                        .role("button")
-                        .label("Меню")
-                        .size(34.0, 34.0)
-                        .radius(17.0)
-                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
-                        .press_scale(0.92)
-                        .motion(motion::SNAPPY)
-                        .center()
-                        .on_press(|s: &mut State| s.accounts_open = !s.accounts_open)
+                    row()
+                        .gap(4.0)
+                        .center_y()
                         .child(
-                            el().size(18.0, 18.0).shape(
-                                Shape::new()
-                                    .stroke_svg("M3.0 5.0 L15.0 5.0", 1.7, LineCap::Round, t.text_secondary)
-                                    .stroke_svg("M3.0 9.0 L15.0 9.0", 1.7, LineCap::Round, t.text_secondary)
-                                    .stroke_svg("M3.0 13.0 L15.0 13.0", 1.7, LineCap::Round, t.text_secondary),
-                            ),
+                            el().key("sidebar-contacts-btn")
+                                .role("button")
+                                .label("Контакты")
+                                .size(34.0, 34.0)
+                                .radius(17.0)
+                                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                                .press_scale(0.92)
+                                .motion(motion::SNAPPY)
+                                .center()
+                                .on_press(|s: &mut State| s.open_contacts())
+                                .child(
+                                    text("К")
+                                        .font(TextStyle::new(12.5, 600.0))
+                                        .color(t.text_secondary),
+                                ),
+                        )
+                        .child(
+                            el().key("sidebar-menu-btn")
+                                .role("button")
+                                .label("Меню")
+                                .size(34.0, 34.0)
+                                .radius(17.0)
+                                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                                .press_scale(0.92)
+                                .motion(motion::SNAPPY)
+                                .center()
+                                .on_press(|s: &mut State| s.accounts_open = !s.accounts_open)
+                                .child(
+                                    el().size(18.0, 18.0).shape(
+                                        Shape::new()
+                                            .stroke_svg("M3.0 5.0 L15.0 5.0", 1.7, LineCap::Round, t.text_secondary)
+                                            .stroke_svg("M3.0 9.0 L15.0 9.0", 1.7, LineCap::Round, t.text_secondary)
+                                            .stroke_svg("M3.0 13.0 L15.0 13.0", 1.7, LineCap::Round, t.text_secondary),
+                                    ),
+                                ),
                         ),
                 ),
         )
@@ -330,6 +409,26 @@ fn chat_row_view(s: &State, id: i64) -> El {
                 .child(text(label.to_string()).font(type_::BODY).color(tg_blue()).truncate())
                 .child(typing_dots_el(s.chat.typing_frame, tg_blue())),
         );
+    } else if !chat.draft_text.is_empty() {
+        preview_row = preview_row.child(
+            row()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(4.0)
+                .center_y()
+                .child(
+                    text("Черновик:")
+                        .font(type_::BODY)
+                        .color(Color::srgb_u8(0xFF, 0x5E, 0x55)),
+                )
+                .child(
+                    text(chat.draft_text.clone())
+                        .font(type_::BODY)
+                        .color(t.text_secondary)
+                        .truncate(),
+                ),
+        );
     } else {
         preview_row = preview_row.child(
             el().grow(1.0).shrink().min_w(0.0).child(
@@ -373,6 +472,17 @@ fn chat_row_view(s: &State, id: i64) -> El {
                         .color(Color::WHITE),
                 ),
         );
+    } else if s.prefs.show_unread_badges && chat.is_marked_as_unread {
+        preview_row = preview_row.child(
+            el().key(format!("unread-dot-{id}"))
+                .size(10.0, 10.0)
+                .radius(5.0)
+                .fill(if is_muted {
+                    Color::srgba_u8(0x52, 0x57, 0x62, 0xFF)
+                } else {
+                    tg_blue()
+                }),
+        );
     }
     let meta = col()
         .grow(1.0)
@@ -413,6 +523,9 @@ fn chat_row_view(s: &State, id: i64) -> El {
         .transform_matrix([1.0, 0.0, 0.0, 1.0, 0.0, visual_dy])
         .on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut rune::Tx| {
             s.drag_chat(id, d, tx);
+        })
+        .on_secondary_press(move |s: &mut State, pt: rune::PointerPress, _tx: &mut rune::Tx| {
+            s.sidebar.chat_context_menu = Some((id, pt.x, pt.y));
         })
         .child(avatar)
         .child(meta);

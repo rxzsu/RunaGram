@@ -9,7 +9,19 @@ impl State {
             .values()
             .filter_map(|c| {
                 let (is_pinned, order) = match self.sidebar.chat_filter {
-                    ChatFilter::All => (c.is_pinned, c.order),
+                    ChatFilter::All => {
+                        if self.sidebar.show_archive {
+                            if !c.is_archived {
+                                return None;
+                            }
+                            (c.is_pinned, c.order)
+                        } else {
+                            if c.is_archived {
+                                return None;
+                            }
+                            (c.is_pinned, c.order)
+                        }
+                    }
                     ChatFilter::Folder(fid) => {
                         let &(f_order, f_pinned) = c.folder_positions.get(&fid)?;
                         if f_order == 0 && !f_pinned {

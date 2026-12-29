@@ -24,7 +24,7 @@
 ## Стек
 
 - **Язык:** Rust (edition 2024)
-- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`, закреплён на коммите `ad92e9e2bace0ca360e2dbce0d112f35efc8668a`)
+- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`, закреплён на коммите `f45386f510abf1170067e6b4b049f42dd77fbc7c`)
 - **Telegram API:** TDLib `1.8.73` (`libtdjson.dll`)
 - **Lottie / `.tgs`:** `rune-deflate` (gzip) + [`tlottie`](https://github.com/dkaraush/tlottie) (2× SSAA, `LottieCache`)
 - **Уведомления:** `rune-notify`
@@ -94,7 +94,7 @@ RunaGram/
      "files_directory": "tdlib_files"
    }
    ```
-2. Убедись, что `vendor/rune` (коммит `ad92e9e`) и `vendor/tdlib` (с `libtdjson.dll`) находятся в `RunaGram/vendor/`.
+2. Убедись, что `vendor/rune` (коммит `f45386f5`) и `vendor/tdlib` (с `libtdjson.dll`) находятся в `RunaGram/vendor/`.
 3. Запусти:
    ```powershell
    cargo run --manifest-path RunaGram\Cargo.toml

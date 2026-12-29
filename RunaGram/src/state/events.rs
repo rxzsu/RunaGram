@@ -1142,6 +1142,74 @@ impl State {
             TdEvent::BoolOption { name, value } => {
                 self.settings.bool_options.insert(name, value);
             }
+            TdEvent::StringOption { name, value } => {
+                self.settings.string_options.insert(name, value);
+            }
+            TdEvent::ChatDraftChanged {
+                chat_id,
+                draft_text,
+                order,
+            } => {
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    c.draft_text = draft_text.clone();
+                    if let Some(o) = order {
+                        c.order = o;
+                    }
+                    self.sidebar.cache_dirty = true;
+                }
+                self.chat.last_draft_sent.insert(chat_id, draft_text);
+                self.rebuild_chat_order();
+            }
+            TdEvent::ChatMarkedUnread {
+                chat_id,
+                is_marked_as_unread,
+            } => {
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    c.is_marked_as_unread = is_marked_as_unread;
+                    self.sidebar.cache_dirty = true;
+                }
+            }
+            TdEvent::ChatArchiveChanged {
+                chat_id,
+                is_archived,
+            } => {
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    c.is_archived = is_archived;
+                    self.sidebar.cache_dirty = true;
+                }
+                self.rebuild_chat_order();
+            }
+            TdEvent::ChatScheduledLoaded { chat_id, messages } => {
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    c.has_scheduled_messages = !messages.is_empty();
+                }
+                self.chat.scheduled_messages.insert(chat_id, messages);
+            }
+            TdEvent::MessageLinkReady { link, .. } => {
+                self.chat.status_toast =
+                    Some((format!("Ссылка: {link}"), std::time::Instant::now()));
+                self.contacts.status.clear();
+            }
+            TdEvent::ContactsLoaded(ids) => {
+                for &uid in &ids {
+                    if !self.profile.user_names.contains_key(&uid)
+                        && let Some(td) = &self.td
+                    {
+                        td.get_user_by_id(uid);
+                    }
+                }
+                self.contacts.user_ids = ids;
+                self.contacts.loaded = true;
+            }
+            TdEvent::ReactionNotifSettings(ns) => {
+                self.settings.reaction_notif = ns;
+            }
+            TdEvent::LanguagePacksLoaded(packs) => {
+                self.settings.language_packs = packs;
+            }
+            TdEvent::ProfileAccentColors(colors) => {
+                self.settings.profile_accents = colors;
+            }
             TdEvent::ProxyActive { label, id } => {
                 self.proxy.active = label;
                 self.proxy.active_id = id;

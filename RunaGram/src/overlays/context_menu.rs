@@ -102,6 +102,16 @@ pub fn message_context_menu(s: &State, t: Theme) -> El {
             }),
         ));
     }
+    if msg_id > 0 {
+        menu = menu.child(menu_item(
+            "ctx-copy-link".into(),
+            "Скопировать ссылку",
+            t.text,
+            Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                s.request_message_link(chat_id, msg_id);
+            }),
+        ));
+    }
     menu = menu.child(menu_item(
         "ctx-forward".into(),
         "Переслать",
@@ -169,6 +179,107 @@ pub fn message_context_menu(s: &State, t: Theme) -> El {
         .w_full()
         .h_full()
         .on_press(|s: &mut State| s.chat.context_menu = None)
+        .child(el().absolute(x, y).child(menu))
+}
+
+pub fn chat_context_menu(s: &State, t: Theme) -> El {
+    let Some((chat_id, raw_x, raw_y)) = s.sidebar.chat_context_menu else {
+        return el().size(0.0, 0.0);
+    };
+    let Some(chat) = s.sidebar.chats.get(&chat_id) else {
+        return el().size(0.0, 0.0);
+    };
+    let is_pinned = chat.is_pinned;
+    let is_muted = chat.notif.muted();
+    let is_unread = chat.unread_count > 0 || chat.is_marked_as_unread;
+    let is_archived = chat.is_archived;
+
+    let item = |key: String, label: &'static str, color: Color, on_press: Box<dyn Fn(&mut State)>| {
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .w_full()
+            .h(34.0)
+            .px(10.0)
+            .radius(9.0)
+            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+            .press_scale(0.98)
+            .motion(motion::SNAPPY)
+            .center_y()
+            .child(text(label).font(TextStyle::new(13.0, 500.0)).color(color))
+            .on_press(move |s: &mut State| {
+                on_press(s);
+                s.sidebar.chat_context_menu = None;
+            })
+    };
+
+    let menu = col()
+        .key("chat-context-menu")
+        .w(232.0)
+        .padding(8.0)
+        .gap(2.0)
+        .radius(14.0)
+        .continuous_corners()
+        .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xDC))
+        .backdrop_blur(BackdropBlur::new(22.0).saturate(1.5).brightness(1.02))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x18))
+        .shadow(14.0, 32.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x60))
+        .on_press(|_: &mut State| {})
+        .child(item(
+            "chat-ctx-pin".into(),
+            if is_pinned { "Открепить" } else { "Закрепить" },
+            t.text,
+            Box::new(move |s: &mut State| s.toggle_chat_pin(chat_id)),
+        ))
+        .child(item(
+            "chat-ctx-mute".into(),
+            if is_muted { "Включить звук" } else { "Без звука" },
+            t.text,
+            Box::new(move |s: &mut State| s.toggle_chat_notif_mute(chat_id)),
+        ))
+        .child(item(
+            "chat-ctx-unread".into(),
+            if is_unread {
+                "Пометить прочитанным"
+            } else {
+                "Пометить непрочитанным"
+            },
+            t.text,
+            Box::new(move |s: &mut State| s.toggle_chat_unread(chat_id)),
+        ))
+        .child(item(
+            "chat-ctx-archive".into(),
+            if is_archived { "Из архива" } else { "В архив" },
+            t.text,
+            Box::new(move |s: &mut State| s.toggle_chat_archive(chat_id)),
+        ))
+        .child(
+            el().w_full()
+                .h(1.0)
+                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0D))
+                .my(2.0),
+        )
+        .child(item(
+            "chat-ctx-clear".into(),
+            "Очистить историю",
+            Color::srgb_u8(0xFF, 0x7E, 0x75),
+            Box::new(move |s: &mut State| s.delete_chat_history_action(chat_id, false, false)),
+        ))
+        .child(item(
+            "chat-ctx-delete".into(),
+            "Удалить чат",
+            Color::srgb_u8(0xFF, 0x5E, 0x55),
+            Box::new(move |s: &mut State| s.delete_chat_history_action(chat_id, true, false)),
+        ));
+
+    let x = raw_x.clamp(12.0, 260.0);
+    let y = (raw_y - 24.0).clamp(48.0, 420.0);
+    el().key("chat-context-backdrop")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .on_press(|s: &mut State| s.sidebar.chat_context_menu = None)
         .child(el().absolute(x, y).child(menu))
 }
 

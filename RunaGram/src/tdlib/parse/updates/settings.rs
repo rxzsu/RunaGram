@@ -50,13 +50,88 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
         Some("updateOption") => {
             if let Some(name) = val.get("name").and_then(|v| v.as_str())
                 && let Some(v) = val.get("value")
-                && v.get("@type").and_then(|t| t.as_str()) == Some("optionValueBoolean")
             {
-                events.push(TdEvent::BoolOption {
-                    name: name.to_string(),
-                    value: v.get("value").and_then(|x| x.as_bool()).unwrap_or(false),
-                });
+                match v.get("@type").and_then(|t| t.as_str()) {
+                    Some("optionValueBoolean") => {
+                        events.push(TdEvent::BoolOption {
+                            name: name.to_string(),
+                            value: v.get("value").and_then(|x| x.as_bool()).unwrap_or(false),
+                        });
+                    }
+                    Some("optionValueString") => {
+                        events.push(TdEvent::StringOption {
+                            name: name.to_string(),
+                            value: v
+                                .get("value")
+                                .and_then(|x| x.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                        });
+                    }
+                    _ => {}
+                }
             }
+        }
+        Some("updateReactionNotificationSettings") => {
+            if let Some(ns) = val.get("notification_settings") {
+                let msg_src = ns
+                    .get("message_reaction_source")
+                    .and_then(|x| x.get("@type"))
+                    .and_then(|v| v.as_str())
+                    .map(ReactionNotifSource::from_td_type)
+                    .unwrap_or_default();
+                let story_src = ns
+                    .get("story_reaction_source")
+                    .and_then(|x| x.get("@type"))
+                    .and_then(|v| v.as_str())
+                    .map(ReactionNotifSource::from_td_type)
+                    .unwrap_or_default();
+                let poll_src = ns
+                    .get("poll_vote_source")
+                    .and_then(|x| x.get("@type"))
+                    .and_then(|v| v.as_str())
+                    .map(ReactionNotifSource::from_td_type)
+                    .unwrap_or_default();
+                let sound_id = ns.get("sound_id").and_then(|v| v.as_i64()).unwrap_or(-1);
+                let show_preview = ns
+                    .get("show_preview")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                events.push(TdEvent::ReactionNotifSettings(ReactionNotifSettings {
+                    message_reaction_source: msg_src,
+                    story_reaction_source: story_src,
+                    poll_vote_source: poll_src,
+                    sound_id,
+                    show_preview,
+                }));
+            }
+        }
+        Some("localizationTargetInfo") => {
+            let mut packs = Vec::new();
+            if let Some(arr) = val.get("language_packs").and_then(|v| v.as_array()) {
+                for p in arr {
+                    let id = p.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    if id.is_empty() {
+                        continue;
+                    }
+                    let name = p.get("name").and_then(|v| v.as_str()).unwrap_or(&id).to_string();
+                    let native_name = p
+                        .get("native_name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&name)
+                        .to_string();
+                    let is_official = p.get("is_official").and_then(|v| v.as_bool()).unwrap_or(false);
+                    let is_installed = p.get("is_installed").and_then(|v| v.as_bool()).unwrap_or(false);
+                    packs.push(LanguagePackItem {
+                        id,
+                        name,
+                        native_name,
+                        is_official,
+                        is_installed,
+                    });
+                }
+            }
+            events.push(TdEvent::LanguagePacksLoaded(packs));
         }
         Some("updateConnectionState") => {
             if let Some(st) = val

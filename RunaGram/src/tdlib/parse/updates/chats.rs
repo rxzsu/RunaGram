@@ -181,6 +181,32 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .get("unread_mention_count")
                     .and_then(|v| v.as_i64())
                     .unwrap_or(0) as i32;
+                let is_marked_as_unread = chat
+                    .get("is_marked_as_unread")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let has_scheduled_messages = chat
+                    .get("has_scheduled_messages")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let is_archived = positions_arr.is_some_and(|arr| {
+                    arr.iter().any(|pos| {
+                        pos.get("list")
+                            .and_then(|l| l.get("@type"))
+                            .and_then(|t| t.as_str())
+                            == Some("chatListArchive")
+                            && pos
+                                .get("order")
+                                .and_then(|o| o.as_str())
+                                .and_then(|s| s.parse::<i64>().ok())
+                                .unwrap_or(0)
+                                != 0
+                    })
+                });
+                let draft_text = chat
+                    .get("draft_message")
+                    .map(extract_draft_text)
+                    .unwrap_or_default();
 
                 if id != 0 {
                     events.push(TdEvent::ChatUpdate(ChatSummary {
@@ -189,6 +215,10 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         permissions,
                         notif,
                         unread_mention_count,
+                        is_marked_as_unread,
+                        is_archived,
+                        draft_text,
+                        has_scheduled_messages,
                         id,
                         user_id,
                         supergroup_id,
@@ -359,6 +389,89 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 });
             }
         }
+        Some("updateChatDraftMessage") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0 {
+                let draft_text = val
+                    .get("draft_message")
+                    .map(extract_draft_text)
+                    .unwrap_or_default();
+                let order = val
+                    .get("positions")
+                    .and_then(|a| a.as_array())
+                    .and_then(|arr| {
+                        arr.iter().find(|pos| {
+                            pos.get("list")
+                                .and_then(|l| l.get("@type"))
+                                .and_then(|t| t.as_str())
+                                == Some("chatListMain")
+                        })
+                    })
+                    .and_then(|pos| pos.get("order"))
+                    .and_then(|o| o.as_str())
+                    .and_then(|s| s.parse::<i64>().ok());
+                events.push(TdEvent::ChatDraftChanged {
+                    chat_id,
+                    draft_text,
+                    order,
+                });
+            }
+        }
+        Some("updateChatIsMarkedAsUnread") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0 {
+                let is_marked_as_unread = val
+                    .get("is_marked_as_unread")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                events.push(TdEvent::ChatMarkedUnread {
+                    chat_id,
+                    is_marked_as_unread,
+                });
+            }
+        }
+        Some("updateChatAddedToList") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            let is_archive = val
+                .get("chat_list")
+                .and_then(|l| l.get("@type"))
+                .and_then(|t| t.as_str())
+                == Some("chatListArchive");
+            if chat_id != 0 && is_archive {
+                events.push(TdEvent::ChatArchiveChanged {
+                    chat_id,
+                    is_archived: true,
+                });
+            }
+        }
+        Some("updateChatRemovedFromList") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            let is_archive = val
+                .get("chat_list")
+                .and_then(|l| l.get("@type"))
+                .and_then(|t| t.as_str())
+                == Some("chatListArchive");
+            if chat_id != 0 && is_archive {
+                events.push(TdEvent::ChatArchiveChanged {
+                    chat_id,
+                    is_archived: false,
+                });
+            }
+        }
+        Some("messageLink") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(rest) = extra.strip_prefix("msglink:")
+                && let Some((c, m)) = rest.split_once(':')
+                && let (Ok(chat_id), Ok(message_id)) = (c.parse::<i64>(), m.parse::<i64>())
+                && let Some(link) = val.get("link").and_then(|v| v.as_str())
+            {
+                events.push(TdEvent::MessageLinkReady {
+                    chat_id,
+                    message_id,
+                    link: link.to_string(),
+                });
+            }
+        }
         Some("updateChatReadOutbox") => {
             let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
             let last_read_outbox_message_id = val
@@ -461,6 +574,9 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 .and_then(|(c, t)| {
                     Some((c.parse::<i64>().ok()?, t.parse::<i32>().ok()?))
                 });
+            let scheduled_chat_id = extra_str
+                .and_then(|s| s.strip_prefix("scheduled:"))
+                .and_then(|s| s.parse::<i64>().ok());
 
             let list: Vec<ChatMessage> = val
                 .get("messages")
@@ -473,17 +589,24 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 })
                 .unwrap_or_default();
 
-            let chat_id = extra_chat_id
-                .or_else(|| topic_extra.map(|(c, _)| c))
-                .or_else(|| list.first().map(|m| m.chat_id))
-                .unwrap_or(0);
-            if chat_id != 0 {
-                events.push(TdEvent::MessagesLoaded {
+            if let Some(chat_id) = scheduled_chat_id {
+                events.push(TdEvent::ChatScheduledLoaded {
                     chat_id,
-                    topic_id: topic_extra.map(|(_, t)| t),
-                    is_empty: list.is_empty(),
                     messages: list,
                 });
+            } else {
+                let chat_id = extra_chat_id
+                    .or_else(|| topic_extra.map(|(c, _)| c))
+                    .or_else(|| list.first().map(|m| m.chat_id))
+                    .unwrap_or(0);
+                if chat_id != 0 {
+                    events.push(TdEvent::MessagesLoaded {
+                        chat_id,
+                        topic_id: topic_extra.map(|(_, t)| t),
+                        is_empty: list.is_empty(),
+                        messages: list,
+                    });
+                }
             }
         }
         Some("updateMessageInteractionInfo") => {
@@ -739,4 +862,21 @@ fn parse_forum_topic(val: &Value, chat_id: i64) -> Option<ForumTopicItem> {
         last_message_sender_id,
         last_message_entities,
     })
+}
+
+fn extract_draft_text(val: &Value) -> String {
+    let Some(content) = val.get("content") else {
+        return String::new();
+    };
+    match content.get("@type").and_then(|v| v.as_str()) {
+        Some("draftMessageContentText") => content
+            .get("text")
+            .and_then(|t| t.get("text"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        Some("draftMessageContentVoiceNote") => "Голосовое сообщение".into(),
+        Some("draftMessageContentVideoNote") => "Видеосообщение".into(),
+        _ => String::new(),
+    }
 }
