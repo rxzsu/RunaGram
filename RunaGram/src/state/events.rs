@@ -1305,6 +1305,18 @@ impl State {
                     }
                 }
             }
+            TdEvent::CallbackQueryAnswer {
+                text,
+                show_alert: _,
+                url,
+            } => {
+                if !url.is_empty() {
+                    let _ = open_path(&url);
+                }
+                if !text.is_empty() {
+                    self.toast(text);
+                }
+            }
             TdEvent::StoryLoaded(st) => {
                 if let Some(p) = &st.photo_path {
                     self.media.images.request(p.clone(), false);

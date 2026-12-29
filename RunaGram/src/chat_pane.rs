@@ -796,6 +796,93 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         let active_tab = s.chat.emoji_picker_tab;
         let query = s.chat.emoji_search.text.trim().to_lowercase();
 
+        let mut pack_bar = row()
+            .key("emoji-pack-bar")
+            .w_full()
+            .h(32.0)
+            .px(4.0)
+            .gap(4.0)
+            .center_y()
+            .child(
+                el().key("emoji-pack-home")
+                    .role("button")
+                    .label("Стандартные эмодзи")
+                    .size(28.0, 28.0)
+                    .radius(8.0)
+                    .fill(if active_tab == 0 && query.is_empty() {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                    .press_scale(0.9)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .on_press(|s: &mut State| {
+                        s.chat.emoji_picker_tab = 0;
+                        s.chat.emoji_search = TextEdit::new("");
+                    })
+                    .child(
+                        el().size(18.0, 18.0).shape(
+                            Shape::new()
+                                .stroke_svg(
+                                    "M9 17 A8 8 0 1 1 9 1 A8 8 0 1 1 9 17",
+                                    1.4,
+                                    LineCap::Round,
+                                    t.text_secondary,
+                                )
+                                .stroke_svg(
+                                    "M6 10.5 Q9 13.5 12 10.5",
+                                    1.4,
+                                    LineCap::Round,
+                                    t.text_secondary,
+                                )
+                                .fill_svg("M6.2 7.2 m-1 0 a1 1 0 1 0 2 0 a1 1 0 1 0 -2 0", t.text_secondary)
+                                .fill_svg("M11.8 7.2 m-1 0 a1 1 0 1 0 2 0 a1 1 0 1 0 -2 0", t.text_secondary),
+                        ),
+                    ),
+            );
+        for pack in s.chat.custom_emoji_packs.iter().take(8) {
+            let ptitle = pack.title.clone();
+            let icon = pack.stickers.first().and_then(|st| {
+                st.thumb_path
+                    .as_ref()
+                    .and_then(|p| s.media.images.get(p, false))
+                    .or_else(|| st.path.as_ref().and_then(|p| s.media.images.get(p, false)))
+            });
+            let icon_el = if let Some(dec) = icon {
+                el().size(24.0, 24.0)
+                    .radius(6.0)
+                    .clip_rounded(6.0)
+                    .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+            } else if let Some(first_em) = pack.stickers.first().map(|st| st.emoji.as_str())
+                && let Some(px) = s.media.emoji_atlas.get(first_em)
+            {
+                el().size(22.0, 22.0).pixels_fit(&px, SurfaceFit::Fit)
+            } else {
+                let ch = pack.title.chars().next().unwrap_or('★').to_string();
+                text(ch)
+                    .font(rune::TextStyle::new(13.0, 600.0))
+                    .color(t.text_secondary)
+            };
+            pack_bar = pack_bar.child(
+                el().key(format!("emoji-pack-icon-{}", pack.id))
+                    .role("button")
+                    .label(pack.title.clone())
+                    .size(28.0, 28.0)
+                    .radius(8.0)
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                    .press_scale(0.9)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        s.chat.emoji_picker_tab = 0;
+                        s.chat.emoji_search = TextEdit::new(&ptitle);
+                    })
+                    .child(icon_el),
+            );
+        }
+
         let search_bar = row()
             .w_full()
             .h(34.0)
@@ -942,9 +1029,152 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 }
             }
             _ => {
-                // Emoji tab: 100% from TDLib (custom/premium emoji packs + getEmojiCategories).
+                // Emoji tab: standard Telegram emojis first, then custom/premium packs.
+                let me_is_premium = s
+                    .settings
+                    .me
+                    .as_ref()
+                    .is_some_and(|m| s.profile.user_is_premium.contains(&m.id));
                 let mut em_col = col().w_full().gap(10.0);
+                let atlas_cats = s.media.emoji_atlas.categories();
+                if !atlas_cats.is_empty() {
+                    for (cat_name, emojis) in atlas_cats {
+                        if !query.is_empty() && !cat_name.to_lowercase().contains(&query) {
+                            continue;
+                        }
+                        let mut grid = row().w_full().gap(2.0).flex_wrap();
+                        for (ei, em) in emojis.iter().enumerate() {
+                            let em_ins = crate::emoji_atlas::normalize_vs16(em);
+                            let em_glyph = if let Some(px) = s.media.emoji_atlas.get(em) {
+                                el().size(24.0, 24.0).pixels_fit(&px, SurfaceFit::Fit)
+                            } else {
+                                text(em_ins.clone())
+                                    .font(rune::TextStyle::new(19.0, 400.0))
+                                    .color(Color::WHITE)
+                            };
+                            grid = grid.child(
+                                el().key(format!("acat-{cat_name}-{ei}"))
+                                    .role("button")
+                                    .label(em.clone())
+                                    .size(34.0, 34.0)
+                                    .radius(7.0)
+                                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+                                    .press_scale(0.88)
+                                    .motion(motion::SNAPPY)
+                                    .center()
+                                    .on_press(move |s: &mut State| {
+                                        s.insert_emoji_in_composer(&em_ins);
+                                    })
+                                    .child(em_glyph),
+                            );
+                        }
+                        em_col = em_col.child(
+                            col()
+                                .w_full()
+                                .gap(4.0)
+                                .child(
+                                    text(*cat_name)
+                                        .font(rune::TextStyle::new(11.5, 600.0))
+                                        .color(t.text_secondary)
+                                        .px(4.0),
+                                )
+                                .child(grid),
+                        );
+                    }
+                } else if !s.chat.emoji_categories.is_empty() {
+                    for cat in &s.chat.emoji_categories {
+                        if !query.is_empty() && !cat.name.to_lowercase().contains(&query) {
+                            continue;
+                        }
+                        let mut grid = row().w_full().gap(2.0).flex_wrap();
+                        for (ei, em) in cat.emojis.iter().take(120).enumerate() {
+                            let em_ins = crate::emoji_atlas::normalize_vs16(em);
+                            let em_glyph = if let Some(px) = s.media.emoji_atlas.get(em) {
+                                el().size(24.0, 24.0).pixels_fit(&px, SurfaceFit::Fit)
+                            } else {
+                                text(em_ins.clone())
+                                    .font(rune::TextStyle::new(19.0, 400.0))
+                                    .color(Color::WHITE)
+                            };
+                            grid = grid.child(
+                                el().key(format!("ecat-{}-{ei}", cat.name))
+                                    .role("button")
+                                    .label(em.clone())
+                                    .size(34.0, 34.0)
+                                    .radius(7.0)
+                                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+                                    .press_scale(0.88)
+                                    .motion(motion::SNAPPY)
+                                    .center()
+                                    .on_press(move |s: &mut State| {
+                                        s.insert_emoji_in_composer(&em_ins);
+                                    })
+                                    .child(em_glyph),
+                            );
+                        }
+                        em_col = em_col.child(
+                            col()
+                                .w_full()
+                                .gap(4.0)
+                                .child(
+                                    text(cat.name.clone())
+                                        .font(rune::TextStyle::new(11.5, 600.0))
+                                        .color(t.text_secondary)
+                                        .px(4.0),
+                                )
+                                .child(grid),
+                        );
+                    }
+                }
                 if !s.chat.custom_emoji_packs.is_empty() {
+                    if !me_is_premium {
+                        let full = "Для отправки премиум-эмодзи нужно оформить Telegram Premium.";
+                        let link_text = "оформить Telegram Premium";
+                        let start = full.find(link_text).unwrap_or(0);
+                        let end = start + link_text.len();
+                        let link_color = Color::srgb_u8(0xB6, 0x8C, 0xFF);
+                        let prem_rich = text(full)
+                            .font(rune::TextStyle::new(11.5, 500.0))
+                            .color(t.text_secondary)
+                            .wrap()
+                            .spans(&[rune::Span {
+                                start: start as u32,
+                                end: end as u32,
+                                color: Some(link_color),
+                                underline: Some(link_color),
+                                ..Default::default()
+                            }])
+                            .link(
+                                rune::Link::new(start..end, "premium")
+                                    .href("https://t.me/premium"),
+                            )
+                            .on_link(|_s: &mut State, _id: &str, tx: &mut rune::Tx| {
+                                let _ = tx.open_url("https://t.me/premium");
+                            });
+                        em_col = em_col.child(
+                            row()
+                                .key("premium-emoji-banner")
+                                .w_full()
+                                .px(10.0)
+                                .py(8.0)
+                                .gap(8.0)
+                                .radius(10.0)
+                                .fill(Color::srgba_u8(0x7E, 0x57, 0xC2, 0x1F))
+                                .border(1.0, Color::srgba_u8(0xB6, 0x8C, 0xFF, 0x45))
+                                .center_y()
+                                .child(
+                                    text("★")
+                                        .font(rune::TextStyle::new(15.0, 700.0))
+                                        .color(Color::srgb_u8(0xC7, 0xA4, 0xFF)),
+                                )
+                                .child(
+                                    el().grow(1.0)
+                                        .shrink()
+                                        .min_w(0.0)
+                                        .child(prem_rich),
+                                ),
+                        );
+                    }
                     for pack in &s.chat.custom_emoji_packs {
                         if !query.is_empty() && !pack.title.to_lowercase().contains(&query) {
                             continue;
@@ -962,12 +1192,17 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                                     .radius(7.0)
                                     .clip_rounded(7.0)
                                     .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                            } else if let Some(px) = s.media.emoji_atlas.get(&st.emoji) {
+                                el().size(34.0, 34.0)
+                                    .radius(7.0)
+                                    .center()
+                                    .child(el().size(24.0, 24.0).pixels_fit(&px, SurfaceFit::Fit))
                             } else {
                                 el().size(34.0, 34.0)
                                     .radius(7.0)
                                     .center()
                                     .child(
-                                        text(st.emoji.clone())
+                                        text(crate::emoji_atlas::normalize_vs16(&st.emoji))
                                             .font(rune::TextStyle::new(19.0, 400.0))
                                             .color(Color::WHITE),
                                     )
@@ -980,7 +1215,11 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                                     .press_scale(0.88)
                                     .motion(motion::SNAPPY)
                                     .on_press(move |s: &mut State| {
-                                        s.insert_emoji_in_composer(&em);
+                                        if me_is_premium {
+                                            s.insert_emoji_in_composer(&em);
+                                        } else {
+                                            s.toast("Нужна подписка Telegram Premium: t.me/premium".into());
+                                        }
                                     }),
                             );
                         }
@@ -989,52 +1228,23 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                                 .w_full()
                                 .gap(4.0)
                                 .child(
-                                    text(pack.title.clone())
-                                        .font(rune::TextStyle::new(11.5, 600.0))
-                                        .color(t.text_secondary)
-                                        .px(4.0),
-                                )
-                                .child(grid),
-                        );
-                    }
-                }
-                if !s.chat.emoji_categories.is_empty() {
-                    for cat in &s.chat.emoji_categories {
-                        if !query.is_empty() && !cat.name.to_lowercase().contains(&query) {
-                            continue;
-                        }
-                        let mut grid = row().w_full().gap(2.0).flex_wrap();
-                        for (ei, em) in cat.emojis.iter().take(40).enumerate() {
-                            let em_ins = em.clone();
-                            grid = grid.child(
-                                el().key(format!("ecat-{}-{ei}", cat.name))
-                                    .role("button")
-                                    .label(em.clone())
-                                    .size(34.0, 34.0)
-                                    .radius(7.0)
-                                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
-                                    .press_scale(0.88)
-                                    .motion(motion::SNAPPY)
-                                    .center()
-                                    .on_press(move |s: &mut State| {
-                                        s.insert_emoji_in_composer(&em_ins);
-                                    })
-                                    .child(
-                                        text(em.clone())
-                                            .font(rune::TextStyle::new(19.0, 400.0))
-                                            .color(Color::WHITE),
-                                    ),
-                            );
-                        }
-                        em_col = em_col.child(
-                            col()
-                                .w_full()
-                                .gap(4.0)
-                                .child(
-                                    text(cat.name.clone())
-                                        .font(rune::TextStyle::new(11.5, 600.0))
-                                        .color(t.text_secondary)
-                                        .px(4.0),
+                                    row()
+                                        .w_full()
+                                        .px(4.0)
+                                        .gap(4.0)
+                                        .center_y()
+                                        .child(
+                                            text(pack.title.clone())
+                                                .font(rune::TextStyle::new(11.5, 600.0))
+                                                .color(t.text_secondary),
+                                        )
+                                        .child(if !me_is_premium {
+                                            text("★")
+                                                .font(rune::TextStyle::new(11.0, 700.0))
+                                                .color(Color::srgb_u8(0xB6, 0x8C, 0xFF))
+                                        } else {
+                                            el().size(0.0, 0.0)
+                                        }),
                                 )
                                 .child(grid),
                         );
@@ -1099,19 +1309,42 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             );
         }
 
+        let gear_btn = el()
+            .key("emoji-picker-settings-btn")
+            .role("button")
+            .label("Настройки эмодзи")
+            .size(32.0, 32.0)
+            .radius(16.0)
+            .fill(Color::srgb_u8(0x23, 0x26, 0x30))
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+            .press_scale(0.92)
+            .motion(motion::SNAPPY)
+            .center()
+            .on_press(|s: &mut State| {
+                s.chat.emoji_picker_open = false;
+                s.open_settings(crate::state::SettingsTab::Appearance);
+            })
+            .child(
+                text("⚙")
+                    .font(rune::TextStyle::new(14.0, 500.0))
+                    .color(t.text_secondary),
+            );
+
         let picker_card = col()
             .key("emoji-picker-panel")
-            .w(328.0)
-            .h(410.0)
-            .clip_rounded(16.0)
-            .radius(16.0)
+            .w(332.0)
+            .h(480.0)
+            .clip_rounded(18.0)
+            .radius(18.0)
             .continuous_corners()
             .padding(10.0)
             .gap(8.0)
             .backdrop_blur(glass_bar)
-            .fill(Color::srgba_u8(0x18, 0x1B, 0x22, 0xEA))
+            .fill(Color::srgba_u8(0x18, 0x1B, 0x22, 0xEE))
             .border(1.0, glass_border)
-            .shadow(12.0, 28.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x55))
+            .shadow(14.0, 32.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x5C))
+            .child(pack_bar)
             .child(search_bar)
             .child(
                 col()
@@ -1122,7 +1355,15 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                     .scroll(ScrollSpec { stick_bottom: false })
                     .child(body_el),
             )
-            .child(row().w_full().center().child(seg_row));
+            .child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .justify_between()
+                    .child(el().size(32.0, 32.0))
+                    .child(seg_row)
+                    .child(gear_btn),
+            );
         bottom_overlay = bottom_overlay.child(picker_card);
     }
     if !s.chat.pending_attachments.is_empty() {

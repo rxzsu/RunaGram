@@ -160,7 +160,7 @@ pub fn entities_to_rich(
             EntityKind::Hashtag => {
                 sp.color = Some(accent);
             }
-            EntityKind::BlockQuote => {
+            EntityKind::BlockQuote | EntityKind::ExpandableBlockQuote => {
                 sp.color = Some(base_fg.alpha(0.95));
             }
             EntityKind::CustomEmoji(_) => {
@@ -300,6 +300,9 @@ pub fn entities_to_td_json(entities: &[TextEntity]) -> Value {
                 }),
                 EntityKind::Hashtag => json!({ "@type": "textEntityTypeHashtag" }),
                 EntityKind::BlockQuote => json!({ "@type": "textEntityTypeBlockQuote" }),
+                EntityKind::ExpandableBlockQuote => {
+                    json!({ "@type": "textEntityTypeExpandableBlockQuote" })
+                }
                 EntityKind::CustomEmoji(id) => {
                     json!({ "@type": "textEntityTypeCustomEmoji", "custom_emoji_id": id.to_string() })
                 }

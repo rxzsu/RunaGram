@@ -155,6 +155,7 @@ pub struct ChatState {
     pub selected_msg: Option<i64>,
     pub context_menu: Option<(i64, i64, f32, f32)>, // (chat_id, msg_id, win_x, win_y)
     pub revealed_spoilers: HashSet<(i64, usize)>,
+    pub expanded_quotes: HashSet<(i64, usize)>,
     pub spoiler_frame: u8,
     pub spoiler_tick_at: std::time::Instant,
     pub typing_frame: u8,
@@ -219,6 +220,7 @@ impl Default for ChatState {
             selected_msg: None,
             context_menu: None,
             revealed_spoilers: HashSet::new(),
+            expanded_quotes: HashSet::new(),
             spoiler_frame: 0,
             spoiler_tick_at: std::time::Instant::now(),
             typing_frame: 0,
@@ -339,6 +341,7 @@ pub struct MediaState {
     pub images: ImageCache,
     pub lottie: LottieStore,
     pub emoji_anims: EmojiAnimStore,
+    pub emoji_atlas: crate::emoji_atlas::EmojiAtlas,
     pub animated_emoji_files: HashMap<String, i32>,
     pub animated_emoji_paths: HashMap<String, PathBuf>,
     pub animated_emoji_requested: HashSet<String>,
@@ -858,6 +861,7 @@ impl State {
         self.media.images.set_waker(waker.clone());
         self.media.lottie.set_waker(waker.clone());
         self.media.emoji_anims.set_waker(waker.clone());
+        self.media.emoji_atlas.start_load(waker.clone());
         if self.rx.is_some() || !self.accounts.is_empty() {
             return;
         }
@@ -989,7 +993,8 @@ impl State {
     pub fn drain_events(&mut self) -> bool {
         let mut changed = self.media.images.drain()
             | self.media.lottie.drain()
-            | self.media.emoji_anims.drain();
+            | self.media.emoji_anims.drain()
+            | self.media.emoji_atlas.poll();
         if let Some((_, at)) = self.chat.reply_highlight_msg
             && at.elapsed().as_secs_f32() >= 1.6
         {

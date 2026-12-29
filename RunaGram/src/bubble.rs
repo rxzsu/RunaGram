@@ -700,16 +700,24 @@ pub fn message_bubble_block(
         };
         if is_channel_post && msg.view_count > 0 {
             meta_row = meta_row.child(
-                text(format!("👁 {}", msg.view_count))
+                text(format!("👁 {}", format_compact_count(msg.view_count)))
                     .font(meta_font)
                     .color(meta_color),
             );
         }
-        if is_channel_post && !msg.author_signature.is_empty() {
+        if is_channel_post {
+            let sig = msg.author_signature.trim();
+            if !sig.is_empty() {
+                meta_row = meta_row.child(
+                    text(format!("{sig},"))
+                        .font(meta_font)
+                        .color(meta_color),
+                );
+            }
+        }
+        if msg.edit_date > 0 {
             meta_row = meta_row.child(
-                text(format!("{},", msg.author_signature))
-                    .font(meta_font)
-                    .color(meta_color),
+                text("изменено").font(meta_font).color(meta_color),
             );
         }
         if !ts.is_empty() {
@@ -770,6 +778,21 @@ pub fn message_bubble_block(
                 .radius(12.0)
                 .clip_rounded(12.0)
                 .child(photo_el);
+            if is_gif {
+                frame = frame.child(
+                    el().absolute(8.0, 8.0)
+                        .px(7.0)
+                        .h(20.0)
+                        .radius(10.0)
+                        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x9E))
+                        .center()
+                        .child(
+                            text("GIF")
+                                .font(TextStyle::new(10.5, 700.0))
+                                .color(Color::WHITE),
+                        ),
+                );
+            }
             let upload_pct = if msg_id < 0 {
                 Some(
                     msg.photo_file_id
@@ -826,7 +849,13 @@ pub fn message_bubble_block(
             }
             bubble = bubble.child(frame);
         } else {
-            bubble = bubble.child(photo_el);
+            bubble = bubble.child(
+                el().w_full()
+                    .h(ph)
+                    .fill(Color::srgba_u8(0x0B, 0x0D, 0x12, 0xD0))
+                    .center()
+                    .child(photo_el),
+            );
         }
     }
 
@@ -1424,10 +1453,13 @@ pub fn message_bubble_block(
                 })
                 .shape(shape)
         } else if !msg.entities.is_empty() {
-            let has_quote = msg
-                .entities
-                .iter()
-                .any(|e| matches!(e.kind, crate::tdlib::EntityKind::BlockQuote));
+            let has_quote = msg.entities.iter().any(|e| {
+                matches!(
+                    e.kind,
+                    crate::tdlib::EntityKind::BlockQuote
+                        | crate::tdlib::EntityKind::ExpandableBlockQuote
+                )
+            });
             let build_rich = |slice_text: &str, slice_entities: &[crate::tdlib::TextEntity]| {
                 let (display_text, spans, links) = crate::markdown::entities_to_rich(
                     msg_id,
@@ -1475,32 +1507,44 @@ pub fn message_bubble_block(
             if !has_quote {
                 build_rich(&msg.text, &msg.entities)
             } else {
-                let mut quotes: Vec<(usize, usize)> = msg
+                let mut quotes: Vec<(usize, usize, bool)> = msg
                     .entities
                     .iter()
-                    .filter(|e| matches!(e.kind, crate::tdlib::EntityKind::BlockQuote))
-                    .map(|e| (e.offset, e.offset + e.length))
+                    .filter(|e| {
+                        matches!(
+                            e.kind,
+                            crate::tdlib::EntityKind::BlockQuote
+                                | crate::tdlib::EntityKind::ExpandableBlockQuote
+                        )
+                    })
+                    .map(|e| {
+                        (
+                            e.offset,
+                            e.offset + e.length,
+                            matches!(e.kind, crate::tdlib::EntityKind::ExpandableBlockQuote),
+                        )
+                    })
                     .collect();
                 quotes.sort_by_key(|r| r.0);
                 let total_u16 = msg.text.encode_utf16().count();
-                let mut parts: Vec<(usize, usize, bool)> = Vec::new();
+                let mut parts: Vec<(usize, usize, bool, bool)> = Vec::new();
                 let mut cur = 0usize;
-                for (qs, qe) in quotes {
+                for (qs, qe, is_exp) in quotes {
                     let qs = qs.min(total_u16);
                     let qe = qe.min(total_u16);
                     if qs > cur {
-                        parts.push((cur, qs, false));
+                        parts.push((cur, qs, false, false));
                     }
                     if qe > qs {
-                        parts.push((qs, qe, true));
+                        parts.push((qs, qe, true, is_exp));
                     }
                     cur = cur.max(qe);
                 }
                 if cur < total_u16 {
-                    parts.push((cur, total_u16, false));
+                    parts.push((cur, total_u16, false, false));
                 }
                 let mut out_col = col().w_full().gap(4.0);
-                for (ps, pe, is_q) in parts {
+                for (ps, pe, is_q, is_expandable) in parts {
                     let b_start = crate::markdown::utf16_to_utf8_offset(&msg.text, ps);
                     let b_end = crate::markdown::utf16_to_utf8_offset(&msg.text, pe);
                     if b_end <= b_start {
@@ -1521,8 +1565,11 @@ pub fn message_bubble_block(
                         .entities
                         .iter()
                         .filter(|e| {
-                            !matches!(e.kind, crate::tdlib::EntityKind::BlockQuote)
-                                && e.offset >= adj_start
+                            !matches!(
+                                e.kind,
+                                crate::tdlib::EntityKind::BlockQuote
+                                    | crate::tdlib::EntityKind::ExpandableBlockQuote
+                            ) && e.offset >= adj_start
                                 && e.offset + e.length <= adj_end
                         })
                         .map(|e| crate::tdlib::TextEntity {
@@ -1531,39 +1578,70 @@ pub fn message_bubble_block(
                             kind: e.kind.clone(),
                         })
                         .collect();
-                    let rich_el = build_rich(trimmed, &sub_entities);
+                    let is_expanded = !is_expandable
+                        || s.chat.expanded_quotes.contains(&(msg_id, adj_start));
+                    let can_collapse = is_expandable && trimmed.chars().count() > 140;
+                    let rich_el = if can_collapse && !is_expanded {
+                        let preview: String = trimmed.chars().take(140).collect();
+                        text(format!("{preview}…"))
+                            .font(type_::BODY)
+                            .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xEB))
+                            .wrap()
+                    } else {
+                        build_rich(trimmed, &sub_entities)
+                    };
                     if is_q {
-                        out_col = out_col.child(
-                            el().w_full()
-                                .radius(8.0)
-                                .clip_rounded(8.0)
-                                .fill(Color::srgba_u8(0x2A, 0x9D, 0xF4, 0x16))
-                                .child(
-                                    row()
-                                        .w_full()
-                                        .gap(8.0)
-                                        .pr(10.0)
-                                        .items_stretch()
-                                        .child(
-                                            el().w(3.0)
-                                                .min_h(24.0)
-                                                .fill(tg_blue()),
-                                        )
-                                        .child(
-                                            el().grow(1.0)
-                                                .shrink()
-                                                .min_w(0.0)
-                                                .py(6.0)
-                                                .child(rich_el),
-                                        )
-                                        .child(
-                                            text("”")
-                                                .font(TextStyle::new(18.0, 700.0))
-                                                .color(tg_blue().alpha(0.72))
-                                                .pt(2.0),
-                                        ),
-                                ),
-                        );
+                        let mut quote_card = el()
+                            .w_full()
+                            .radius(8.0)
+                            .clip_rounded(8.0)
+                            .fill(Color::srgba_u8(0x2A, 0x9D, 0xF4, 0x16))
+                            .child(
+                                row()
+                                    .w_full()
+                                    .gap(8.0)
+                                    .pr(10.0)
+                                    .items_stretch()
+                                    .child(el().w(3.0).min_h(24.0).fill(tg_blue()))
+                                    .child(
+                                        el().grow(1.0)
+                                            .shrink()
+                                            .min_w(0.0)
+                                            .py(6.0)
+                                            .child(rich_el),
+                                    )
+                                    .child(
+                                        text(if can_collapse {
+                                            if is_expanded { "⌃" } else { "⌄" }
+                                        } else {
+                                            "”"
+                                        })
+                                        .font(TextStyle::new(
+                                            if can_collapse { 15.0 } else { 18.0 },
+                                            700.0,
+                                        ))
+                                        .color(tg_blue().alpha(0.8))
+                                        .pt(2.0),
+                                    ),
+                            );
+                        if can_collapse {
+                            quote_card = quote_card
+                                .key(format!("exp-q-{render_key}-{adj_start}"))
+                                .role("button")
+                                .label(if is_expanded {
+                                    "Свернуть цитату"
+                                } else {
+                                    "Развернуть цитату"
+                                })
+                                .hover(Color::srgba_u8(0x2A, 0x9D, 0xF4, 0x22))
+                                .on_press(move |s: &mut State| {
+                                    let k = (msg_id, adj_start);
+                                    if !s.chat.expanded_quotes.remove(&k) {
+                                        s.chat.expanded_quotes.insert(k);
+                                    }
+                                });
+                        }
+                        out_col = out_col.child(quote_card);
                     } else {
                         out_col = out_col.child(rich_el);
                     }
@@ -1574,6 +1652,7 @@ pub fn message_bubble_block(
             text(msg.text.clone())
                 .font(TextStyle::new(13.5, 400.0))
                 .color(fg)
+                .wrap()
         }
     };
 
@@ -1779,59 +1858,196 @@ pub fn message_bubble_block(
         bubble
     });
 
+    if !msg.reply_markup.is_empty() {
+        use crate::tdlib::{InlineButtonAction, InlineButtonStyle};
+        let mut kb_col = col()
+            .key(format!("ikb-{render_key}"))
+            .max_w(460.0)
+            .w_full()
+            .gap(4.0);
+        for (ri, rbtns) in msg.reply_markup.iter().enumerate() {
+            let mut kb_row = row().w_full().gap(4.0);
+            for (bi, btn) in rbtns.iter().enumerate() {
+                let (bg, border, fg) = match btn.style {
+                    InlineButtonStyle::Primary => (
+                        Color::srgba_u8(0x2F, 0x80, 0xD8, 0xF0),
+                        Color::srgba_u8(0x6C, 0xB2, 0xFF, 0x60),
+                        Color::WHITE,
+                    ),
+                    InlineButtonStyle::Success => (
+                        Color::srgba_u8(0x3A, 0x8A, 0x3E, 0xF0),
+                        Color::srgba_u8(0x70, 0xD0, 0x74, 0x55),
+                        Color::WHITE,
+                    ),
+                    InlineButtonStyle::Danger => (
+                        Color::srgba_u8(0x9E, 0x34, 0x36, 0xF0),
+                        Color::srgba_u8(0xE0, 0x6C, 0x6E, 0x55),
+                        Color::WHITE,
+                    ),
+                    InlineButtonStyle::Link => (
+                        Color::srgba_u8(0x1E, 0x3A, 0x56, 0xE6),
+                        Color::srgba_u8(0x2A, 0xAB, 0xEE, 0x50),
+                        Color::srgb_u8(0x74, 0xD0, 0xFF),
+                    ),
+                    InlineButtonStyle::Default => (
+                        Color::srgba_u8(0x1E, 0x24, 0x2E, 0xDC),
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16),
+                        Color::WHITE,
+                    ),
+                };
+                let is_ext = matches!(
+                    btn.action,
+                    InlineButtonAction::Url(_) | InlineButtonAction::WebApp(_)
+                );
+                let action = btn.action.clone();
+                let btn_label = btn.text.clone();
+                let mut inner = row().w_full().h_full().center().px(8.0).gap(4.0).child(
+                    text(btn.text.clone())
+                        .font(TextStyle::new(12.5, 500.0))
+                        .color(fg)
+                        .truncate(),
+                );
+                if is_ext {
+                    inner = inner.child(
+                        el().absolute(0.0, 0.0)
+                            .w_full()
+                            .h_full()
+                            .px(6.0)
+                            .py(3.0)
+                            .justify_end()
+                            .items_start()
+                            .child(
+                                text("↗")
+                                    .font(TextStyle::new(10.0, 600.0))
+                                    .color(fg.alpha(0.75)),
+                            ),
+                    );
+                }
+                kb_row = kb_row.child(
+                    el().key(format!("ikb-{render_key}-{ri}-{bi}"))
+                        .role("button")
+                        .label(btn_label)
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .h(34.0)
+                        .radius(9.0)
+                        .continuous_corners()
+                        .fill(bg)
+                        .border(1.0, border)
+                        .hover(bg.alpha(0.92))
+                        .press_scale(0.97)
+                        .motion(motion::SNAPPY)
+                        .on_press(move |s: &mut State, tx: &mut rune::Tx| match &action {
+                            InlineButtonAction::Url(u) => {
+                                let _ = tx.open_url(u);
+                            }
+                            InlineButtonAction::WebApp(u) => {
+                                crate::miniapp::open(u);
+                            }
+                            InlineButtonAction::Callback(data) => {
+                                if let Some(td) = &s.td {
+                                    td.get_callback_query_answer(chat_id, msg_id, data);
+                                }
+                            }
+                            InlineButtonAction::CopyText(txt) => {
+                                tx.copy(txt);
+                                s.toast("Скопировано".into());
+                            }
+                            InlineButtonAction::None => {}
+                        })
+                        .child(inner),
+                );
+            }
+            kb_col = kb_col.child(kb_row);
+        }
+        block = block.child(kb_col);
+    }
+
     if !msg.reactions.is_empty() {
         let mut rrow = row()
             .key(format!("reactions-{render_key}"))
+            .max_w(460.0)
             .gap(4.0)
-            .justify_end();
+            .flex_wrap();
+        if is_out {
+            rrow = rrow.justify_end();
+        }
         for r in &msg.reactions {
             let emoji = r.emoji.clone();
             let chosen = r.is_chosen;
+            let is_paid = r.is_paid;
+            let is_ce = r.custom_emoji_id.is_some();
+            let pill_fill = if is_paid {
+                Color::srgba_u8(0x5A, 0x42, 0x10, 0xE6)
+            } else if chosen {
+                tg_blue().alpha(0.32)
+            } else {
+                Color::srgba_u8(0x1E, 0x20, 0x28, 0xE6)
+            };
+            let pill_border = if is_paid {
+                Color::srgba_u8(0xFF, 0xC8, 0x3D, 0x85)
+            } else if chosen {
+                tg_blue().alpha(0.75)
+            } else {
+                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14)
+            };
+            let count_color = if is_paid {
+                Color::srgb_u8(0xFF, 0xD2, 0x57)
+            } else if chosen {
+                Color::WHITE
+            } else {
+                t.text_secondary
+            };
+            let icon_el = if is_paid {
+                text("★")
+                    .font(TextStyle::new(13.0, 700.0))
+                    .color(Color::srgb_u8(0xFF, 0xC8, 0x3D))
+            } else if let Some(px) = s
+                .media
+                .animated_emoji_paths
+                .get(r.emoji.as_str())
+                .and_then(|p| s.media.emoji_anims.pixels(p))
+            {
+                el().size(18.0, 18.0).pixels_fit(px, SurfaceFit::Fit)
+            } else if let Some(px) = s.media.emoji_atlas.get(&r.emoji) {
+                el().size(17.0, 17.0).pixels_fit(&px, SurfaceFit::Fit)
+            } else if is_ce {
+                text("✦")
+                    .font(TextStyle::new(13.0, 600.0))
+                    .color(tg_blue())
+            } else {
+                text(crate::emoji_atlas::normalize_vs16(&r.emoji))
+                    .font(type_::LABEL)
+                    .color(Color::WHITE)
+            };
             rrow = rrow.child(
                 el().key(format!("rx-{render_key}-{}", r.emoji))
                     .role("button")
-                    .label(format!("Реакция {}", r.emoji))
+                    .label(if is_paid {
+                        "Платная реакция".into()
+                    } else {
+                        format!("Реакция {}", r.emoji)
+                    })
                     .h(24.0)
                     .px(8.0)
                     .gap(4.0)
                     .radius(12.0)
-                    .fill(if chosen {
-                        tg_blue().alpha(0.32)
-                    } else {
-                        Color::srgba_u8(0x1E, 0x20, 0x28, 0xE6)
-                    })
-                    .border(
-                        1.0,
-                        if chosen {
-                            tg_blue().alpha(0.75)
-                        } else {
-                            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14)
-                        },
-                    )
+                    .fill(pill_fill)
+                    .border(1.0, pill_border)
                     .press_scale(0.9)
                     .motion(motion::SNAPPY)
                     .center()
+                    .child(icon_el)
                     .child(
-                        if let Some(px) = s
-                            .media
-                            .animated_emoji_paths
-                            .get(r.emoji.as_str())
-                            .and_then(|p| s.media.emoji_anims.pixels(p))
-                        {
-                            el().size(18.0, 18.0).pixels_fit(px, SurfaceFit::Fit)
-                        } else {
-                            text(r.emoji.clone()).font(type_::LABEL).color(Color::WHITE)
-                        },
-                    )
-                    .child(
-                        text(r.count.to_string()).font(type_::LABEL).color(if chosen {
-                            Color::WHITE
-                        } else {
-                            t.text_secondary
-                        }),
+                        text(format_compact_count(r.count))
+                            .font(type_::LABEL)
+                            .color(count_color),
                     )
                     .on_press(move |s: &mut State| {
-                        s.toggle_reaction(chat_id, msg_id, &emoji);
+                        if !is_paid && !is_ce {
+                            s.toggle_reaction(chat_id, msg_id, &emoji);
+                        }
                     }),
             );
         }
@@ -2240,5 +2456,19 @@ pub fn album_bubble_block(
             .key(format!("album-row-{render_key}"))
             .w_full()
             .child(wrapped)
+    }
+}
+
+fn format_compact_count(n: i32) -> String {
+    if n >= 1_000_000 {
+        format!("{:.1}M", n as f32 / 1_000_000.0)
+    } else if n >= 10_000 {
+        format!("{:.1}K", n as f32 / 1_000.0)
+    } else if n >= 1_000 {
+        let k = n as f32 / 1_000.0;
+        let s = format!("{k:.1}");
+        format!("{}K", s.trim_end_matches(".0"))
+    } else {
+        n.to_string()
     }
 }

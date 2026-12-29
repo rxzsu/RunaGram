@@ -2074,6 +2074,19 @@ impl TdClient {
         }));
     }
 
+    pub fn get_callback_query_answer(&self, chat_id: i64, message_id: i64, data_base64: &str) {
+        self.send_json(json!({
+            "@type": "getCallbackQueryAnswer",
+            "@extra": format!("cbq:{chat_id}:{message_id}"),
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "payload": {
+                "@type": "callbackQueryPayloadData",
+                "data": data_base64
+            }
+        }));
+    }
+
     pub fn get_ton_wallet_ownership_proof_challenge(&self) {
         self.send_json(json!({
             "@type": "getTonWalletOwnershipProofChallenge",

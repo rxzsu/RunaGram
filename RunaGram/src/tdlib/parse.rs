@@ -441,15 +441,34 @@ pub(super) fn extract_reactions(interaction_info: &Value) -> Vec<ReactionInfo> {
     };
     let mut out = Vec::new();
     for item in arr {
-        let emoji = item
-            .get("type")
-            .filter(|t| t.get("@type").and_then(|v| v.as_str()) == Some("reactionTypeEmoji"))
-            .and_then(|t| t.get("emoji"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if emoji.is_empty() {
+        let Some(rtype) = item.get("type") else {
             continue;
-        }
+        };
+        let rtype_name = rtype.get("@type").and_then(|v| v.as_str()).unwrap_or("");
+        let (emoji, is_paid, custom_emoji_id) = match rtype_name {
+            "reactionTypeEmoji" => {
+                let e = rtype.get("emoji").and_then(|v| v.as_str()).unwrap_or("");
+                if e.is_empty() {
+                    continue;
+                }
+                (e.to_string(), false, None)
+            }
+            "reactionTypePaid" => ("★".to_string(), true, None),
+            "reactionTypeCustomEmoji" => {
+                let cid = rtype
+                    .get("custom_emoji_id")
+                    .and_then(|v| {
+                        v.as_i64()
+                            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    })
+                    .unwrap_or(0);
+                if cid == 0 {
+                    continue;
+                }
+                (format!("ce:{cid}"), false, Some(cid))
+            }
+            _ => continue,
+        };
         let count = item
             .get("total_count")
             .and_then(|v| v.as_i64())
@@ -462,9 +481,11 @@ pub(super) fn extract_reactions(interaction_info: &Value) -> Vec<ReactionInfo> {
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
         out.push(ReactionInfo {
-            emoji: emoji.to_string(),
+            emoji,
             count,
             is_chosen,
+            is_paid,
+            custom_emoji_id,
         });
     }
     out
@@ -797,6 +818,8 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
                 .map(|s| ForwardOrigin::Hidden(s.to_string())),
             _ => None,
         });
+    let edit_date = msg.get("edit_date").and_then(|v| v.as_i64()).unwrap_or(0);
+    let reply_markup = extract_reply_markup(msg);
     Some(ChatMessage {
         video_file_id,
         video_path,
@@ -807,6 +830,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         sender_chat_id,
         text,
         date,
+        edit_date,
         is_outgoing,
         photo_file_id,
         photo_path,
@@ -833,7 +857,88 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         ton_transfer,
         poll,
         forward_origin,
+        reply_markup,
     })
+}
+
+fn extract_reply_markup(msg: &Value) -> Vec<Vec<InlineKeyboardButtonData>> {
+    let Some(rm) = msg.get("reply_markup") else {
+        return Vec::new();
+    };
+    if rm.get("@type").and_then(|v| v.as_str()) != Some("replyMarkupInlineKeyboard") {
+        return Vec::new();
+    }
+    let Some(rows) = rm.get("rows").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(rows.len());
+    for row_val in rows {
+        let Some(btns) = row_val.as_array() else {
+            continue;
+        };
+        let mut row_out = Vec::with_capacity(btns.len());
+        for btn in btns {
+            let text = btn
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let icon_custom_emoji_id = btn
+                .get("icon_custom_emoji_id")
+                .and_then(|v| {
+                    v.as_i64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                })
+                .unwrap_or(0);
+            let style = match btn
+                .get("style")
+                .and_then(|s| s.get("@type"))
+                .and_then(|v| v.as_str())
+            {
+                Some("buttonStylePrimary") => InlineButtonStyle::Primary,
+                Some("buttonStyleSuccess") => InlineButtonStyle::Success,
+                Some("buttonStyleDanger") => InlineButtonStyle::Danger,
+                Some("buttonStyleLink") => InlineButtonStyle::Link,
+                _ => InlineButtonStyle::Default,
+            };
+            let btype = btn.get("type");
+            let action = match btype.and_then(|t| t.get("@type")).and_then(|v| v.as_str()) {
+                Some("inlineKeyboardButtonTypeUrl") => btype
+                    .and_then(|t| t.get("url"))
+                    .and_then(|v| v.as_str())
+                    .map(|u| InlineButtonAction::Url(u.to_string()))
+                    .unwrap_or(InlineButtonAction::None),
+                Some("inlineKeyboardButtonTypeWebApp") => btype
+                    .and_then(|t| t.get("url"))
+                    .and_then(|v| v.as_str())
+                    .map(|u| InlineButtonAction::WebApp(u.to_string()))
+                    .unwrap_or(InlineButtonAction::None),
+                Some("inlineKeyboardButtonTypeCallback") => btype
+                    .and_then(|t| t.get("data"))
+                    .and_then(|v| v.as_str())
+                    .map(|d| InlineButtonAction::Callback(d.to_string()))
+                    .unwrap_or(InlineButtonAction::None),
+                Some("inlineKeyboardButtonTypeCopyText") => btype
+                    .and_then(|t| t.get("text"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| InlineButtonAction::CopyText(s.to_string()))
+                    .unwrap_or(InlineButtonAction::None),
+                _ => InlineButtonAction::None,
+            };
+            if !text.is_empty() {
+                row_out.push(InlineKeyboardButtonData {
+                    text,
+                    style,
+                    action,
+                    icon_custom_emoji_id,
+                });
+            }
+        }
+        if !row_out.is_empty() {
+            out.push(row_out);
+        }
+    }
+    out
 }
 
 fn extract_link_preview(msg: &Value) -> Option<LinkPreviewInfo> {
@@ -923,9 +1028,8 @@ pub(super) fn extract_message_entities(msg: &Value) -> Vec<TextEntity> {
                     }
                 }
                 "textEntityTypeHashtag" => EntityKind::Hashtag,
-                "textEntityTypeBlockQuote" | "textEntityTypeExpandableBlockQuote" => {
-                    EntityKind::BlockQuote
-                }
+                "textEntityTypeBlockQuote" => EntityKind::BlockQuote,
+                "textEntityTypeExpandableBlockQuote" => EntityKind::ExpandableBlockQuote,
                 "textEntityTypeCustomEmoji" => {
                     let cid = ty
                         .get("custom_emoji_id")

@@ -117,6 +117,7 @@ fn voice_player_scene(s: &mut State) {
         sender_chat_id: None,
         text: String::new(),
         date: 1_798_470_000,
+        edit_date: 0,
         is_outgoing: true,
         photo_file_id: None,
         photo_path: None,
@@ -143,6 +144,7 @@ fn voice_player_scene(s: &mut State) {
         ton_transfer: None,
         poll: None,
         forward_origin: None,
+        reply_markup: Vec::new(),
     });
     if let Ok(clip) = rune::AudioClip::from_file(&fixture)
         && let Ok(p) = rune::AudioClipPlayer::open_silent(clip)
@@ -890,6 +892,7 @@ fn demo_chats(s: &mut State) {
             sender_chat_id: None,
             text: "Релиз RunaGram переехал на Rune!".into(),
             date: now - 86_400,
+            edit_date: 0,
             is_outgoing: false,
             photo_file_id: None,
             photo_path: None,
@@ -916,6 +919,7 @@ fn demo_chats(s: &mut State) {
         ton_transfer: None,
         poll: None,
             forward_origin: None,
+            reply_markup: Vec::new(),
         },
     );
     s.chat.messages.insert(
@@ -931,6 +935,7 @@ fn demo_chats(s: &mut State) {
                 sender_chat_id: None,
                 text: "Погнали переписывать TelegGo на Rune?".into(),
                 date: now - 86_400,
+                edit_date: 0,
                 is_outgoing: false,
                 photo_file_id: None,
                 photo_path: None,
@@ -943,6 +948,8 @@ fn demo_chats(s: &mut State) {
                     emoji: "🔥".into(),
                     count: 3,
                     is_chosen: true,
+                    is_paid: false,
+                    custom_emoji_id: None,
                 }],
                 entities: Vec::new(),
                 link_preview: None,
@@ -961,6 +968,7 @@ fn demo_chats(s: &mut State) {
         ton_transfer: None,
         poll: None,
             forward_origin: None,
+            reply_markup: Vec::new(),
             },
             ChatMessage {
                 video_file_id: None,
@@ -972,6 +980,7 @@ fn demo_chats(s: &mut State) {
                 sender_chat_id: None,
                 text: "Уже собрали базовый shell с TDLib и headless-снепшотами!".into(),
                 date: now - 120,
+                edit_date: 0,
                 is_outgoing: true,
                 photo_file_id: None,
                 photo_path: None,
@@ -985,11 +994,15 @@ fn demo_chats(s: &mut State) {
                         emoji: "👍".into(),
                         count: 2,
                         is_chosen: true,
+                        is_paid: false,
+                        custom_emoji_id: None,
                     },
                     ReactionInfo {
                         emoji: "❤️".into(),
                         count: 1,
                         is_chosen: false,
+                        is_paid: false,
+                        custom_emoji_id: None,
                     },
                 ],
                 entities: vec![crate::tdlib::TextEntity {
@@ -1013,6 +1026,7 @@ fn demo_chats(s: &mut State) {
         ton_transfer: None,
         poll: None,
             forward_origin: None,
+            reply_markup: Vec::new(),
             },
             ChatMessage {
                 video_file_id: None,
@@ -1024,6 +1038,7 @@ fn demo_chats(s: &mut State) {
                 sender_chat_id: None,
                 text: "План по фичам".into(),
                 date: now - 30,
+                edit_date: 0,
                 is_outgoing: false,
                 photo_file_id: None,
                 photo_path: None,
@@ -1050,6 +1065,7 @@ fn demo_chats(s: &mut State) {
         ton_transfer: None,
         poll: None,
             forward_origin: None,
+            reply_markup: Vec::new(),
             },
             ChatMessage {
                 video_file_id: None,
@@ -1061,6 +1077,7 @@ fn demo_chats(s: &mut State) {
                 sender_chat_id: None,
                 text: "Закинул план по фичам в чат".into(),
                 date: now - 20,
+                edit_date: 0,
                 is_outgoing: true,
                 photo_file_id: None,
                 photo_path: None,
@@ -1087,6 +1104,7 @@ fn demo_chats(s: &mut State) {
         ton_transfer: None,
         poll: None,
             forward_origin: None,
+            reply_markup: Vec::new(),
             },
             ChatMessage {
                 video_file_id: Some(99001),
@@ -1098,6 +1116,7 @@ fn demo_chats(s: &mut State) {
                 sender_chat_id: None,
                 text: "Короткое видео по клиенту".into(),
                 date: now - 5,
+                edit_date: 0,
                 is_outgoing: false,
                 photo_file_id: None,
                 photo_path: None,
@@ -1124,6 +1143,7 @@ fn demo_chats(s: &mut State) {
         ton_transfer: None,
         poll: None,
             forward_origin: None,
+            reply_markup: Vec::new(),
             },
         ],
     );

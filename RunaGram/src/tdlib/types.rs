@@ -517,6 +517,34 @@ pub struct ReactionInfo {
     pub emoji: String,
     pub count: i32,
     pub is_chosen: bool,
+    pub is_paid: bool,
+    pub custom_emoji_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InlineButtonStyle {
+    Default,
+    Primary,
+    Success,
+    Danger,
+    Link,
+}
+
+#[derive(Debug, Clone)]
+pub enum InlineButtonAction {
+    Url(String),
+    WebApp(String),
+    Callback(String),
+    CopyText(String),
+    None,
+}
+
+#[derive(Debug, Clone)]
+pub struct InlineKeyboardButtonData {
+    pub text: String,
+    pub style: InlineButtonStyle,
+    pub action: InlineButtonAction,
+    pub icon_custom_emoji_id: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -534,6 +562,7 @@ pub enum EntityKind {
     MentionName(i64),
     Hashtag,
     BlockQuote,
+    ExpandableBlockQuote,
     CustomEmoji(i64),
 }
 
@@ -651,6 +680,7 @@ pub struct ChatMessage {
     pub sender_chat_id: Option<i64>,
     pub text: String,
     pub date: i64,
+    pub edit_date: i64,
     pub is_outgoing: bool,
     pub photo_file_id: Option<i32>,
     pub photo_path: Option<PathBuf>,
@@ -679,6 +709,7 @@ pub struct ChatMessage {
     pub ton_transfer: Option<TonTransferInfo>,
     pub poll: Option<PollInfo>,
     pub forward_origin: Option<ForwardOrigin>,
+    pub reply_markup: Vec<Vec<InlineKeyboardButtonData>>,
 }
 
 #[derive(Debug, Clone)]
@@ -1102,6 +1133,11 @@ pub enum TdEvent {
     SavedTagsLoaded(Vec<SavedTagItem>),
     AvailableGiftsLoaded(Vec<AvailableGiftItem>),
     ChatActiveStoriesUpdated(ActiveStoryInfo),
+    CallbackQueryAnswer {
+        text: String,
+        show_alert: bool,
+        url: String,
+    },
     StoryLoaded(StoryViewItem),
     ChannelStatsLoaded {
         chat_id: i64,

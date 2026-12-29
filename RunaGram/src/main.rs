@@ -6,6 +6,7 @@ mod bubble;
 mod chat_pane;
 mod clipboard;
 mod demo;
+mod emoji_atlas;
 mod format;
 mod i18n;
 mod log;

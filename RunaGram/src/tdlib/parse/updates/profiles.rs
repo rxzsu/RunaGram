@@ -68,6 +68,27 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 }));
             }
         }
+        Some("callbackQueryAnswer") => {
+            let text = val
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let show_alert = val
+                .get("show_alert")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let url = val
+                .get("url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            events.push(TdEvent::CallbackQueryAnswer {
+                text,
+                show_alert,
+                url,
+            });
+        }
         Some("story") => {
             let id = val.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             let poster_chat_id = val

@@ -13,7 +13,6 @@ pub fn open(url: &str) {
     #[cfg(feature = "miniapps")]
     {
         open_webview_lazy(url.to_string());
-        return;
     }
     #[cfg(not(feature = "miniapps"))]
     {
@@ -52,12 +51,13 @@ fn open_webview_lazy(url: String) {
             use tao::{
                 event::{Event, WindowEvent},
                 event_loop::{ControlFlow, EventLoopBuilder},
+                platform::run_return::EventLoopExtRunReturn,
                 platform::windows::EventLoopBuilderExtWindows,
                 window::WindowBuilder,
             };
             use wry::WebViewBuilder;
 
-            let event_loop = EventLoopBuilder::new()
+            let mut event_loop = EventLoopBuilder::new()
                 .with_any_thread(true)
                 .build();
             let Ok(window) = WindowBuilder::new()
@@ -73,7 +73,7 @@ fn open_webview_lazy(url: String) {
             else {
                 return;
             };
-            event_loop.run(move |event, _, control_flow| {
+            event_loop.run_return(move |event, _, control_flow| {
                 *control_flow = ControlFlow::Wait;
                 if let Event::WindowEvent {
                     event: WindowEvent::CloseRequested,

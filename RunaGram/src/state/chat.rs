@@ -167,6 +167,8 @@ impl State {
                 emoji: emoji.to_string(),
                 count: 1,
                 is_chosen: true,
+                is_paid: false,
+                custom_emoji_id: None,
             });
         }
         msg.reactions.retain(|r| r.count > 0);
@@ -371,6 +373,7 @@ impl State {
                 sender_chat_id: None,
                 text: cap.to_string(),
                 date: now,
+                edit_date: 0,
                 is_outgoing: true,
                 photo_file_id: None,
                 photo_path: if is_image { Some(path) } else { None },
@@ -406,6 +409,7 @@ impl State {
                 ton_transfer: None,
                 poll: None,
                 forward_origin: None,
+                reply_markup: Vec::new(),
             });
             if album_paths.is_none()
                 && let Some(td) = &self.td
@@ -469,6 +473,7 @@ impl State {
                 sender_chat_id: None,
                 text: plain,
                 date: now,
+                edit_date: 0,
                 is_outgoing: true,
                 photo_file_id: None,
                 photo_path: None,
@@ -495,6 +500,7 @@ impl State {
                 ton_transfer: None,
                 poll: None,
                 forward_origin: None,
+                reply_markup: Vec::new(),
             });
             if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
                 chat.last_message = body.clone();
@@ -570,6 +576,7 @@ impl State {
             sender_chat_id: None,
             text: plain,
             date: now,
+            edit_date: 0,
             is_outgoing: true,
             photo_file_id: None,
             photo_path: None,
@@ -598,6 +605,7 @@ impl State {
             ton_transfer: None,
                 poll: None,
             forward_origin: None,
+            reply_markup: Vec::new(),
         });
         if let Some(td) = &self.td {
             td.send_thread_message(c_id, t_id, &body);

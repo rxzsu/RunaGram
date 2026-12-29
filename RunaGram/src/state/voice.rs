@@ -211,6 +211,7 @@ impl State {
                     sender_chat_id: None,
                     text: String::new(),
                     date: now,
+                    edit_date: 0,
                     is_outgoing: true,
                     photo_file_id: None,
                     photo_path: None,
@@ -239,6 +240,7 @@ impl State {
             ton_transfer: None,
             poll: None,
                     forward_origin: None,
+                    reply_markup: Vec::new(),
                 });
                 if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
                     chat.last_message = "Голосовое сообщение".into();
