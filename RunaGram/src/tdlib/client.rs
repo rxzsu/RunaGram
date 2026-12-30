@@ -905,12 +905,22 @@ impl TdClient {
     }
 
     pub fn get_chat_history(&self, chat_id: i64, from_message_id: i64, limit: i32) {
+        self.get_chat_history_around(chat_id, from_message_id, 0, limit);
+    }
+
+    pub fn get_chat_history_around(
+        &self,
+        chat_id: i64,
+        from_message_id: i64,
+        offset: i32,
+        limit: i32,
+    ) {
         self.send_json(json!({
             "@type": "getChatHistory",
             "@extra": format!("hist:{chat_id}"),
             "chat_id": chat_id,
             "from_message_id": from_message_id,
-            "offset": 0,
+            "offset": offset,
             "limit": limit,
             "only_local": false
         }));

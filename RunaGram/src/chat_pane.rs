@@ -399,6 +399,8 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         };
         let mut pin_row = row()
             .key("pinned-banner")
+            .role("button")
+            .label("Перейти к закреплённому сообщению")
             .w_full()
             .h(46.0)
             .pl(12.0)
@@ -408,10 +410,14 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             .radius(23.0)
             .backdrop_blur(glass_bar)
             .fill(glass_fill)
+            .hover(Color::srgba_u8(0x28, 0x2C, 0x38, 0xDC))
             .border(1.0, glass_border)
             .shadow(6.0, 18.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x3D))
             .transition(Transition::offset(0.0, -10.0).combined(Transition::opacity()))
             .motion(motion::SNAPPY)
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                s.jump_to_message(pin_id, tx);
+            })
             .child(el().w(3.0).h(24.0).radius(2.0).fill(tg_blue()));
         if let Some(ppath) = &pin.photo_path
             && let Some(decoded) = s.media.images.get(ppath, false)
@@ -702,11 +708,25 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
     let active_match_id = s.chat.chat_search_matches.get(s.chat.chat_search_index).copied();
     if let Some(list) = s.chat.messages.get(&chat_id) {
         let mut last_day: Option<i64> = None;
-        // Keep the rendered tree bounded on very long chats for smooth 60 fps scrolling.
+        // Keep the rendered tree bounded on very long chats for smooth 60 fps scrolling,
+        // but always include the active search match or jump target (e.g. pinned message).
+        let jump_target_id = s
+            .chat
+            .reply_highlight_msg
+            .filter(|(_, ts)| ts.elapsed() < std::time::Duration::from_secs(10))
+            .map(|(id, _)| id);
         let mut i = if active_match_id.is_some() {
             0usize
         } else {
-            list.len().saturating_sub(120)
+            let base = list.len().saturating_sub(120);
+            if let Some(tid) = jump_target_id
+                && let Some(pos) = list.iter().position(|m| m.id == tid)
+                && pos < base
+            {
+                pos.saturating_sub(20)
+            } else {
+                base
+            }
         };
         while i < list.len() {
             let msg = &list[i];
@@ -2134,6 +2154,10 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 .fill(Color::srgba_u8(0x09, 0x0A, 0x0F, 0x48)),
         );
     }
+    let list_len = s.chat.messages.get(&chat_id).map_or(0, Vec::len);
+    let can_load_older = (active_match_id.is_some() || list_len < 120)
+        && !s.chat.loading_more.contains(&chat_id)
+        && !s.chat.history_exhausted.contains(&chat_id);
     let pending_load_older = s.chat.pending_load_older.clone();
     pane_el
         .child(
@@ -2145,7 +2169,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                     let t = ((dist - 40.0) / 110.0).clamp(0.0, 1.0);
                     scroll_btn_opacity_live.set(t);
                     scroll_btn_scale_live.set(0.75 + 0.25 * t);
-                    if pos.max[1] > 40.0 && pos.offset[1] < 180.0 {
+                    if can_load_older && pos.max[1] > 120.0 && pos.offset[1] < 48.0 {
                         pending_load_older.store(chat_id, std::sync::atomic::Ordering::Relaxed);
                     }
                 })

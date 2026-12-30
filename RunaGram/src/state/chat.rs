@@ -94,6 +94,9 @@ impl State {
     }
 
     pub fn load_older_messages(&mut self, chat_id: i64) {
+        self.chat
+            .pending_load_older
+            .store(0, std::sync::atomic::Ordering::Relaxed);
         if self.chat.loading_more.contains(&chat_id)
             || self.chat.history_exhausted.contains(&chat_id)
         {
@@ -274,6 +277,18 @@ impl State {
 
     pub fn jump_to_message(&mut self, msg_id: i64, tx: &mut Tx) {
         self.chat.reply_highlight_msg = Some((msg_id, std::time::Instant::now()));
+        let exists = self
+            .chat
+            .selected_chat
+            .and_then(|cid| self.chat.messages.get(&cid))
+            .is_some_and(|list| list.iter().any(|m| m.id == msg_id));
+        if !exists
+            && let (Some(cid), Some(td)) = (self.chat.selected_chat, &self.td)
+        {
+            // Fetch 20 newer + target + 19 older messages around the pinned/replied message.
+            td.get_chat_history_around(cid, msg_id, -20, 40);
+            self.toast("Загрузка сообщений рядом…".into());
+        }
         let render_key = self
             .chat
             .stable_msg_keys

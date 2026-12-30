@@ -351,7 +351,9 @@ impl State {
                     self.request_file(fid, 4);
                 }
                 let chat_id = chat.id;
-                let should_preload = self.chat.preloaded_chats.len() < 10
+                let is_private = chat_id > 0;
+                let preload_limit = if is_private { 16 } else { 10 };
+                let should_preload = self.chat.preloaded_chats.len() < preload_limit
                     && !self.chat.preloaded_chats.contains(&chat_id)
                     && (chat.order != 0 || chat.is_pinned);
                 self.sidebar.chats.insert(chat_id, chat);
@@ -359,7 +361,7 @@ impl State {
                 self.sidebar.cache_dirty = true;
                 if should_preload && let Some(td) = &self.td {
                     self.chat.preloaded_chats.insert(chat_id);
-                    td.get_chat_history(chat_id, 0, 30);
+                    td.get_chat_history(chat_id, 0, if is_private { 40 } else { 30 });
                 }
             }
             TdEvent::ChatFoldersUpdated(folders) => {
@@ -808,8 +810,21 @@ impl State {
                     self.sync_inline_videos_for_chat(chat_id);
                 }
                 if let Some(list) = self.chat.messages.get(&chat_id).cloned() {
-                    for m in list.iter().rev().take(40) {
-                        self.prefetch_animated_emojis_for_message(m);
+                    if self.chat.selected_chat == Some(chat_id) {
+                        for m in list.iter().rev().take(40) {
+                            self.prefetch_animated_emojis_for_message(m);
+                        }
+                    } else if chat_id > 0 {
+                        // Light background cache for private chats: thumbnails/photos only (low priority),
+                        // never heavy videos or voice notes.
+                        for m in list.iter().rev().take(20) {
+                            if let Some(fid) = m.photo_file_id
+                                && m.photo_path.is_none()
+                                && m.media_kind.as_deref() == Some("photo")
+                            {
+                                self.request_file(fid, 1);
+                            }
+                        }
                     }
                 }
                 if self.chat.selected_chat == Some(chat_id) {
@@ -974,8 +989,21 @@ impl State {
                     self.sync_inline_videos_for_chat(chat_id);
                 }
                 if let Some(list) = self.chat.messages.get(&chat_id).cloned() {
-                    for m in list.iter().rev().take(40) {
-                        self.prefetch_animated_emojis_for_message(m);
+                    if self.chat.selected_chat == Some(chat_id) {
+                        for m in list.iter().rev().take(40) {
+                            self.prefetch_animated_emojis_for_message(m);
+                        }
+                    } else if chat_id > 0 {
+                        // Light background cache for private chats: thumbnails/photos only (low priority),
+                        // never heavy videos or voice notes.
+                        for m in list.iter().rev().take(20) {
+                            if let Some(fid) = m.photo_file_id
+                                && m.photo_path.is_none()
+                                && m.media_kind.as_deref() == Some("photo")
+                            {
+                                self.request_file(fid, 1);
+                            }
+                        }
                     }
                 }
                 if self.chat.selected_chat == Some(chat_id) {
