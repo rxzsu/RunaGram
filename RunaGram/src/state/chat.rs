@@ -339,6 +339,7 @@ impl State {
             0
         };
         let mut last_temp_id = None;
+        let first_caption = caption.clone();
         for (idx, path) in paths.into_iter().enumerate() {
             let cap = if idx == 0 { caption.as_str() } else { "" };
             let path_str = path.to_string_lossy().to_string();
@@ -403,6 +404,7 @@ impl State {
                 view_count: 0,
                 forward_count: 0,
                 reply_count: 0,
+                recent_replier_ids: Vec::new(),
                 author_signature: String::new(),
                 media_album_id: local_album_id,
                 gift_info: None,
@@ -423,6 +425,34 @@ impl State {
             td.send_media_album(chat_id, &ap, &caption, None, topic_id);
         }
         if let Some(tid) = last_temp_id {
+            let max_order = self
+                .sidebar
+                .chats
+                .values()
+                .map(|c| c.order)
+                .max()
+                .unwrap_or(0);
+            if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
+                chat.last_message = if first_caption.is_empty() {
+                    if local_album_id != 0 {
+                        "Альбом".into()
+                    } else {
+                        "Вложение".into()
+                    }
+                } else {
+                    first_caption
+                };
+                chat.last_message_id = tid;
+                chat.last_message_date = now;
+                chat.last_message_outgoing = true;
+                chat.draft_text.clear();
+                if chat.order <= max_order {
+                    chat.order = max_order.saturating_add(1);
+                }
+            }
+            self.sidebar.manual_order.retain(|&id| id != chat_id);
+            self.sidebar.cache_dirty = true;
+            self.rebuild_chat_order();
             tx.scroll_to_bottom("messages");
             tx.launch_rising("attach-btn", format!("msg-{tid}"), 18.0);
             self.chat.composer = TextEdit::new("");
@@ -494,6 +524,7 @@ impl State {
                 view_count: 0,
                 forward_count: 0,
                 reply_count: 0,
+                recent_replier_ids: Vec::new(),
                 author_signature: String::new(),
                 media_album_id: 0,
                 gift_info: None,
@@ -502,13 +533,26 @@ impl State {
                 forward_origin: None,
                 reply_markup: Vec::new(),
             });
+            let max_order = self
+                .sidebar
+                .chats
+                .values()
+                .map(|c| c.order)
+                .max()
+                .unwrap_or(0);
             if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
                 chat.last_message = body.clone();
                 chat.last_message_id = temp_id;
                 chat.last_message_date = now;
                 chat.last_message_outgoing = true;
                 chat.draft_text.clear();
+                if chat.order <= max_order {
+                    chat.order = max_order.saturating_add(1);
+                }
             }
+            self.sidebar.manual_order.retain(|&id| id != chat_id);
+            self.sidebar.cache_dirty = true;
+            self.rebuild_chat_order();
             self.chat.last_draft_sent.insert(chat_id, String::new());
             if let Some(td) = &self.td {
                 td.set_chat_draft_message(chat_id, topic_id, "");
@@ -599,6 +643,7 @@ impl State {
             view_count: 0,
             forward_count: 0,
             reply_count: 0,
+            recent_replier_ids: Vec::new(),
             author_signature: String::new(),
             media_album_id: 0,
             gift_info: None,

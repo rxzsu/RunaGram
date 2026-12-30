@@ -904,8 +904,22 @@ fn stories_strip(s: &State, t: Theme) -> El {
         .items_center()
         .press_scale(0.95)
         .motion(motion::SNAPPY)
-        .on_press(|s: &mut State| {
-            s.toast("Публикация историй скоро".into());
+        .on_press(|_s: &mut State, tx: &mut rune::Tx| {
+            let options = rune::FileDialogOptions {
+                title: "Опубликовать историю".into(),
+                ..Default::default()
+            }
+            .filter("Фото", &["jpg", "jpeg", "png", "webp"]);
+            tx.open_file(options, |s: &mut State, result, _| match result {
+                Ok(Some(path)) => {
+                    if let (Some(td), Some(me)) = (&s.td, &s.settings.me) {
+                        td.post_story_photo(me.id, &path.to_string_lossy(), "");
+                        s.toast("Публикация истории…".into());
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => s.toast(format!("Диалог недоступен: {e}")),
+            });
         })
         .child(
             el().size(52.0, 52.0)

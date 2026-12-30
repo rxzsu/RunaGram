@@ -348,6 +348,43 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                     }),
             );
         top_overlay = top_overlay.child(sbar);
+        let filters: [(&str, &str); 5] = [
+            ("Фото", "searchMessagesFilterPhoto"),
+            ("Видео", "searchMessagesFilterVideo"),
+            ("Файлы", "searchMessagesFilterDocument"),
+            ("Ссылки", "searchMessagesFilterUrl"),
+            ("ГС", "searchMessagesFilterVoiceNote"),
+        ];
+        let mut frow = row().gap(5.0).px(4.0).flex_wrap();
+        for (lbl, td_filter) in filters {
+            frow = frow.child(
+                el().key(format!("search-filter-{td_filter}"))
+                    .role("button")
+                    .label(format!("Фильтр: {lbl}"))
+                    .h(24.0)
+                    .px(10.0)
+                    .radius(12.0)
+                    .fill(Color::srgba_u8(0x1E, 0x22, 0x2C, 0xE6))
+                    .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+                    .hover(tg_blue().alpha(0.28))
+                    .press_scale(0.95)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        let q = s.chat.chat_search_input.text.trim().to_string();
+                        if let Some(td) = &s.td {
+                            td.search_chat_messages_filtered(chat_id, &q, td_filter, 50);
+                        }
+                        s.toast(format!("Поиск: {lbl}"));
+                    })
+                    .child(
+                        text(lbl)
+                            .font(rune::TextStyle::new(11.0, 500.0))
+                            .color(t.text_secondary),
+                    ),
+            );
+        }
+        top_overlay = top_overlay.child(frow);
     }
 
     let has_pin = s.chat.pinned_messages.contains_key(&chat_id);
@@ -711,11 +748,49 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             ),
         )
         .on_press(move |s: &mut State| s.open_scheduled_messages(chat_id));
+    let bot_menu_btn = s
+        .profile
+        .user_full_profiles
+        .get(&chat_id)
+        .and_then(|p| p.bot_menu_button.as_ref())
+        .map(|(lbl, url)| {
+            let lbl_text = if lbl.is_empty() { "Меню".to_string() } else { lbl.clone() };
+            let url_c = url.clone();
+            el().key("composer-bot-menu-btn")
+                .role("button")
+                .label(lbl_text.clone())
+                .h(42.0)
+                .px(14.0)
+                .radius(21.0)
+                .continuous_corners()
+                .fill(tg_blue())
+                .hover(tg_blue().alpha(0.9))
+                .press_scale(0.95)
+                .motion(motion::SNAPPY)
+                .center()
+                .on_press(move |s: &mut State| {
+                    if let Some(td) = &s.td {
+                        td.open_web_app(chat_id, chat_id, &url_c);
+                    } else {
+                        crate::miniapp::open(&url_c);
+                    }
+                })
+                .child(
+                    text(lbl_text)
+                        .font(rune::TextStyle::new(13.0, 600.0))
+                        .color(Color::WHITE),
+                )
+        });
+
     let mut composer = row()
         .key("composer-row")
         .w_full()
         .gap(8.0)
-        .items_end()
+        .items_end();
+    if let Some(bm) = bot_menu_btn {
+        composer = composer.child(bm);
+    }
+    composer = composer
         .child(attach_btn)
         .child(emoji_btn)
         .child(composer_box)

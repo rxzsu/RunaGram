@@ -45,6 +45,46 @@ pub fn story_viewer_modal(s: &State, t: Theme) -> El {
                 .radius(14.0)
                 .clip_rounded(14.0)
                 .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+        } else if st.is_video {
+            let vpath = st.video_path.clone();
+            el().w_full()
+                .grow(1.0)
+                .min_h(320.0)
+                .radius(14.0)
+                .fill(Color::srgb_u8(0x16, 0x1A, 0x24))
+                .center()
+                .child(
+                    col().gap(8.0).items_center()
+                        .child(
+                            text(if vpath.is_some() {
+                                "Видео-история готова"
+                            } else {
+                                "Загрузка видео…"
+                            })
+                            .font(type_::BODY)
+                            .color(t.text_secondary),
+                        )
+                        .child(if let Some(vp) = vpath {
+                            el().key("story-play-video-btn")
+                                .role("button")
+                                .label("Открыть видео-историю")
+                                .px(14.0)
+                                .h(32.0)
+                                .radius(16.0)
+                                .fill(tg_blue())
+                                .center()
+                                .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
+                                    let _ = tx.open_path(&vp);
+                                })
+                                .child(
+                                    text("Смотреть видео")
+                                        .font(TextStyle::new(12.5, 600.0))
+                                        .color(Color::WHITE),
+                                )
+                        } else {
+                            el().size(0.0, 0.0)
+                        }),
+                )
         } else {
             el().w_full()
                 .grow(1.0)
@@ -53,13 +93,9 @@ pub fn story_viewer_modal(s: &State, t: Theme) -> El {
                 .fill(Color::srgb_u8(0x16, 0x1A, 0x24))
                 .center()
                 .child(
-                    text(if st.is_video {
-                        "Видео-история"
-                    } else {
-                        "Загрузка медиа…"
-                    })
-                    .font(type_::BODY)
-                    .color(t.text_secondary),
+                    text("Загрузка медиа…")
+                        .font(type_::BODY)
+                        .color(t.text_secondary),
                 )
         }
     } else {

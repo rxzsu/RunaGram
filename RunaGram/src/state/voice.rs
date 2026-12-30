@@ -234,6 +234,7 @@ impl State {
                     view_count: 0,
                     forward_count: 0,
                     reply_count: 0,
+                    recent_replier_ids: Vec::new(),
                     author_signature: String::new(),
                     media_album_id: 0,
                     gift_info: None,

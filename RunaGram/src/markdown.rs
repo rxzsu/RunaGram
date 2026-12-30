@@ -159,6 +159,8 @@ pub fn entities_to_rich(
             }
             EntityKind::Hashtag => {
                 sp.color = Some(accent);
+                let tag = &text[start..end];
+                links.push(Link::new(start..end, format!("hashtag:{tag}")));
             }
             EntityKind::BlockQuote | EntityKind::ExpandableBlockQuote => {
                 sp.color = Some(base_fg.alpha(0.95));

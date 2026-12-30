@@ -618,6 +618,24 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
             let scheduled_chat_id = extra_str
                 .and_then(|s| s.strip_prefix("scheduled:"))
                 .and_then(|s| s.parse::<i64>().ok());
+            if let Some(rest) = extra_str.and_then(|s| s.strip_prefix("thread_hist:"))
+                && let Some((c_s, m_s)) = rest.split_once(':')
+                && let (Ok(chat_id), Ok(message_id)) = (c_s.parse::<i64>(), m_s.parse::<i64>())
+            {
+                let mut messages: Vec<ChatMessage> = val
+                    .get("messages")
+                    .and_then(|m| m.as_array())
+                    .map(|arr| arr.iter().filter_map(parse_message).collect())
+                    .unwrap_or_default();
+                messages.sort_by_key(|m| (m.date, m.id));
+                events.push(TdEvent::MessageThreadLoaded {
+                    chat_id,
+                    message_id,
+                    thread_id: 0,
+                    messages,
+                });
+                return true;
+            }
 
             let list: Vec<ChatMessage> = val
                 .get("messages")

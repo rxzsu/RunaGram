@@ -64,6 +64,9 @@ impl State {
                 st.photo_path = Some(path.clone());
                 need_story_media = true;
             }
+            if st.video_file_id == Some(file_id) {
+                st.video_path = Some(path.clone());
+            }
         }
         if need_story_media {
             self.media.images.request(path.clone(), false);
@@ -934,10 +937,22 @@ impl State {
                 message_id,
                 reactions,
             } => {
+                let mut missing_ce = Vec::new();
                 for r in &reactions {
-                    if !r.emoji.is_empty() {
+                    if let Some(ce_id) = r.custom_emoji_id {
+                        if !self.media.custom_emoji_paths.contains_key(&ce_id)
+                            && self.media.custom_emoji_requested.insert(ce_id)
+                        {
+                            missing_ce.push(ce_id);
+                        }
+                    } else if !r.emoji.is_empty() && !r.is_paid {
                         self.request_animated_emoji(&r.emoji);
                     }
+                }
+                if !missing_ce.is_empty()
+                    && let Some(td) = &self.td
+                {
+                    td.get_custom_emoji_stickers(missing_ce);
                 }
                 if let Some(entry) = self.chat.messages.get_mut(&chat_id)
                     && let Some(m) = entry.iter_mut().find(|m| m.id == message_id)
@@ -1352,11 +1367,28 @@ impl State {
                 messages,
             } => {
                 if let Some((orig_c, orig_m, tid, list)) = self.chat.comments_thread.as_mut()
-                    && *orig_m == message_id
+                    && (*orig_m == message_id || *tid == thread_id)
                 {
+                    let was_empty = list.len() <= 1;
                     *orig_c = chat_id;
-                    *tid = thread_id;
-                    *list = messages;
+                    if thread_id != 0 {
+                        *tid = thread_id;
+                    }
+                    if messages.len() >= list.len() {
+                        *list = messages;
+                    } else {
+                        for m in messages {
+                            if !list.iter().any(|x| x.id == m.id) {
+                                list.push(m);
+                            }
+                        }
+                        list.sort_by_key(|m| (m.date, m.id));
+                    }
+                    if was_empty
+                        && let Some(td) = &self.td
+                    {
+                        td.get_message_thread_history(chat_id, message_id, 50);
+                    }
                 }
             }
             TdEvent::TonWalletState(ws) => {

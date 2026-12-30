@@ -157,7 +157,7 @@ pub(super) fn extract_message_text(msg: &Value) -> String {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
-        Some("messageAnimation") => content
+        Some("messageAnimation") | Some("messagePaidMedia") => content
             .get("caption")
             .and_then(|t| t.get("text"))
             .and_then(|v| v.as_str())
@@ -781,6 +781,21 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         .and_then(|r| r.get("reply_count"))
         .and_then(|v| v.as_i64())
         .unwrap_or(0) as i32;
+    let recent_replier_ids: Vec<i64> = interaction
+        .and_then(|i| i.get("reply_info"))
+        .and_then(|r| r.get("recent_replier_ids"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|s| match s.get("@type").and_then(|v| v.as_str()) {
+                    Some("messageSenderUser") => s.get("user_id").and_then(|v| v.as_i64()),
+                    Some("messageSenderChat") => s.get("chat_id").and_then(|v| v.as_i64()),
+                    _ => None,
+                })
+                .take(3)
+                .collect()
+        })
+        .unwrap_or_default();
     let author_signature = msg
         .get("author_signature")
         .and_then(|v| v.as_str())
@@ -851,6 +866,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         view_count,
         forward_count,
         reply_count,
+        recent_replier_ids,
         author_signature,
         media_album_id,
         gift_info,
@@ -963,7 +979,28 @@ fn extract_link_preview(msg: &Value) -> Option<LinkPreviewInfo> {
     if url.is_empty() && title.is_empty() && description.is_empty() {
         return None;
     }
-    let photo_obj = lp.get("type").and_then(|t| t.get("photo"));
+    let lp_type = lp.get("type");
+    let is_upgraded_gift = lp_type
+        .and_then(|t| t.get("@type"))
+        .and_then(|v| v.as_str())
+        == Some("linkPreviewTypeUpgradedGift");
+    let title = if title.is_empty() && is_upgraded_gift {
+        lp_type
+            .and_then(|t| t.get("gift"))
+            .map(|g| {
+                let gtitle = g.get("title").and_then(|v| v.as_str()).unwrap_or("Подарок");
+                let num = g.get("number").and_then(|v| v.as_i64()).unwrap_or(0);
+                if num > 0 {
+                    format!("{gtitle} #{num}")
+                } else {
+                    gtitle.to_string()
+                }
+            })
+            .unwrap_or_else(|| "Коллекционный подарок".into())
+    } else {
+        title
+    };
+    let photo_obj = lp_type.and_then(|t| t.get("photo"));
     let (photo_file_id, photo_path) = photo_obj
         .and_then(|p| p.get("sizes"))
         .and_then(|v| v.as_array())
@@ -981,6 +1018,7 @@ fn extract_link_preview(msg: &Value) -> Option<LinkPreviewInfo> {
         description,
         photo_file_id,
         photo_path,
+        is_upgraded_gift,
     })
 }
 

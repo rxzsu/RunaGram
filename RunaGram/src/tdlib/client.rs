@@ -2087,6 +2087,75 @@ impl TdClient {
         }));
     }
 
+    pub fn can_post_story(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "canPostStory",
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn post_story_photo(&self, chat_id: i64, photo_path: &str, caption: &str) {
+        self.send_json(json!({
+            "@type": "postStory",
+            "chat_id": chat_id,
+            "content": {
+                "@type": "inputStoryContentPhoto",
+                "photo": { "@type": "inputFileLocal", "path": photo_path },
+                "added_sticker_file_ids": []
+            },
+            "caption": { "@type": "formattedText", "text": caption },
+            "privacy_settings": {
+                "@type": "storyPrivacySettingsEveryone",
+                "except_user_ids": []
+            },
+            "album_ids": [],
+            "active_period": 86400,
+            "is_posted_to_chat_page": true,
+            "protect_content": false
+        }));
+    }
+
+    pub fn search_chat_messages_filtered(
+        &self,
+        chat_id: i64,
+        query: &str,
+        filter_type: &str,
+        limit: i32,
+    ) {
+        self.send_json(json!({
+            "@type": "searchChatMessages",
+            "@extra": format!("searchf:{chat_id}:{filter_type}"),
+            "chat_id": chat_id,
+            "query": query,
+            "from_message_id": 0,
+            "offset": 0,
+            "limit": limit.clamp(1, 100),
+            "filter": { "@type": filter_type }
+        }));
+    }
+
+    pub fn load_quick_reply_shortcuts(&self) {
+        self.send_json(json!({
+            "@type": "loadQuickReplyShortcuts"
+        }));
+    }
+
+    pub fn get_chat_boost_status(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "getChatBoostStatus",
+            "@extra": format!("boosts:{chat_id}"),
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn boost_chat(&self, chat_id: i64, slot_ids: &[i32]) {
+        self.send_json(json!({
+            "@type": "boostChat",
+            "chat_id": chat_id,
+            "slot_ids": slot_ids
+        }));
+    }
+
     pub fn get_ton_wallet_ownership_proof_challenge(&self) {
         self.send_json(json!({
             "@type": "getTonWalletOwnershipProofChallenge",

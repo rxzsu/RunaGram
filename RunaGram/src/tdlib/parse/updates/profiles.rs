@@ -155,6 +155,29 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
             } else {
                 (None, None)
             };
+            let (video_file_id, video_path) = if is_video {
+                content
+                    .and_then(|c| c.get("video").or_else(|| c.get("alternative_video")))
+                    .and_then(|v| v.get("video"))
+                    .map(|f| {
+                        let fid = f.get("id").and_then(|v| v.as_i64()).map(|n| n as i32);
+                        let path = f
+                            .get("local")
+                            .filter(|l| {
+                                l.get("is_downloading_completed")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false)
+                            })
+                            .and_then(|l| l.get("path"))
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
+                            .map(PathBuf::from);
+                        (fid, path)
+                    })
+                    .unwrap_or((None, None))
+            } else {
+                (None, None)
+            };
             if id != 0 && poster_chat_id != 0 {
                 events.push(TdEvent::StoryLoaded(StoryViewItem {
                     id,
@@ -163,6 +186,8 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     caption,
                     photo_file_id,
                     photo_path,
+                    video_file_id,
+                    video_path,
                     is_video,
                 }));
             }

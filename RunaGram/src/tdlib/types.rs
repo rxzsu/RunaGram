@@ -626,6 +626,7 @@ pub struct LinkPreviewInfo {
     pub description: String,
     pub photo_file_id: Option<i32>,
     pub photo_path: Option<PathBuf>,
+    pub is_upgraded_gift: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -703,6 +704,7 @@ pub struct ChatMessage {
     pub view_count: i32,
     pub forward_count: i32,
     pub reply_count: i32,
+    pub recent_replier_ids: Vec<i64>,
     pub author_signature: String,
     pub media_album_id: i64,
     pub gift_info: Option<GiftMessageInfo>,
@@ -762,6 +764,8 @@ pub struct StoryViewItem {
     pub caption: String,
     pub photo_file_id: Option<i32>,
     pub photo_path: Option<PathBuf>,
+    pub video_file_id: Option<i32>,
+    pub video_path: Option<PathBuf>,
     pub is_video: bool,
 }
 

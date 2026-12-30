@@ -1494,6 +1494,11 @@ pub fn message_bubble_block(
                             .and_then(|v| v.parse::<i64>().ok())
                         {
                             s.open_profile_by_user_id(uid);
+                        } else if let Some(tag) = id.strip_prefix("hashtag:") {
+                            s.chat.chat_search_open = true;
+                            s.chat.chat_search_input = rune::TextEdit::new(tag);
+                            s.run_chat_search();
+                            s.step_chat_search(0, tx);
                         } else if let Some(rest) = id.strip_prefix("spoiler:")
                             && let Some((mid, off)) = rest.split_once(':')
                             && let (Ok(mid), Ok(off)) = (mid.parse::<i64>(), off.parse::<usize>())
@@ -1752,6 +1757,22 @@ pub fn message_bubble_block(
                     .pixels_fit(&decoded.pixels, SurfaceFit::Fill),
             );
         }
+        if lp.is_upgraded_gift {
+            lp_col = lp_col.child(
+                el().mt(4.0)
+                    .w_full()
+                    .h(30.0)
+                    .radius(7.0)
+                    .fill(Color::srgba_u8(0x9C, 0x6A, 0xDE, 0x35))
+                    .border(1.0, Color::srgba_u8(0xC7, 0xA4, 0xFF, 0x65))
+                    .center()
+                    .child(
+                        text("ПОКАЗАТЬ ПОДАРОК")
+                            .font(TextStyle::new(11.0, 700.0))
+                            .color(Color::srgb_u8(0xE8, 0xD8, 0xFF)),
+                    ),
+            );
+        }
         let open_url = lp.url.clone();
         body = body.child(
             row()
@@ -1764,13 +1785,27 @@ pub fn message_bubble_block(
                 .px(8.0)
                 .py(6.0)
                 .radius(8.0)
-                .fill(lp_bg)
+                .fill(if lp.is_upgraded_gift {
+                    Color::srgba_u8(0x52, 0x2F, 0x7A, 0x55)
+                } else {
+                    lp_bg
+                })
                 .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A))
                 .motion(motion::SNAPPY)
                 .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
                     let _ = tx.open_url(&open_url);
                 })
-                .child(el().w(2.5).h_full().min_h(32.0).radius(1.25).fill(accent))
+                .child(
+                    el().w(2.5)
+                        .h_full()
+                        .min_h(32.0)
+                        .radius(1.25)
+                        .fill(if lp.is_upgraded_gift {
+                            Color::srgb_u8(0xC7, 0xA4, 0xFF)
+                        } else {
+                            accent
+                        }),
+                )
                 .child(lp_col),
         );
     }
@@ -1780,9 +1815,75 @@ pub fn message_bubble_block(
     }
     if is_channel_post {
         let comment_lbl = if msg.reply_count > 0 {
-            format!("{} коммент.", msg.reply_count)
+            format_comments_count(msg.reply_count)
         } else {
             "Прокомментировать".into()
+        };
+        let avatar_stack = if !msg.recent_replier_ids.is_empty() {
+            let count = msg.recent_replier_ids.len().min(3);
+            let av_size = 18.0_f32;
+            let step = 12.0_f32;
+            let total_w = av_size + step * (count.saturating_sub(1) as f32);
+            let mut st = el().size(total_w, av_size);
+            for (idx, &rid) in msg.recent_replier_ids.iter().take(3).enumerate().rev() {
+                let x = (idx as f32) * step;
+                let photo = s
+                    .sidebar
+                    .chats
+                    .get(&rid)
+                    .and_then(|c| c.photo_path.as_ref())
+                    .and_then(|p| s.media.images.get(p, true));
+                let palette = [
+                    Color::srgb_u8(0xE1, 0x70, 0x76),
+                    Color::srgb_u8(0xEE, 0xA5, 0x62),
+                    Color::srgb_u8(0x7B, 0xC8, 0x62),
+                    Color::srgb_u8(0x65, 0xAA, 0xDD),
+                    Color::srgb_u8(0xA6, 0x95, 0xE7),
+                    Color::srgb_u8(0xEE, 0x7A, 0xAE),
+                ];
+                let tint = palette[(rid.unsigned_abs() as usize) % palette.len()];
+                let av = if let Some(dec) = photo {
+                    el().size(av_size - 2.0, av_size - 2.0)
+                        .radius((av_size - 2.0) / 2.0)
+                        .clip_rounded((av_size - 2.0) / 2.0)
+                        .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                } else {
+                    let initial = s
+                        .sidebar
+                        .chats
+                        .get(&rid)
+                        .and_then(|c| c.title.chars().next())
+                        .or_else(|| {
+                            s.profile
+                                .user_names
+                                .get(&rid)
+                                .and_then(|n| n.chars().next())
+                        })
+                        .unwrap_or('•')
+                        .to_uppercase()
+                        .to_string();
+                    el().size(av_size - 2.0, av_size - 2.0)
+                        .radius((av_size - 2.0) / 2.0)
+                        .fill(tint)
+                        .center()
+                        .child(
+                            text(initial)
+                                .font(TextStyle::new(8.5, 700.0))
+                                .color(Color::WHITE),
+                        )
+                };
+                st = st.child(
+                    el().absolute(x, 0.0)
+                        .size(av_size, av_size)
+                        .radius(av_size / 2.0)
+                        .fill(bubble_fill)
+                        .center()
+                        .child(av),
+                );
+            }
+            st
+        } else {
+            text("💬").font(TextStyle::new(12.0, 400.0)).color(tg_blue())
         };
         let comment_bar = row()
             .key(format!("ch-comment-{render_key}"))
@@ -1802,7 +1903,7 @@ pub fn message_bubble_block(
                 row()
                     .gap(6.0)
                     .center_y()
-                    .child(text("💬").font(TextStyle::new(12.0, 400.0)).color(tg_blue()))
+                    .child(avatar_stack)
                     .child(
                         text(comment_lbl)
                             .font(TextStyle::new(12.5, 500.0))
@@ -1999,10 +2100,20 @@ pub fn message_bubble_block(
             } else {
                 t.text_secondary
             };
+            let ce_px = r.custom_emoji_id.and_then(|ce_id| {
+                s.media.custom_emoji_paths.get(&ce_id).and_then(|p| {
+                    s.media
+                        .emoji_anims
+                        .pixels(p)
+                        .or_else(|| s.media.images.get(p, false).map(|d| &d.pixels))
+                })
+            });
             let icon_el = if is_paid {
                 text("★")
                     .font(TextStyle::new(13.0, 700.0))
                     .color(Color::srgb_u8(0xFF, 0xC8, 0x3D))
+            } else if let Some(px) = ce_px {
+                el().size(18.0, 18.0).pixels_fit(px, SurfaceFit::Fit)
             } else if let Some(px) = s
                 .media
                 .animated_emoji_paths
@@ -2471,4 +2582,28 @@ fn format_compact_count(n: i32) -> String {
     } else {
         n.to_string()
     }
+}
+
+fn format_comments_count(n: i32) -> String {
+    let abs = n.unsigned_abs();
+    let rem100 = abs % 100;
+    let rem10 = abs % 10;
+    let word = if (11..=14).contains(&rem100) {
+        "комментариев"
+    } else if rem10 == 1 {
+        "комментарий"
+    } else if (2..=4).contains(&rem10) {
+        "комментария"
+    } else {
+        "комментариев"
+    };
+    let s = n.to_string();
+    let mut spaced = String::with_capacity(s.len() + 2);
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            spaced.push(' ');
+        }
+        spaced.push(ch);
+    }
+    format!("{spaced} {word}")
 }
