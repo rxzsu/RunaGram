@@ -540,6 +540,14 @@ pub enum InlineButtonAction {
 }
 
 #[derive(Debug, Clone)]
+pub struct InlineQueryItem {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct InlineKeyboardButtonData {
     pub text: String,
     pub style: InlineButtonStyle,
@@ -712,6 +720,7 @@ pub struct ChatMessage {
     pub poll: Option<PollInfo>,
     pub forward_origin: Option<ForwardOrigin>,
     pub reply_markup: Vec<Vec<InlineKeyboardButtonData>>,
+    pub reply_keyboard: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -1141,6 +1150,15 @@ pub enum TdEvent {
         text: String,
         show_alert: bool,
         url: String,
+    },
+    InlineQueryResultsLoaded {
+        chat_id: i64,
+        query_id: i64,
+        results: Vec<InlineQueryItem>,
+    },
+    SimilarChatsLoaded {
+        chat_id: i64,
+        chat_ids: Vec<i64>,
     },
     StoryLoaded(StoryViewItem),
     ChannelStatsLoaded {

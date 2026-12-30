@@ -725,13 +725,27 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
             }
         }
         Some("chats") => {
-            if val.get("@extra").and_then(|v| v.as_str()) == Some("search_public") {
+            let extra = val.get("@extra").and_then(|v| v.as_str());
+            if extra == Some("search_public") {
                 let chat_ids = val
                     .get("chat_ids")
                     .and_then(|v| v.as_array())
                     .map(|arr| arr.iter().filter_map(|v| v.as_i64()).collect())
                     .unwrap_or_default();
                 events.push(TdEvent::PublicChatsFound { chat_ids });
+            } else if let Some(cid) = extra
+                .and_then(|s| s.strip_prefix("similar:"))
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                let chat_ids = val
+                    .get("chat_ids")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|v| v.as_i64()).collect())
+                    .unwrap_or_default();
+                events.push(TdEvent::SimilarChatsLoaded {
+                    chat_id: cid,
+                    chat_ids,
+                });
             }
         }
         Some("chatMembers") => {

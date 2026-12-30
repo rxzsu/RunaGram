@@ -2156,6 +2156,125 @@ impl TdClient {
         }));
     }
 
+    pub fn get_available_chat_boost_slots(&self) {
+        self.send_json(json!({
+            "@type": "getAvailableChatBoostSlots"
+        }));
+    }
+
+    pub fn get_inline_query_results(
+        &self,
+        bot_user_id: i64,
+        chat_id: i64,
+        query: &str,
+        offset: &str,
+    ) {
+        self.send_json(json!({
+            "@type": "getInlineQueryResults",
+            "@extra": format!("inlineq:{chat_id}"),
+            "bot_user_id": bot_user_id,
+            "chat_id": chat_id,
+            "query": query,
+            "offset": offset
+        }));
+    }
+
+    pub fn send_inline_query_result_message(
+        &self,
+        chat_id: i64,
+        query_id: i64,
+        result_id: &str,
+    ) {
+        self.send_json(json!({
+            "@type": "sendInlineQueryResultMessage",
+            "chat_id": chat_id,
+            "query_id": query_id.to_string(),
+            "result_id": result_id,
+            "hide_via_bot": false
+        }));
+    }
+
+    pub fn set_story_reaction(&self, poster_chat_id: i64, story_id: i32, emoji: &str) {
+        let reaction = if emoji.is_empty() {
+            serde_json::Value::Null
+        } else {
+            json!({ "@type": "reactionTypeEmoji", "emoji": emoji })
+        };
+        self.send_json(json!({
+            "@type": "setStoryReaction",
+            "story_poster_chat_id": poster_chat_id,
+            "story_id": story_id,
+            "reaction_type": reaction,
+            "update_recent_reactions": true
+        }));
+    }
+
+    pub fn get_story_interactions(&self, story_id: i32, limit: i32) {
+        self.send_json(json!({
+            "@type": "getStoryInteractions",
+            "story_id": story_id,
+            "query": "",
+            "only_contacts": false,
+            "prefer_forwards": false,
+            "prefer_with_reaction": true,
+            "offset": "",
+            "limit": limit.clamp(1, 100)
+        }));
+    }
+
+    pub fn get_chat_administrators(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "getChatAdministrators",
+            "@extra": format!("admins:{chat_id}"),
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn ban_chat_member(&self, chat_id: i64, user_id: i64) {
+        self.send_json(json!({
+            "@type": "setChatMemberStatus",
+            "@extra": format!("ban:{chat_id}"),
+            "chat_id": chat_id,
+            "member_id": { "@type": "messageSenderUser", "user_id": user_id },
+            "status": { "@type": "chatMemberStatusBanned", "banned_until_date": 0 }
+        }));
+    }
+
+    pub fn unban_chat_member(&self, chat_id: i64, user_id: i64) {
+        self.send_json(json!({
+            "@type": "setChatMemberStatus",
+            "@extra": format!("unban:{chat_id}"),
+            "chat_id": chat_id,
+            "member_id": { "@type": "messageSenderUser", "user_id": user_id },
+            "status": { "@type": "chatMemberStatusMember", "member_until_date": 0 }
+        }));
+    }
+
+    pub fn get_chat_similar_chats(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "getChatSimilarChats",
+            "@extra": format!("similar:{chat_id}"),
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn get_chat_message_by_date(&self, chat_id: i64, date_unix: i32) {
+        self.send_json(json!({
+            "@type": "getChatMessageByDate",
+            "@extra": format!("bydate:{chat_id}"),
+            "chat_id": chat_id,
+            "date": date_unix
+        }));
+    }
+
+    pub fn unpin_all_chat_messages(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "unpinAllChatMessages",
+            "@extra": format!("unpin_all:{chat_id}"),
+            "chat_id": chat_id
+        }));
+    }
+
     pub fn get_ton_wallet_ownership_proof_challenge(&self) {
         self.send_json(json!({
             "@type": "getTonWalletOwnershipProofChallenge",

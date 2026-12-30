@@ -1332,6 +1332,22 @@ impl State {
                     self.toast(text);
                 }
             }
+            TdEvent::InlineQueryResultsLoaded {
+                chat_id,
+                query_id,
+                results,
+            } => {
+                if self.chat.selected_chat == Some(chat_id) {
+                    if results.is_empty() {
+                        self.chat.inline_results = None;
+                    } else {
+                        self.chat.inline_results = Some((chat_id, query_id, results));
+                    }
+                }
+            }
+            TdEvent::SimilarChatsLoaded { chat_id, chat_ids } => {
+                self.profile.similar_chats.insert(chat_id, chat_ids);
+            }
             TdEvent::StoryLoaded(st) => {
                 if let Some(p) = &st.photo_path {
                     self.media.images.request(p.clone(), false);

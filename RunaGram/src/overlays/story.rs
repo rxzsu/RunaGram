@@ -169,6 +169,39 @@ pub fn story_viewer_modal(s: &State, t: Theme) -> El {
         } else {
             el().size(0.0, 0.0)
         })
+        .child({
+            let mut rx_row = row().w_full().gap(6.0).justify_center();
+            for em in ["❤️", "🔥", "👍", "😂"] {
+                let px = s.media.emoji_atlas.get(em);
+                rx_row = rx_row.child(
+                    el().key(format!("story-rx-{em}"))
+                        .role("button")
+                        .label(format!("Реакция {em}"))
+                        .h(30.0)
+                        .px(10.0)
+                        .radius(15.0)
+                        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x22))
+                        .press_scale(0.92)
+                        .motion(motion::SNAPPY)
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if let Some(td) = &s.td
+                                && cur_id != 0
+                            {
+                                td.set_story_reaction(chat_id, cur_id, em);
+                                s.toast(format!("Реакция {em} отправлена"));
+                            }
+                        })
+                        .child(if let Some(p) = px {
+                            el().size(18.0, 18.0).pixels_fit(&p, SurfaceFit::Fit)
+                        } else {
+                            text(em).font(type_::LABEL).color(Color::WHITE)
+                        }),
+                );
+            }
+            rx_row
+        })
         .child(
             row()
                 .w_full()

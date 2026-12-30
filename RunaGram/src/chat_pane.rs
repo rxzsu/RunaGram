@@ -442,6 +442,28 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                     ),
             )
             .child(
+                el().key("unpin-all-btn")
+                    .role("button")
+                    .label("Открепить все сообщения")
+                    .px(7.0)
+                    .h(22.0)
+                    .radius(11.0)
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                    .center()
+                    .child(
+                        text("Все")
+                            .font(rune::TextStyle::new(10.5, 500.0))
+                            .color(t.text_secondary),
+                    )
+                    .on_press(move |s: &mut State| {
+                        if let Some(td) = &s.td {
+                            td.unpin_all_chat_messages(chat_id);
+                        }
+                        s.chat.pinned_messages.remove(&chat_id);
+                        s.toast("Все закреплённые сняты".into());
+                    }),
+            )
+            .child(
                 el().key("unpin-btn")
                     .role("button")
                     .label("Открепить сообщение")
@@ -1571,6 +1593,124 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                     .on_press(|s: &mut State| s.chat.voice_error.clear()),
             )
     };
+    if let Some((iq_chat, qid, items)) = &s.chat.inline_results
+        && *iq_chat == chat_id
+        && !items.is_empty()
+    {
+        let query_id = *qid;
+        let mut iq_list = col()
+            .key("inline-query-popup")
+            .w_full()
+            .max_h(210.0)
+            .padding(6.0)
+            .gap(4.0)
+            .radius(14.0)
+            .continuous_corners()
+            .fill(Color::srgba_u8(0x18, 0x1B, 0x22, 0xF0))
+            .backdrop_blur(glass_bar)
+            .border(1.0, glass_border)
+            .scroll(ScrollSpec::default());
+        for (ii, item) in items.iter().take(12).enumerate() {
+            let rid = item.id.clone();
+            let title = if item.title.is_empty() {
+                item.kind.clone()
+            } else {
+                item.title.clone()
+            };
+            let desc = item.description.clone();
+            iq_list = iq_list.child(
+                col()
+                    .key(format!("iq-item-{ii}"))
+                    .role("button")
+                    .label(title.clone())
+                    .w_full()
+                    .px(10.0)
+                    .py(6.0)
+                    .gap(2.0)
+                    .radius(8.0)
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                    .on_press(move |s: &mut State| {
+                        if let Some(td) = &s.td {
+                            td.send_inline_query_result_message(chat_id, query_id, &rid);
+                        }
+                        s.chat.inline_results = None;
+                        s.chat.composer = TextEdit::new("");
+                    })
+                    .child(
+                        text(title)
+                            .font(rune::TextStyle::new(12.5, 600.0))
+                            .color(t.text)
+                            .truncate(),
+                    )
+                    .child(if !desc.is_empty() {
+                        text(desc)
+                            .font(rune::TextStyle::new(11.0, 400.0))
+                            .color(t.text_secondary)
+                            .truncate()
+                    } else {
+                        el().size(0.0, 0.0)
+                    }),
+            );
+        }
+        bottom_overlay = bottom_overlay.child(iq_list);
+    }
+
+    if let Some(last_kb) = s
+        .chat
+        .messages
+        .get(&chat_id)
+        .and_then(|list| {
+            list.iter()
+                .rev()
+                .find(|m| !m.is_outgoing && !m.reply_keyboard.is_empty())
+                .map(|m| m.reply_keyboard.clone())
+        })
+    {
+        let mut kb_col = col()
+            .key("bot-reply-keyboard")
+            .w_full()
+            .padding(6.0)
+            .gap(4.0)
+            .radius(14.0)
+            .continuous_corners()
+            .fill(Color::srgba_u8(0x18, 0x1B, 0x22, 0xE6))
+            .border(1.0, glass_border);
+        for (ri, rbtns) in last_kb.iter().enumerate() {
+            let mut kb_row = row().w_full().gap(4.0);
+            for (bi, lbl) in rbtns.iter().enumerate() {
+                let send_txt = lbl.clone();
+                kb_row = kb_row.child(
+                    el().key(format!("rkb-{ri}-{bi}"))
+                        .role("button")
+                        .label(lbl.clone())
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .h(34.0)
+                        .px(8.0)
+                        .radius(9.0)
+                        .fill(Color::srgba_u8(0x25, 0x2A, 0x36, 0xEB))
+                        .hover(tg_blue().alpha(0.28))
+                        .press_scale(0.97)
+                        .motion(motion::SNAPPY)
+                        .center()
+                        .on_press(move |s: &mut State, tx: &mut Tx| {
+                            s.chat.composer = TextEdit::new(&send_txt);
+                            s.send_current_message(tx);
+                        })
+                        .child(
+                            text(lbl.clone())
+                                .font(rune::TextStyle::new(12.5, 500.0))
+                                .color(t.text)
+                                .truncate(),
+                        ),
+                );
+            }
+            kb_col = kb_col.child(kb_row);
+        }
+        bottom_overlay = bottom_overlay.child(kb_col);
+    }
+
     let bottom_overlay = bottom_overlay
         .child(compose_banner)
         .child(voice_err_banner)

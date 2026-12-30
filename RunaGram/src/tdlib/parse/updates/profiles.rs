@@ -68,6 +68,59 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 }));
             }
         }
+        Some("inlineQueryResults") => {
+            if let Some(chat_id) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("inlineq:"))
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                let query_id = val
+                    .get("inline_query_id")
+                    .and_then(|v| {
+                        v.as_i64()
+                            .or_else(|| v.as_str().and_then(|x| x.parse().ok()))
+                    })
+                    .unwrap_or(0);
+                let results = val
+                    .get("results")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|r| {
+                                let id = r.get("id").and_then(|v| v.as_str())?.to_string();
+                                let kind = r
+                                    .get("@type")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                let title = r
+                                    .get("title")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                let description = r
+                                    .get("description")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                Some(InlineQueryItem {
+                                    id,
+                                    title,
+                                    description,
+                                    kind,
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                events.push(TdEvent::InlineQueryResultsLoaded {
+                    chat_id,
+                    query_id,
+                    results,
+                });
+            }
+        }
         Some("callbackQueryAnswer") => {
             let text = val
                 .get("text")

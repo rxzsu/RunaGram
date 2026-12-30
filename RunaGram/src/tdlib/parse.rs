@@ -835,6 +835,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         });
     let edit_date = msg.get("edit_date").and_then(|v| v.as_i64()).unwrap_or(0);
     let reply_markup = extract_reply_markup(msg);
+    let reply_keyboard = extract_reply_keyboard(msg);
     Some(ChatMessage {
         video_file_id,
         video_path,
@@ -874,7 +875,35 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         poll,
         forward_origin,
         reply_markup,
+        reply_keyboard,
     })
+}
+
+fn extract_reply_keyboard(msg: &Value) -> Vec<Vec<String>> {
+    let Some(rm) = msg.get("reply_markup") else {
+        return Vec::new();
+    };
+    if rm.get("@type").and_then(|v| v.as_str()) != Some("replyMarkupShowKeyboard") {
+        return Vec::new();
+    }
+    let Some(rows) = rm.get("rows").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    rows.iter()
+        .filter_map(|row_val| {
+            let btns = row_val.as_array()?;
+            let labels: Vec<String> = btns
+                .iter()
+                .filter_map(|b| b.get("text").and_then(|v| v.as_str()).map(String::from))
+                .filter(|s| !s.is_empty())
+                .collect();
+            if labels.is_empty() {
+                None
+            } else {
+                Some(labels)
+            }
+        })
+        .collect()
 }
 
 fn extract_reply_markup(msg: &Value) -> Vec<Vec<InlineKeyboardButtonData>> {

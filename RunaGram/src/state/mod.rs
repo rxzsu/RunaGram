@@ -156,6 +156,7 @@ pub struct ChatState {
     pub context_menu: Option<(i64, i64, f32, f32)>, // (chat_id, msg_id, win_x, win_y)
     pub revealed_spoilers: HashSet<(i64, usize)>,
     pub expanded_quotes: HashSet<(i64, usize)>,
+    pub inline_results: Option<(i64, i64, Vec<crate::tdlib::InlineQueryItem>)>,
     pub spoiler_frame: u8,
     pub spoiler_tick_at: std::time::Instant,
     pub typing_frame: u8,
@@ -221,6 +222,7 @@ impl Default for ChatState {
             context_menu: None,
             revealed_spoilers: HashSet::new(),
             expanded_quotes: HashSet::new(),
+            inline_results: None,
             spoiler_frame: 0,
             spoiler_tick_at: std::time::Instant::now(),
             typing_frame: 0,
@@ -333,6 +335,7 @@ pub struct ProfileState {
     pub stats_open: bool,
     pub stats_tab: u8,
     pub channel_stats: HashMap<i64, crate::tdlib::ChannelStats>,
+    pub similar_chats: HashMap<i64, Vec<i64>>,
 }
 
 /// Кэши медиа и файлов, лайтбокс.

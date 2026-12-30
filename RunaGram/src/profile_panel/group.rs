@@ -175,6 +175,22 @@ pub(super) fn chat_extra_sections(
                     Box::new(move |s: &mut State| s.open_channel_event_log(chat_id)),
                 ));
                 mgmt_rows.push(nav_row(
+                    format!("ch-similar-{chat_id}"),
+                    "Похожие каналы",
+                    s.profile
+                        .similar_chats
+                        .get(&chat_id)
+                        .map(|v| v.len().to_string())
+                        .unwrap_or_default(),
+                    false,
+                    Box::new(move |s: &mut State| {
+                        if let Some(td) = &s.td {
+                            td.get_chat_similar_chats(chat_id);
+                        }
+                        s.toast("Загрузка похожих каналов…".into());
+                    }),
+                ));
+                mgmt_rows.push(nav_row(
                     format!("ch-delete-{chat_id}"),
                     "Удалить канал",
                     String::new(),

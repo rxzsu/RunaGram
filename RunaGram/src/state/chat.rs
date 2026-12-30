@@ -412,6 +412,7 @@ impl State {
                 poll: None,
                 forward_origin: None,
                 reply_markup: Vec::new(),
+                reply_keyboard: Vec::new(),
             });
             if album_paths.is_none()
                 && let Some(td) = &self.td
@@ -532,6 +533,7 @@ impl State {
                 poll: None,
                 forward_origin: None,
                 reply_markup: Vec::new(),
+                reply_keyboard: Vec::new(),
             });
             let max_order = self
                 .sidebar
@@ -651,6 +653,7 @@ impl State {
                 poll: None,
             forward_origin: None,
             reply_markup: Vec::new(),
+            reply_keyboard: Vec::new(),
         });
         if let Some(td) = &self.td {
             td.send_thread_message(c_id, t_id, &body);
