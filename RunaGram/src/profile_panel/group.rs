@@ -521,5 +521,49 @@ fn member_row(s: &State, t: Theme, user_id: i64, role: &str) -> El {
     if !role_lbl.is_empty() {
         r = r.child(text(role_lbl).font(type_::LABEL).color(role_col));
     }
+    if role != "creator"
+        && let Some(cid) = s.chat.selected_chat
+    {
+        let is_banned = role == "banned";
+        r = r.child(
+            el().key(format!("gm-mod-{user_id}"))
+                .role("button")
+                .label(if is_banned { "Разбанить" } else { "Забанить" })
+                .h(24.0)
+                .px(8.0)
+                .radius(6.0)
+                .fill(if is_banned {
+                    tg_blue().alpha(0.2)
+                } else {
+                    Color::srgba_u8(0xF0, 0x7A, 0x72, 0x1E)
+                })
+                .hover(if is_banned {
+                    tg_blue().alpha(0.35)
+                } else {
+                    Color::srgba_u8(0xF0, 0x7A, 0x72, 0x35)
+                })
+                .center()
+                .on_press(move |s: &mut State| {
+                    if let Some(td) = &s.td {
+                        if is_banned {
+                            td.unban_chat_member(cid, user_id);
+                            s.toast("Пользователь разбанен".into());
+                        } else {
+                            td.ban_chat_member(cid, user_id);
+                            s.toast("Пользователь забанен".into());
+                        }
+                    }
+                })
+                .child(
+                    text(if is_banned { "Разбан" } else { "Бан" })
+                        .font(rune::TextStyle::new(10.5, 600.0))
+                        .color(if is_banned {
+                            tg_blue()
+                        } else {
+                            Color::srgb_u8(0xF0, 0x7A, 0x72)
+                        }),
+                ),
+        );
+    }
     r
 }

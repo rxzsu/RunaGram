@@ -320,6 +320,9 @@ impl State {
                         td.load_chats(50);
                         td.load_active_stories(false);
                         td.load_active_stories(true);
+                        for sc in crate::tdlib::NotifScope::ALL {
+                            td.get_scope_notification_settings(sc);
+                        }
                         td.get_me();
                         td.get_installed_backgrounds(true);
                         td.load_ton_wallet_state();

@@ -24,7 +24,7 @@
 ## Стек
 
 - **Язык:** Rust (edition 2024)
-- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`, закреплён на коммите `79f486732d8f0e331b8d553b360a0a2c7720dbeb`)
+- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`, закреплён на коммите `62dbd6909b3a68cb7965d095beceb707164da7e1`)
 - **Telegram API:** TDLib `1.8.73` (`libtdjson.dll`)
 - **Lottie / `.tgs`:** `rune-deflate` (gzip) + [`tlottie`](https://github.com/dkaraush/tlottie) (2× SSAA, `LottieCache`)
 - **Уведомления:** `rune-notify`

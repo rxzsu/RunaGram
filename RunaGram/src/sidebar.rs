@@ -445,7 +445,18 @@ fn chat_row_view(s: &State, id: i64) -> El {
             .get(&fid)
             .is_some_and(|&(_, p)| p),
     };
-    let is_muted = chat.notif.muted();
+    let is_muted = if chat.notif.use_default_mute_for {
+        let scope_key = if chat.is_channel {
+            "channels"
+        } else if chat.supergroup_id.is_some() || chat.basic_group_id.is_some() {
+            "groups"
+        } else {
+            "private"
+        };
+        s.settings.notifs.get(scope_key).is_some_and(|sn| sn.muted())
+    } else {
+        chat.notif.muted()
+    };
     let time_label = format::format_chat_time(chat.last_message_date);
     let time_color = if chat.unread_count > 0 && !is_muted {
         tg_blue()

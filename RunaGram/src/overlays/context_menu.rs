@@ -151,6 +151,30 @@ pub fn message_context_menu(s: &State, t: Theme) -> El {
                 s.request_message_link(chat_id, msg_id);
             }),
         ));
+        if is_out {
+            menu = menu.child(menu_item(
+                "ctx-viewers".into(),
+                "Кто прочитал",
+                t.text,
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                    if let Some(td) = &s.td {
+                        td.get_message_viewers(chat_id, msg_id);
+                    }
+                }),
+            ));
+        }
+        if !msg.reactions.is_empty() {
+            menu = menu.child(menu_item(
+                "ctx-added-rx".into(),
+                "Кто отреагировал",
+                t.text,
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                    if let Some(td) = &s.td {
+                        td.get_message_added_reactions(chat_id, msg_id, 50);
+                    }
+                }),
+            ));
+        }
     }
     menu = menu.child(menu_item(
         "ctx-forward".into(),

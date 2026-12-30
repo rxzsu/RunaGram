@@ -2275,6 +2275,35 @@ impl TdClient {
         }));
     }
 
+    pub fn get_message_viewers(&self, chat_id: i64, message_id: i64) {
+        self.send_json(json!({
+            "@type": "getMessageViewers",
+            "@extra": format!("viewers:{chat_id}:{message_id}"),
+            "chat_id": chat_id,
+            "message_id": message_id
+        }));
+    }
+
+    pub fn get_message_added_reactions(&self, chat_id: i64, message_id: i64, limit: i32) {
+        self.send_json(json!({
+            "@type": "getMessageAddedReactions",
+            "@extra": format!("added_rx:{chat_id}:{message_id}"),
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "offset": "",
+            "limit": limit.clamp(1, 100)
+        }));
+    }
+
+    pub fn get_web_page_instant_view(&self, url: &str) {
+        self.send_json(json!({
+            "@type": "getWebPageInstantView",
+            "@extra": format!("iv:{url}"),
+            "url": url,
+            "only_local": false
+        }));
+    }
+
     pub fn get_ton_wallet_ownership_proof_challenge(&self) {
         self.send_json(json!({
             "@type": "getTonWalletOwnershipProofChallenge",

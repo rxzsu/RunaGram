@@ -6,9 +6,51 @@ edition = "2024"
 [features]
 default = ["miniapps"]
 miniapps = ["dep:wry", "dep:tao"]
+dev-tools = ["rune/devtools"]
 
 [dependencies]
-rune = { path = "vendor/rune/crates/rune", default-features = true, features = ["native-file-dialog", "audio-decode"] }
+rune = { path = "vendor/rune/crates/rune", default-features = false, features = [
+    "a11y-tree",
+    "aat",
+    "accessibility",
+    "animated",
+    "animated-icons",
+    "app-drag",
+    "audio-decode",
+    "autohint",
+    "bmp",
+    "cpu-boot",
+    "desktop-shell",
+    "dx12-backend",
+    "eager-scroll-cull",
+    "embedded-fonts",
+    "full-runtime",
+    "gif",
+    "icc",
+    "ico",
+    "icons",
+    "jpeg",
+    "json",
+    "layer-effects",
+    "media",
+    "native-file-dialog",
+    "partial-damage",
+    "png",
+    "retained-paint",
+    "retained-region",
+    "svg",
+    "svg-raster",
+    "text-edit",
+    "text-full",
+    "text-selection",
+    "tt-hinting",
+    "uber-shaders",
+    "virtual-list",
+    "webm",
+    "webp",
+    "wgsl-compiler",
+    "windows-media",
+] }
 rune-deflate = { path = "vendor/rune/crates/rune-deflate" }
 rune-notify = { path = "vendor/rune/crates/rune-notify" }
 libloading = "0.9"

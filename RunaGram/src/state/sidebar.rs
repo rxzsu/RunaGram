@@ -3,7 +3,7 @@ use super::*;
 impl State {
     pub fn rebuild_chat_order(&mut self) {
         let q = self.sidebar.search.text.trim().to_lowercase();
-        let mut list: Vec<(bool, i64, &str, i64)> = self
+        let mut list: Vec<(bool, i64, i64, &str, i64)> = self
             .sidebar
             .chats
             .values()
@@ -41,7 +41,7 @@ impl State {
                 {
                     return None;
                 }
-                Some((is_pinned, order, c.title.as_str(), c.id))
+                Some((is_pinned, c.last_message_date, order, c.title.as_str(), c.id))
             })
             .collect();
         let manual_rank: HashMap<i64, usize> = self
@@ -52,18 +52,30 @@ impl State {
             .map(|(i, &id)| (id, i))
             .collect();
         list.sort_by(|a, b| {
+            // Pinned chats first; manual drag order applies only among pinned chats.
+            // Unpinned chats always sort chronologically (newest message on top).
             b.0.cmp(&a.0)
                 .then_with(|| {
-                    manual_rank
-                        .get(&a.3)
-                        .copied()
-                        .unwrap_or(usize::MAX)
-                        .cmp(&manual_rank.get(&b.3).copied().unwrap_or(usize::MAX))
+                    if a.0 {
+                        manual_rank
+                            .get(&a.4)
+                            .copied()
+                            .unwrap_or(usize::MAX)
+                            .cmp(&manual_rank.get(&b.4).copied().unwrap_or(usize::MAX))
+                    } else {
+                        std::cmp::Ordering::Equal
+                    }
                 })
-                .then_with(|| b.1.cmp(&a.1))
-                .then_with(|| a.2.cmp(b.2))
+                .then_with(|| {
+                    if a.0 {
+                        b.2.cmp(&a.2)
+                    } else {
+                        b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2))
+                    }
+                })
+                .then_with(|| a.3.cmp(b.3))
         });
-        self.sidebar.chat_order = list.into_iter().map(|t| t.3).collect();
+        self.sidebar.chat_order = list.into_iter().map(|t| t.4).collect();
     }
 
     /// Drag-to-reorder a chat row (Telegram-style). A plain press still selects the chat.
