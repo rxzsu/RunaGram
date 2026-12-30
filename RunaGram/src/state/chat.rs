@@ -1085,6 +1085,9 @@ impl State {
         self.settings.wallet_send_status.clear();
         if let Some(td) = &self.td {
             td.load_ton_wallet_state();
+            td.get_ton_wallet_transactions(30);
+            td.get_ton_wallet_staking_info();
+            td.get_ton_wallet_nfts(20);
         }
     }
 

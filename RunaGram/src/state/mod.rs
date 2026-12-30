@@ -556,6 +556,7 @@ pub struct SettingsState {
     pub wallet_send_to: TextEdit,
     pub wallet_send_amount: TextEdit,
     pub wallet_send_comment: TextEdit,
+    pub wallet_seqno: TextEdit,
     pub wallet_send_status: String,
     pub wallet_password_input: TextEdit,
     /// Unlocked 24-word seed phrase kept strictly in memory (never persisted or logged).
@@ -627,6 +628,7 @@ impl Default for SettingsState {
             wallet_send_to: TextEdit::new(""),
             wallet_send_amount: TextEdit::new(""),
             wallet_send_comment: TextEdit::new(""),
+            wallet_seqno: TextEdit::new("0"),
             wallet_send_status: String::new(),
             wallet_password_input: TextEdit::new(""),
             wallet_seed_phrase: String::new(),

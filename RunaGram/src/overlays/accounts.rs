@@ -326,7 +326,7 @@ pub fn account_switcher(s: &State, t: Theme) -> El {
                     td.get_ton_wallet_transactions(30);
                     td.get_ton_transactions(20);
                     td.get_ton_wallet_staking_info();
-                    td.get_ton_wallet_nfts(50);
+                    td.get_ton_wallet_nfts(20);
                 }
             }),
         ))

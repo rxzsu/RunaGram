@@ -79,7 +79,7 @@ pub fn message_context_menu(s: &State, t: Theme) -> El {
         .continuous_corners()
         .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xD8))
         .backdrop_blur(BackdropBlur::new(26.0).saturate(1.6).brightness(1.04))
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x18))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x22))
         .shadow(14.0, 32.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x60))
         .on_press(|_: &mut State| {})
         .child(el().px(2.0).pb(4.0).child(rx_row))

@@ -520,6 +520,7 @@ fn main() {
         changed
     });
     App::new(spec)
+        .prewarm_effects(rune::PrewarmEffects::BACKDROP_BLUR)
         .on_window(|win: &rune::WindowHandle| {
             if let Ok(mut guard) = main_window_handle().lock() {
                 *guard = Some(win.clone());

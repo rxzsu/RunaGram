@@ -650,9 +650,12 @@ pub struct TextEntity {
 #[derive(Debug, Clone, Default)]
 pub struct WalletStateInfo {
     pub address: String,
+    pub public_key_b64: String,
     pub gram_amount: i64,
     pub is_being_created: bool,
     pub is_backup_enabled: bool,
+    pub can_enable_backup: bool,
+    pub can_export_phrase: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -661,6 +664,9 @@ pub struct WalletTxItem {
     pub date: i64,
     pub peer: String,
     pub amount: i64,
+    pub fee_amount: i64,
+    pub is_failed: bool,
+    pub is_spam: bool,
     pub kind: String,
     pub comment: String,
 }
@@ -1271,6 +1277,7 @@ pub enum TdEvent {
         messages: Vec<ChatMessage>,
     },
     TonWalletState(WalletStateInfo),
+    TonWalletSeqno(u32),
     TonWalletSecretPhrase(String),
     TonWalletTransactions {
         gram_amount: i64,

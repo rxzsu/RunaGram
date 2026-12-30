@@ -121,6 +121,11 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
+                let public_key_b64 = st
+                    .get("public_key")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
                 let gram_amount = st
                     .get("gram_amount")
                     .and_then(|v| {
@@ -136,12 +141,25 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .get("is_backup_enabled")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
-                crate::log::td(format!("ton wallet state: addr={address} gram={gram_amount} creating={is_being_created} backup={is_backup_enabled}"));
+                let can_enable_backup = st
+                    .get("can_enable_backup")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let can_export_phrase = st
+                    .get("can_export_phrase")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                crate::log::td(format!(
+                    "ton wallet state: addr={address} gram={gram_amount} creating={is_being_created} backup={is_backup_enabled} can_backup={can_enable_backup} can_export={can_export_phrase}"
+                ));
                 events.push(TdEvent::TonWalletState(WalletStateInfo {
                     address,
+                    public_key_b64,
                     gram_amount,
                     is_being_created,
                     is_backup_enabled,
+                    can_enable_backup,
+                    can_export_phrase,
                 }));
             }
         }
@@ -162,6 +180,22 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         .unwrap_or("")
                         .to_string();
                     let date = tx.get("date").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let fee_amount = tx
+                        .get("fee_amount")
+                        .and_then(|v| {
+                            v.as_i64()
+                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                        })
+                        .unwrap_or(0);
+                    let is_spam = tx
+                        .get("is_suspected_spam")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let is_failed = tx
+                        .get("state")
+                        .and_then(|s| s.get("@type"))
+                        .and_then(|v| v.as_str())
+                        == Some("tonWalletTransactionStateFailed");
                     let peer = tx
                         .get("peer_domain")
                         .and_then(|v| v.as_str())
@@ -175,7 +209,11 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         .and_then(|v| v.as_str())
                         .unwrap_or("");
                     let amount = ty
-                        .and_then(|t| t.get("amount").or_else(|| t.get("price")))
+                        .and_then(|t| {
+                            t.get("amount")
+                                .or_else(|| t.get("refund_amount"))
+                                .or_else(|| t.get("price"))
+                        })
                         .and_then(|v| {
                             v.as_i64()
                                 .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
@@ -193,8 +231,17 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         "tonWalletTransactionTypeTelegramGiftTransfer" => "Подарок",
                         "tonWalletTransactionTypeTelegramGiftPurchase" => "Покупка подарка",
                         "tonWalletTransactionTypeTelegramGiftSale" => "Продажа подарка",
+                        "tonWalletTransactionTypeTelegramGiftListing" => "Выставление подарка",
+                        "tonWalletTransactionTypeTelegramGiftDelisting" => "Снятие с продажи",
+                        "tonWalletTransactionTypeTelegramGiftOfferCreation" => "Оффер на подарок",
+                        "tonWalletTransactionTypeTelegramGiftOfferAcceptance" => "Принятие оффера",
+                        "tonWalletTransactionTypeTelegramGiftOfferCancellation" => "Отмена оффера",
+                        "tonWalletTransactionTypeTelegramGiftOfferDecline" => "Отклонение оффера",
+                        "tonWalletTransactionTypeTelegramGiftOfferExpiration" => "Истечение оффера",
                         "tonWalletTransactionTypeStakingDeposit" => "Стейкинг",
                         "tonWalletTransactionTypeStakingWithdrawal" => "Вывод из стейкинга",
+                        "tonWalletTransactionTypeStakingWithdrawalRequest" => "Запрос вывода",
+                        "tonWalletTransactionTypeKeyChange" => "Смена ключа",
                         _ => "Операция",
                     }
                     .to_string();
@@ -203,6 +250,9 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         date,
                         peer,
                         amount,
+                        fee_amount,
+                        is_failed,
+                        is_spam,
                         kind,
                         comment,
                     });
@@ -212,20 +262,22 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
             events.push(TdEvent::TonWalletTransactions { gram_amount, txs });
         }
         Some("tonTransactions") => {
+            // Revenue/fragment transactions (td_api.tl:2425) use `gram_amount`, not `ton_amount`,
+            // and must not overwrite the TON wallet transaction history.
             let gram_amount = val
-                .get("ton_amount")
+                .get("gram_amount")
                 .and_then(|v| {
                     v.as_i64()
                         .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
                 })
                 .unwrap_or(0);
-            crate::log::td(format!("tonTransactions: ton_amount={gram_amount}"));
-            if gram_amount > 0 {
-                events.push(TdEvent::TonWalletTransactions {
-                    gram_amount,
-                    txs: Vec::new(),
-                });
-            }
+            let tx_count = val
+                .get("transactions")
+                .and_then(|v| v.as_array())
+                .map_or(0, |a| a.len());
+            crate::log::td(format!(
+                "tonTransactions: gram_amount={gram_amount} count={tx_count}"
+            ));
         }
         Some("tonWalletStakingInfo") => {
             let annual_rate = val

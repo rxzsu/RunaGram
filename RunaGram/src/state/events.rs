@@ -1465,16 +1465,62 @@ impl State {
                 }
             }
             TdEvent::TonWalletState(ws) => {
+                let addr = ws.address.clone();
                 self.settings.wallet_state = Some(ws);
+                if !addr.is_empty()
+                    && let (Some(tx), Some(waker)) = (self.td_tx.clone(), self.td_waker.clone())
+                {
+                    let acc_id = self.accounts_file.active_id;
+                    std::thread::spawn(move || {
+                        let body = format!(
+                            "{{\"address\":\"{addr}\",\"method\":\"seqno\",\"stack\":[]}}"
+                        );
+                        let mut cmd = std::process::Command::new("curl.exe");
+                        cmd.args([
+                            "-sS",
+                            "--max-time",
+                            "6",
+                            "-X",
+                            "POST",
+                            "-H",
+                            "Content-Type: application/json",
+                            "-d",
+                            &body,
+                            "https://toncenter.com/api/v2/runGetMethod",
+                        ]);
+                        #[cfg(windows)]
+                        {
+                            use std::os::windows::process::CommandExt as _;
+                            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+                        }
+                        if let Ok(out) = cmd.output()
+                            && out.status.success()
+                            && let Ok(text) = String::from_utf8(out.stdout)
+                            && let Some(seqno) = crate::wallet_sign::parse_toncenter_seqno(&text)
+                        {
+                            crate::log::td(format!("ton wallet seqno fetched: {seqno}"));
+                            let _ = tx.send((acc_id, TdEvent::TonWalletSeqno(seqno)));
+                            waker();
+                        }
+                    });
+                }
+            }
+            TdEvent::TonWalletSeqno(seqno) => {
+                self.settings.wallet_seqno = TextEdit::new(seqno.to_string());
             }
             TdEvent::TonWalletSecretPhrase(phrase) => {
-                // Keep strictly in memory, never log or write to disk.
+                // Keep strictly in memory, never log words or write to disk.
+                let word_count = phrase
+                    .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
+                    .filter(|w| !w.trim().is_empty())
+                    .count();
+                crate::log::td(format!("ton wallet secret phrase unlocked: words={word_count}"));
                 self.settings.wallet_seed_phrase = phrase;
                 self.settings.wallet_password_input = TextEdit::new("");
                 self.settings.wallet_send_status = if self.settings.wallet_seed_phrase.is_empty() {
                     "Seed-фраза пуста или неверный пароль 2FA".into()
                 } else {
-                    "Seed-фраза получена (только в памяти). Для отправки нужен модуль подписи TON BOC.".into()
+                    format!("Ключ разблокирован ({word_count} слов, только в памяти)")
                 };
             }
             TdEvent::TonWalletTransactions { gram_amount, txs } => {
