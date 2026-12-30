@@ -95,6 +95,49 @@ pub(super) fn proxy_detail(s: &State, t: Theme) -> El {
                     |s: &mut State| s.save_and_apply_proxy(),
                 )),
         )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .child(secondary_btn("proxy-ping", "Пинг", |s: &mut State| {
+                    let srv = s.proxy.server.text.trim().to_string();
+                    let port: i32 = s.proxy.port.text.trim().parse().unwrap_or(1080);
+                    let pid = s.proxy.active_id.unwrap_or(0);
+                    let ptype = match s.proxy.proxy_type {
+                        ProxyType::Socks5 => serde_json::json!({
+                            "@type": "proxyTypeSocks5",
+                            "username": s.proxy.user.text.trim(),
+                            "password": s.proxy.pass.text.trim()
+                        }),
+                        ProxyType::Http => serde_json::json!({
+                            "@type": "proxyTypeHttp",
+                            "username": s.proxy.user.text.trim(),
+                            "password": s.proxy.pass.text.trim(),
+                            "http_only": false
+                        }),
+                        ProxyType::Mtproto => serde_json::json!({
+                            "@type": "proxyTypeMtproto",
+                            "secret": s.proxy.secret.text.trim()
+                        }),
+                    };
+                    if let Some(td) = &s.td
+                        && !srv.is_empty()
+                    {
+                        td.ping_proxy(pid, &srv, port, ptype);
+                        s.toast("Проверка пинга…".into());
+                    }
+                }))
+                .child(secondary_btn("proxy-remove", "Удалить", |s: &mut State| {
+                    if let Some(td) = &s.td
+                        && let Some(pid) = s.proxy.active_id
+                    {
+                        td.remove_proxy(pid);
+                        s.proxy.active = None;
+                        s.proxy.active_id = None;
+                        s.toast("Прокси удалён".into());
+                    }
+                })),
+        )
         .child(section_label("Соединение", t))
         .child(list_card(vec![
             switch_row(

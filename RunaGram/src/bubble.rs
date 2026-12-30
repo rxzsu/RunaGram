@@ -786,17 +786,62 @@ pub fn message_bubble_block(
             let (pw, ph, fit) = s.media.images.adaptive_photo_size(path, max_w, max_h);
             let click_path = path.clone();
             let has_gif_video = msg.video_file_id.is_some();
+            let is_hidden_media = (msg.has_spoiler || msg.self_destruct_seconds != 0)
+                && !s.chat.revealed_media_spoilers.contains(&msg_id);
+            let sd_secs = msg.self_destruct_seconds;
             let img = el()
                 .size(pw, ph)
                 .pixels_fit(&decoded.pixels, fit)
                 .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                    if is_gif && has_gif_video {
+                    if is_hidden_media {
+                        s.chat.revealed_media_spoilers.insert(msg_id);
+                    } else if is_gif && has_gif_video {
                         s.open_video_for_message(chat_id, msg_id, tx);
                     } else {
                         s.media.lightbox_path = Some(click_path.clone());
                         tx.focus("lightbox-overlay", false);
                     }
                 });
+            let img = if is_hidden_media {
+                let badge = if sd_secs < 0 {
+                    "🔥 Одноразовое · Нажмите".to_string()
+                } else if sd_secs > 0 {
+                    format!("🔥 {sd_secs}с · Нажмите")
+                } else {
+                    "Спойлер · Нажмите".to_string()
+                };
+                el().size(pw, ph)
+                    .child(img)
+                    .child(
+                        el().key(format!("media-spoiler-{msg_id}"))
+                            .role("button")
+                            .label(badge.clone())
+                            .absolute(0.0, 0.0)
+                            .w_full()
+                            .h_full()
+                            .backdrop_blur(rune::BackdropBlur::new(28.0).saturate(1.2))
+                            .fill(Color::srgba_u8(0x10, 0x13, 0x1B, 0x7A))
+                            .center()
+                            .on_press(move |s: &mut State| {
+                                s.chat.revealed_media_spoilers.insert(msg_id);
+                            })
+                            .child(
+                                el().px(12.0)
+                                    .h(30.0)
+                                    .radius(15.0)
+                                    .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x58))
+                                    .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x20))
+                                    .center()
+                                    .child(
+                                        text(badge)
+                                            .font(TextStyle::new(11.5, 600.0))
+                                            .color(Color::WHITE),
+                                    ),
+                            ),
+                    )
+            } else {
+                img
+            };
             (pw, ph, img)
         } else {
             let placeholder = el()
@@ -816,6 +861,43 @@ pub fn message_bubble_block(
                 .radius(12.0)
                 .clip_rounded(12.0)
                 .child(photo_el);
+            if msg.via_bot_user_id != 0 {
+                let bot_uid = msg.via_bot_user_id;
+                let bot_handle = s
+                    .chat
+                    .inline_bot_cache
+                    .iter()
+                    .find(|(_, id)| **id == bot_uid)
+                    .map(|(u, _)| u.clone())
+                    .or_else(|| s.profile.user_identities.get(&bot_uid).map(|i| i.0.clone()))
+                    .or_else(|| s.profile.user_names.get(&bot_uid).cloned())
+                    .unwrap_or_else(|| format!("{bot_uid}"));
+                let via_label = format!("via @{bot_handle}");
+                frame = frame.child(
+                    el().key(format!("via-bot-{msg_id}"))
+                        .role("button")
+                        .label(via_label.clone())
+                        .absolute(8.0, 8.0)
+                        .px(9.0)
+                        .h(22.0)
+                        .radius(11.0)
+                        .fill(if is_out {
+                            Color::srgba_u8(0x2A, 0x72, 0xDB, 0xE6)
+                        } else {
+                            Color::srgba_u8(0x00, 0x00, 0x00, 0x8A)
+                        })
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            s.chat.composer = rune::TextEdit::new(format!("@{bot_handle} "));
+                            s.maybe_query_inline_bot();
+                        })
+                        .child(
+                            text(via_label)
+                                .font(TextStyle::new(11.0, 600.0))
+                                .color(Color::WHITE),
+                        ),
+                );
+            }
             if is_gif {
                 frame = frame.child(
                     el().absolute(8.0, 8.0)
@@ -2484,18 +2566,51 @@ pub fn album_bubble_block(
 
     let render_tile = |m: &ChatMessage, w: f32, h: f32| -> El {
         let mid = m.id;
+        let is_hidden = (m.has_spoiler || m.self_destruct_seconds != 0)
+            && !s.chat.revealed_media_spoilers.contains(&mid);
         if let Some(p) = &m.photo_path
             && let Some(decoded) = s.media.images.get(p, false)
         {
             let click_p = p.clone();
-            el().key(format!("album-tile-{mid}"))
+            let base = el()
+                .key(format!("album-tile-{mid}"))
                 .size(w, h)
                 .clip_rounded(6.0)
                 .pixels_fit(&decoded.pixels, SurfaceFit::Fill)
                 .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                    s.media.lightbox_path = Some(click_p.clone());
-                    tx.focus("lightbox-overlay", false);
-                })
+                    if is_hidden {
+                        s.chat.revealed_media_spoilers.insert(mid);
+                    } else {
+                        s.media.lightbox_path = Some(click_p.clone());
+                        tx.focus("lightbox-overlay", false);
+                    }
+                });
+            if is_hidden {
+                el().key(format!("album-spoiler-{mid}"))
+                    .size(w, h)
+                    .clip_rounded(6.0)
+                    .child(base)
+                    .child(
+                        el().role("button")
+                            .label("Показать спойлер")
+                            .absolute(0.0, 0.0)
+                            .w_full()
+                            .h_full()
+                            .backdrop_blur(rune::BackdropBlur::new(26.0))
+                            .fill(Color::srgba_u8(0x10, 0x13, 0x1B, 0x78))
+                            .center()
+                            .on_press(move |s: &mut State| {
+                                s.chat.revealed_media_spoilers.insert(mid);
+                            })
+                            .child(
+                                text("Спойлер")
+                                    .font(TextStyle::new(11.0, 600.0))
+                                    .color(Color::WHITE),
+                            ),
+                    )
+            } else {
+                base
+            }
         } else {
             el().key(format!("album-tile-{mid}"))
                 .size(w, h)
@@ -2507,45 +2622,206 @@ pub fn album_bubble_block(
     };
 
     let n = group.len();
-    let mut collage = col().w(total_w).gap(gap);
-    if n == 2 {
-        let tw = (total_w - gap) * 0.5;
-        collage = collage.child(
+    let album_key = if first.media_album_id != 0 {
+        first.media_album_id
+    } else {
+        first.id
+    };
+    let default_carousel = n >= 4;
+    let is_carousel = *s
+        .chat
+        .album_carousel_mode
+        .get(&album_key)
+        .unwrap_or(&default_carousel);
+    let media_block = if is_carousel && n >= 2 {
+        let cur_idx = (*s.chat.album_carousel_index.get(&album_key).unwrap_or(&0)).min(n - 1);
+        let cur_msg = group[cur_idx];
+        let slide_h = 360.0f32;
+        let base_slide = render_tile(cur_msg, total_w, slide_h);
+
+        let mut stack = el()
+            .key(format!("album-carousel-{render_key}"))
+            .size(total_w, slide_h)
+            .clip_rounded(6.0)
+            .child(base_slide);
+
+        // Top-left counter pill (e.g. "1 / 5")
+        stack = stack.child(
+            el().absolute(10.0, 10.0)
+                .px(8.0)
+                .h(22.0)
+                .radius(11.0)
+                .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x58))
+                .center()
+                .child(
+                    text(format!("{} / {}", cur_idx + 1, n))
+                        .font(TextStyle::new(11.0, 600.0))
+                        .color(Color::WHITE),
+                ),
+        );
+
+        // Top-right toggle back to collage grid
+        stack = stack.child(
+            el().key(format!("album-mode-grid-{render_key}"))
+                .role("button")
+                .label("Показать коллажем")
+                .pin(Some(10.0), Some(10.0), None, None)
+                .size(26.0, 26.0)
+                .radius(13.0)
+                .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x58))
+                .hover(Color::srgba_u8(0x00, 0x00, 0x00, 0x7A))
+                .center()
+                .on_press(move |s: &mut State| {
+                    s.chat.album_carousel_mode.insert(album_key, false);
+                })
+                .child(text("⊞").font(TextStyle::new(13.0, 600.0)).color(Color::WHITE)),
+        );
+
+        // Left arrow button
+        if cur_idx > 0 {
+            let prev_idx = cur_idx - 1;
+            stack = stack.child(
+                el().key(format!("album-prev-{render_key}"))
+                    .role("button")
+                    .label("Предыдущее фото")
+                    .absolute(8.0, (slide_h - 44.0) * 0.5)
+                    .size(28.0, 44.0)
+                    .radius(8.0)
+                    .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
+                    .hover(Color::srgba_u8(0x00, 0x00, 0x00, 0x78))
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        s.chat.album_carousel_index.insert(album_key, prev_idx);
+                    })
+                    .child(
+                        text("‹")
+                            .font(TextStyle::new(22.0, 600.0))
+                            .color(Color::WHITE),
+                    ),
+            );
+        }
+
+        // Right arrow button
+        if cur_idx + 1 < n {
+            let next_idx = cur_idx + 1;
+            stack = stack.child(
+                el().key(format!("album-next-{render_key}"))
+                    .role("button")
+                    .label("Следующее фото")
+                    .absolute(total_w - 36.0, (slide_h - 44.0) * 0.5)
+                    .size(28.0, 44.0)
+                    .radius(8.0)
+                    .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
+                    .hover(Color::srgba_u8(0x00, 0x00, 0x00, 0x78))
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        s.chat.album_carousel_index.insert(album_key, next_idx);
+                    })
+                    .child(
+                        text("›")
+                            .font(TextStyle::new(22.0, 600.0))
+                            .color(Color::WHITE),
+                    ),
+            );
+        }
+
+        // Bottom dots indicator
+        let mut dots = row()
+            .gap(5.0)
+            .px(8.0)
+            .py(4.0)
+            .radius(9.0)
+            .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x42))
+            .center_y();
+        for di in 0..n {
+            let active = di == cur_idx;
+            dots = dots.child(
+                el().key(format!("album-dot-{render_key}-{di}"))
+                    .role("button")
+                    .label(format!("Фото {}", di + 1))
+                    .size(if active { 14.0 } else { 6.0 }, 6.0)
+                    .radius(3.0)
+                    .fill(if active {
+                        Color::WHITE
+                    } else {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x5A)
+                    })
+                    .on_press(move |s: &mut State| {
+                        s.chat.album_carousel_index.insert(album_key, di);
+                    }),
+            );
+        }
+        stack = stack.child(
             row()
                 .w(total_w)
-                .gap(gap)
-                .child(render_tile(group[0], tw, 240.0))
-                .child(render_tile(group[1], tw, 240.0)),
+                .absolute(0.0, slide_h - 24.0)
+                .justify_center()
+                .child(dots),
         );
-    } else if n == 3 {
-        let tw = (total_w - gap) * 0.5;
-        collage = collage
-            .child(render_tile(group[0], total_w, 250.0))
-            .child(
-                row()
-                    .w(total_w)
-                    .gap(gap)
-                    .child(render_tile(group[1], tw, 175.0))
-                    .child(render_tile(group[2], tw, 175.0)),
-            );
+        stack
     } else {
-        let tw = (total_w - gap) * 0.5;
-        let mut idx = 0usize;
-        if n % 2 == 1 {
-            collage = collage.child(render_tile(group[0], total_w, 220.0));
-            idx = 1;
-        }
-        while idx + 1 < n {
+        let mut collage = col().w(total_w).gap(gap);
+        if n == 2 {
+            let tw = (total_w - gap) * 0.5;
             collage = collage.child(
                 row()
                     .w(total_w)
                     .gap(gap)
-                    .child(render_tile(group[idx], tw, 170.0))
-                    .child(render_tile(group[idx + 1], tw, 170.0)),
+                    .child(render_tile(group[0], tw, 240.0))
+                    .child(render_tile(group[1], tw, 240.0)),
             );
-            idx += 2;
+        } else if n == 3 {
+            let tw = (total_w - gap) * 0.5;
+            collage = collage
+                .child(render_tile(group[0], total_w, 250.0))
+                .child(
+                    row()
+                        .w(total_w)
+                        .gap(gap)
+                        .child(render_tile(group[1], tw, 175.0))
+                        .child(render_tile(group[2], tw, 175.0)),
+                );
+        } else {
+            let tw = (total_w - gap) * 0.5;
+            let mut idx = 0usize;
+            if n % 2 == 1 {
+                collage = collage.child(render_tile(group[0], total_w, 220.0));
+                idx = 1;
+            }
+            while idx + 1 < n {
+                collage = collage.child(
+                    row()
+                        .w(total_w)
+                        .gap(gap)
+                        .child(render_tile(group[idx], tw, 170.0))
+                        .child(render_tile(group[idx + 1], tw, 170.0)),
+                );
+                idx += 2;
+            }
         }
-    }
+        if n >= 2 {
+            el().key(format!("album-collage-wrap-{render_key}"))
+                .w(total_w)
+                .child(collage)
+                .child(
+                    el().key(format!("album-mode-carousel-{render_key}"))
+                        .role("button")
+                        .label("Листать стрелками")
+                        .pin(Some(10.0), Some(10.0), None, None)
+                        .size(26.0, 26.0)
+                        .radius(13.0)
+                        .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x58))
+                        .hover(Color::srgba_u8(0x00, 0x00, 0x00, 0x7A))
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            s.chat.album_carousel_mode.insert(album_key, true);
+                        })
+                        .child(text("‹›").font(TextStyle::new(12.0, 700.0)).color(Color::WHITE)),
+                )
+        } else {
+            collage
+        }
+    };
 
     let caption_msg = group.iter().find(|m| !m.text.is_empty()).copied();
     let ts = format::format_time(last.date);
@@ -2575,7 +2851,7 @@ pub fn album_bubble_block(
         .radius(14.0)
         .clip_rounded(14.0)
         .fill(bubble_fill)
-        .child(collage);
+        .child(media_block);
 
     let mut footer = col().w_full().px(10.0).py(7.0).gap(5.0);
     if let Some(cm) = caption_msg {

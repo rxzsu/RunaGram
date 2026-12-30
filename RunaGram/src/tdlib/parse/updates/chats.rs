@@ -762,6 +762,26 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 events.push(TdEvent::ChatActionBarUpdated { chat_id, bar });
             }
         }
+        Some("chat") => {
+            if let Some(username) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("inline_bot:"))
+            {
+                let bot_user_id = val
+                    .get("type")
+                    .filter(|t| t.get("@type").and_then(|v| v.as_str()) == Some("chatTypePrivate"))
+                    .and_then(|t| t.get("user_id"))
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                if bot_user_id != 0 {
+                    events.push(TdEvent::InlineBotResolved {
+                        username: username.to_string(),
+                        bot_user_id,
+                    });
+                }
+            }
+        }
         Some("chats") => {
             let extra = val.get("@extra").and_then(|v| v.as_str());
             if extra == Some("search_public") {
@@ -782,6 +802,19 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .unwrap_or_default();
                 events.push(TdEvent::SimilarChatsLoaded {
                     chat_id: cid,
+                    chat_ids,
+                });
+            } else if let Some(uid) = extra
+                .and_then(|s| s.strip_prefix("common:"))
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                let chat_ids = val
+                    .get("chat_ids")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|v| v.as_i64()).collect())
+                    .unwrap_or_default();
+                events.push(TdEvent::GroupsInCommonLoaded {
+                    user_id: uid,
                     chat_ids,
                 });
             }

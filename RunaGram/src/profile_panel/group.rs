@@ -351,6 +351,251 @@ pub(super) fn chat_extra_sections(
                         rows,
                     ));
                 }
+
+                // Медленный режим (slow mode)
+                let slow_pills: Vec<El> = [
+                    (0, "Выкл"),
+                    (10, "10с"),
+                    (30, "30с"),
+                    (60, "1м"),
+                    (300, "5м"),
+                    (900, "15м"),
+                    (3600, "1ч"),
+                ]
+                .into_iter()
+                .map(|(sec, lbl)| {
+                    el().key(format!("slow-{chat_id}-{sec}"))
+                        .role("button")
+                        .label(format!("Медленный режим {lbl}"))
+                        .px(8.0)
+                        .h(26.0)
+                        .radius(8.0)
+                        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+                        .hover(tg_blue().alpha(0.28))
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if let Some(td) = &s.td {
+                                td.set_chat_slow_mode_delay(chat_id, sec);
+                                s.toast(format!("Медленный режим: {lbl}"));
+                            }
+                        })
+                        .child(text(lbl).font(TextStyle::new(11.0, 500.0)).color(t.text))
+                })
+                .collect();
+                let mut slow_row = row().w_full().px(12.0).py(6.0).gap(5.0).wrap();
+                for p in slow_pills {
+                    slow_row = slow_row.child(p);
+                }
+                out.push(card_with_title(
+                    &format!("slow-mode-card-{chat_id}"),
+                    "Медленный режим",
+                    vec![slow_row],
+                ));
+
+                // Пригласительные ссылки
+                let my_uid = s.settings.me.as_ref().map(|m| m.id).unwrap_or(0);
+                let mut inv_rows: Vec<El> = vec![row()
+                    .w_full()
+                    .px(12.0)
+                    .py(4.0)
+                    .gap(8.0)
+                    .child(
+                        el().key(format!("inv-load-{chat_id}"))
+                            .role("button")
+                            .label("Загрузить ссылки")
+                            .grow(1.0)
+                            .h(30.0)
+                            .radius(8.0)
+                            .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                            .center()
+                            .on_press(move |s: &mut State| {
+                                if let Some(td) = &s.td {
+                                    td.get_chat_invite_links(chat_id, my_uid, 30);
+                                }
+                            })
+                            .child(text("Обновить").font(TextStyle::new(11.5, 500.0)).color(t.text)),
+                    )
+                    .child(
+                        el().key(format!("inv-new-{chat_id}"))
+                            .role("button")
+                            .label("Создать ссылку")
+                            .grow(1.0)
+                            .h(30.0)
+                            .radius(8.0)
+                            .fill(tg_blue().alpha(0.24))
+                            .hover(tg_blue().alpha(0.38))
+                            .center()
+                            .on_press(move |s: &mut State| {
+                                if let Some(td) = &s.td {
+                                    td.create_chat_invite_link(chat_id, "RunaGram", 0, 0, false);
+                                    td.get_chat_invite_links(chat_id, my_uid, 30);
+                                    s.toast("Ссылка создана".into());
+                                }
+                            })
+                            .child(text("+ Создать").font(TextStyle::new(11.5, 600.0)).color(tg_blue())),
+                    )];
+                if let Some(links) = s.chat.invite_links.get(&chat_id) {
+                    for (li, lnk) in links.iter().take(6).enumerate() {
+                        let copy_url = lnk.invite_link.clone();
+                        let rev_url = lnk.invite_link.clone();
+                        let label = if lnk.name.is_empty() {
+                            lnk.invite_link.clone()
+                        } else {
+                            lnk.name.clone()
+                        };
+                        inv_rows.push(
+                            row()
+                                .key(format!("inv-row-{chat_id}-{li}"))
+                                .w_full()
+                                .px(12.0)
+                                .py(6.0)
+                                .gap(6.0)
+                                .center_y()
+                                .child(
+                                    col()
+                                        .grow(1.0)
+                                        .shrink()
+                                        .min_w(0.0)
+                                        .child(
+                                            text(label)
+                                                .font(TextStyle::new(12.0, 500.0))
+                                                .color(t.text)
+                                                .truncate(),
+                                        )
+                                        .child(
+                                            text(format!("{} чел.", lnk.member_count))
+                                                .font(TextStyle::new(10.5, 400.0))
+                                                .color(t.text_secondary),
+                                        ),
+                                )
+                                .child(
+                                    el().key(format!("inv-copy-{li}"))
+                                        .role("button")
+                                        .label("Копировать")
+                                        .px(7.0)
+                                        .h(24.0)
+                                        .radius(6.0)
+                                        .fill(tg_blue().alpha(0.2))
+                                        .center()
+                                        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                                            tx.copy(&copy_url);
+                                            s.toast("Ссылка скопирована".into());
+                                        })
+                                        .child(text("Копия").font(TextStyle::new(10.5, 600.0)).color(tg_blue())),
+                                )
+                                .child(
+                                    el().key(format!("inv-rev-{li}"))
+                                        .role("button")
+                                        .label("Отозвать")
+                                        .px(7.0)
+                                        .h(24.0)
+                                        .radius(6.0)
+                                        .fill(Color::srgba_u8(0xF0, 0x7A, 0x72, 0x1E))
+                                        .center()
+                                        .on_press(move |s: &mut State| {
+                                            if let Some(td) = &s.td {
+                                                td.revoke_chat_invite_link(chat_id, &rev_url);
+                                                s.toast("Ссылка отозвана".into());
+                                            }
+                                        })
+                                        .child(text("✕").font(TextStyle::new(10.5, 600.0)).color(Color::srgb_u8(0xF0, 0x7A, 0x72))),
+                                ),
+                        );
+                    }
+                }
+                out.push(card_with_title(
+                    &format!("invite-links-card-{chat_id}"),
+                    "Пригласительные ссылки",
+                    inv_rows,
+                ));
+
+                // Заявки на вступление
+                let mut jr_rows: Vec<El> = vec![row().w_full().px(12.0).py(4.0).child(
+                    el().key(format!("jreq-load-{chat_id}"))
+                        .role("button")
+                        .label("Проверить заявки")
+                        .w_full()
+                        .h(30.0)
+                        .radius(8.0)
+                        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if let Some(td) = &s.td {
+                                td.get_chat_join_requests(chat_id, 30);
+                            }
+                        })
+                        .child(text("Загрузить заявки").font(TextStyle::new(11.5, 500.0)).color(t.text)),
+                )];
+                if let Some(reqs) = s.chat.join_requests.get(&chat_id) {
+                    for (ri, req) in reqs.iter().take(10).enumerate() {
+                        let uid = req.user_id;
+                        let uname = s
+                            .profile
+                            .user_names
+                            .get(&uid)
+                            .cloned()
+                            .unwrap_or_else(|| format!("ID {uid}"));
+                        jr_rows.push(
+                            row()
+                                .key(format!("jreq-row-{chat_id}-{ri}"))
+                                .w_full()
+                                .px(12.0)
+                                .py(6.0)
+                                .gap(6.0)
+                                .center_y()
+                                .child(
+                                    text(uname)
+                                        .font(TextStyle::new(12.0, 500.0))
+                                        .color(t.text)
+                                        .truncate()
+                                        .grow(1.0)
+                                        .shrink()
+                                        .min_w(0.0),
+                                )
+                                .child(
+                                    el().key(format!("jreq-ok-{uid}"))
+                                        .role("button")
+                                        .label("Принять")
+                                        .px(7.0)
+                                        .h(24.0)
+                                        .radius(6.0)
+                                        .fill(tg_blue().alpha(0.24))
+                                        .center()
+                                        .on_press(move |s: &mut State| {
+                                            if let Some(td) = &s.td {
+                                                td.process_chat_join_request(chat_id, uid, true);
+                                                td.get_chat_join_requests(chat_id, 30);
+                                            }
+                                        })
+                                        .child(text("✓").font(TextStyle::new(11.0, 700.0)).color(tg_blue())),
+                                )
+                                .child(
+                                    el().key(format!("jreq-no-{uid}"))
+                                        .role("button")
+                                        .label("Отклонить")
+                                        .px(7.0)
+                                        .h(24.0)
+                                        .radius(6.0)
+                                        .fill(Color::srgba_u8(0xF0, 0x7A, 0x72, 0x1E))
+                                        .center()
+                                        .on_press(move |s: &mut State| {
+                                            if let Some(td) = &s.td {
+                                                td.process_chat_join_request(chat_id, uid, false);
+                                                td.get_chat_join_requests(chat_id, 30);
+                                            }
+                                        })
+                                        .child(text("✕").font(TextStyle::new(11.0, 700.0)).color(Color::srgb_u8(0xF0, 0x7A, 0x72))),
+                                ),
+                        );
+                    }
+                }
+                out.push(card_with_title(
+                    &format!("join-requests-card-{chat_id}"),
+                    "Заявки на вступление",
+                    jr_rows,
+                ));
             }
         }
 

@@ -976,6 +976,26 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
     let reply_markup = extract_reply_markup(msg);
     let reply_keyboard = extract_reply_keyboard(msg);
     let rich_tables = extract_rich_tables(msg);
+    let has_spoiler = msg
+        .get("content")
+        .and_then(|c| c.get("has_spoiler"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let self_destruct_seconds = msg
+        .get("self_destruct_type")
+        .and_then(|sd| match sd.get("@type").and_then(|v| v.as_str()) {
+            Some("messageSelfDestructTypeTimer") => sd
+                .get("self_destruct_time")
+                .and_then(|v| v.as_i64())
+                .map(|n| n as i32),
+            Some("messageSelfDestructTypeImmediately") => Some(-1),
+            _ => None,
+        })
+        .unwrap_or(0);
+    let via_bot_user_id = msg
+        .get("via_bot_user_id")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
     Some(ChatMessage {
         video_file_id,
         video_path,
@@ -1017,6 +1037,9 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         reply_markup,
         reply_keyboard,
         rich_tables,
+        has_spoiler,
+        self_destruct_seconds,
+        via_bot_user_id,
     })
 }
 

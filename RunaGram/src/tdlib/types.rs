@@ -541,6 +541,42 @@ pub enum InlineButtonAction {
 }
 
 #[derive(Debug, Clone)]
+pub struct ReactionUserItem {
+    pub user_id: i64,
+    pub emoji: String,
+    pub date: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ReactionsModalData {
+    pub title: String,
+    pub items: Vec<ReactionUserItem>,
+}
+
+#[derive(Debug, Clone)]
+pub struct InviteLinkItem {
+    pub invite_link: String,
+    pub name: String,
+    pub member_count: i32,
+    pub is_revoked: bool,
+    pub creates_join_request: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct JoinRequestItem {
+    pub user_id: i64,
+    pub bio: String,
+    pub date: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct PasswordStateInfo {
+    pub has_password: bool,
+    pub password_hint: String,
+    pub has_recovery_email: bool,
+}
+
+#[derive(Debug, Clone)]
 pub struct ChatActionBarInfo {
     pub can_block: bool,
     pub can_add_contact: bool,
@@ -573,6 +609,8 @@ pub struct InlineQueryItem {
     pub title: String,
     pub description: String,
     pub kind: String,
+    pub thumb_file_id: Option<i32>,
+    pub thumb_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -751,6 +789,9 @@ pub struct ChatMessage {
     pub reply_markup: Vec<Vec<InlineKeyboardButtonData>>,
     pub reply_keyboard: Vec<Vec<String>>,
     pub rich_tables: Vec<Vec<Vec<String>>>,
+    pub has_spoiler: bool,
+    pub self_destruct_seconds: i32,
+    pub via_bot_user_id: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -1186,11 +1227,34 @@ pub enum TdEvent {
         query_id: i64,
         results: Vec<InlineQueryItem>,
     },
+    InlineBotResolved {
+        username: String,
+        bot_user_id: i64,
+    },
     SimilarChatsLoaded {
         chat_id: i64,
         chat_ids: Vec<i64>,
     },
     InstantViewLoaded(InstantViewData),
+    ReactionsModalLoaded(ReactionsModalData),
+    InviteLinksLoaded {
+        chat_id: i64,
+        links: Vec<InviteLinkItem>,
+    },
+    JoinRequestsLoaded {
+        chat_id: i64,
+        requests: Vec<JoinRequestItem>,
+    },
+    GlobalSearchMessagesLoaded(Vec<ChatMessage>),
+    GroupsInCommonLoaded {
+        user_id: i64,
+        chat_ids: Vec<i64>,
+    },
+    PasswordStateLoaded(PasswordStateInfo),
+    ProxyPingResult {
+        proxy_id: i32,
+        ms: i32,
+    },
     ChatActionBarUpdated {
         chat_id: i64,
         bar: Option<ChatActionBarInfo>,

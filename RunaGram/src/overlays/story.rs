@@ -149,6 +149,43 @@ pub fn story_viewer_modal(s: &State, t: Theme) -> El {
                         ),
                 )
                 .child(
+                    el().key("story-pin-btn")
+                        .role("button")
+                        .label("Закрепить в профиле")
+                        .size(28.0, 28.0)
+                        .radius(14.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if let Some(td) = &s.td
+                                && cur_id != 0
+                            {
+                                td.toggle_story_is_posted_to_chat_page(chat_id, cur_id, true);
+                                s.toast("История закреплена в профиле".into());
+                            }
+                        })
+                        .child(text("📌").font(TextStyle::new(12.5, 400.0)).color(Color::WHITE)),
+                )
+                .child(
+                    el().key("story-del-btn")
+                        .role("button")
+                        .label("Удалить историю")
+                        .size(28.0, 28.0)
+                        .radius(14.0)
+                        .hover(Color::srgba_u8(0xF0, 0x7A, 0x72, 0x28))
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if let Some(td) = &s.td
+                                && cur_id != 0
+                            {
+                                td.delete_story(chat_id, cur_id);
+                                s.close_story_viewer();
+                                s.toast("История удалена".into());
+                            }
+                        })
+                        .child(text("🗑").font(TextStyle::new(12.5, 400.0)).color(Color::WHITE)),
+                )
+                .child(
                     el().key("story-close-btn")
                         .role("button")
                         .label("Закрыть историю")

@@ -2162,6 +2162,14 @@ impl TdClient {
         }));
     }
 
+    pub fn resolve_inline_bot(&self, username: &str) {
+        self.send_json(json!({
+            "@type": "searchPublicChat",
+            "@extra": format!("inline_bot:{}", username.to_ascii_lowercase()),
+            "username": username
+        }));
+    }
+
     pub fn get_inline_query_results(
         &self,
         bot_user_id: i64,
@@ -2331,6 +2339,239 @@ impl TdClient {
             "@type": "setMessageSenderBlockList",
             "sender_id": { "@type": "messageSenderUser", "user_id": user_id },
             "block_list": { "@type": "blockListMain" }
+        }));
+    }
+
+    pub fn rate_speech_recognition(&self, chat_id: i64, message_id: i64, is_good: bool) {
+        self.send_json(json!({
+            "@type": "rateSpeechRecognition",
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "is_good": is_good
+        }));
+    }
+
+    pub fn toggle_chat_is_translatable(&self, chat_id: i64, is_translatable: bool) {
+        self.send_json(json!({
+            "@type": "toggleChatIsTranslatable",
+            "chat_id": chat_id,
+            "is_translatable": is_translatable
+        }));
+    }
+
+    pub fn create_chat_invite_link(
+        &self,
+        chat_id: i64,
+        name: &str,
+        expiration_date: i32,
+        member_limit: i32,
+        creates_join_request: bool,
+    ) {
+        self.send_json(json!({
+            "@type": "createChatInviteLink",
+            "@extra": format!("inv_create:{chat_id}"),
+            "chat_id": chat_id,
+            "name": name,
+            "expiration_date": expiration_date,
+            "member_limit": member_limit,
+            "creates_join_request": creates_join_request
+        }));
+    }
+
+    pub fn get_chat_invite_links(&self, chat_id: i64, creator_user_id: i64, limit: i32) {
+        self.send_json(json!({
+            "@type": "getChatInviteLinks",
+            "@extra": format!("inv_list:{chat_id}"),
+            "chat_id": chat_id,
+            "creator_user_id": creator_user_id,
+            "is_revoked": false,
+            "offset_date": 0,
+            "offset_invite_link": "",
+            "limit": limit.clamp(1, 100)
+        }));
+    }
+
+    pub fn revoke_chat_invite_link(&self, chat_id: i64, invite_link: &str) {
+        self.send_json(json!({
+            "@type": "revokeChatInviteLink",
+            "@extra": format!("inv_list:{chat_id}"),
+            "chat_id": chat_id,
+            "invite_link": invite_link
+        }));
+    }
+
+    pub fn get_chat_join_requests(&self, chat_id: i64, limit: i32) {
+        self.send_json(json!({
+            "@type": "getChatJoinRequests",
+            "@extra": format!("jreq:{chat_id}"),
+            "chat_id": chat_id,
+            "invite_link": "",
+            "query": "",
+            "limit": limit.clamp(1, 100)
+        }));
+    }
+
+    pub fn process_chat_join_request(&self, chat_id: i64, user_id: i64, approve: bool) {
+        self.send_json(json!({
+            "@type": "processChatJoinRequest",
+            "chat_id": chat_id,
+            "user_id": user_id,
+            "approve": approve
+        }));
+    }
+
+    pub fn search_messages_global(&self, query: &str, limit: i32) {
+        self.send_json(json!({
+            "@type": "searchMessages",
+            "@extra": "global_search_msgs",
+            "chat_list": { "@type": "chatListMain" },
+            "query": query,
+            "offset": "",
+            "limit": limit.clamp(1, 50),
+            "min_date": 0,
+            "max_date": 0
+        }));
+    }
+
+    pub fn search_chats_on_server(&self, query: &str, limit: i32) {
+        self.send_json(json!({
+            "@type": "searchChatsOnServer",
+            "query": query,
+            "limit": limit.clamp(1, 20)
+        }));
+    }
+
+    pub fn get_groups_in_common(&self, user_id: i64, limit: i32) {
+        self.send_json(json!({
+            "@type": "getGroupsInCommon",
+            "@extra": format!("common:{user_id}"),
+            "user_id": user_id,
+            "offset_chat_id": 0,
+            "limit": limit.clamp(1, 100)
+        }));
+    }
+
+    pub fn get_password_state(&self) {
+        self.send_json(json!({
+            "@type": "getPasswordState",
+            "@extra": "pw_state"
+        }));
+    }
+
+    pub fn set_password(
+        &self,
+        old_password: &str,
+        new_password: &str,
+        new_hint: &str,
+    ) {
+        self.send_json(json!({
+            "@type": "setPassword",
+            "@extra": "pw_state",
+            "old_password": old_password,
+            "new_password": new_password,
+            "new_hint": new_hint,
+            "set_recovery_email_address": false,
+            "new_recovery_email_address": ""
+        }));
+    }
+
+    pub fn request_qr_code_authentication(&self) {
+        self.send_json(json!({
+            "@type": "requestQrCodeAuthentication",
+            "other_user_ids": []
+        }));
+    }
+
+    pub fn set_chat_slow_mode_delay(&self, chat_id: i64, delay_seconds: i32) {
+        self.send_json(json!({
+            "@type": "setChatSlowModeDelay",
+            "chat_id": chat_id,
+            "slow_mode_delay": delay_seconds
+        }));
+    }
+
+    pub fn remove_proxy(&self, proxy_id: i32) {
+        self.send_json(json!({
+            "@type": "removeProxy",
+            "proxy_id": proxy_id
+        }));
+    }
+
+    pub fn ping_proxy(&self, proxy_id: i32, server: &str, port: i32, proxy_type: Value) {
+        self.send_json(json!({
+            "@type": "pingProxy",
+            "@extra": format!("ping_proxy:{proxy_id}"),
+            "proxy": {
+                "@type": "proxy",
+                "server": server,
+                "port": port,
+                "type": proxy_type
+            }
+        }));
+    }
+
+    pub fn delete_story(&self, story_poster_chat_id: i64, story_id: i32) {
+        self.send_json(json!({
+            "@type": "deleteStory",
+            "story_poster_chat_id": story_poster_chat_id,
+            "story_id": story_id
+        }));
+    }
+
+    pub fn toggle_story_is_posted_to_chat_page(
+        &self,
+        story_poster_chat_id: i64,
+        story_id: i32,
+        is_posted: bool,
+    ) {
+        self.send_json(json!({
+            "@type": "toggleStoryIsPostedToChatPage",
+            "story_poster_chat_id": story_poster_chat_id,
+            "story_id": story_id,
+            "is_posted_to_chat_page": is_posted
+        }));
+    }
+
+    pub fn edit_message_caption(&self, chat_id: i64, message_id: i64, caption: &str) {
+        self.send_json(json!({
+            "@type": "editMessageCaption",
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "caption": { "@type": "formattedText", "text": caption },
+            "show_caption_above_media": false
+        }));
+    }
+
+    pub fn get_poll_voters(&self, chat_id: i64, message_id: i64, option_id: i32, limit: i32) {
+        self.send_json(json!({
+            "@type": "getPollVoters",
+            "@extra": format!("poll_voters:{chat_id}:{message_id}"),
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "option_id": option_id,
+            "offset": 0,
+            "limit": limit.clamp(1, 50)
+        }));
+    }
+
+    pub fn set_personal_chat(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "setPersonalChat",
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn set_emoji_status(&self, custom_emoji_id: i64, expiration_date: i32) {
+        self.send_json(json!({
+            "@type": "setEmojiStatus",
+            "emoji_status": {
+                "@type": "emojiStatus",
+                "type": {
+                    "@type": "emojiStatusTypeCustomEmoji",
+                    "custom_emoji_id": custom_emoji_id.to_string()
+                },
+                "expiration_date": expiration_date
+            }
         }));
     }
 

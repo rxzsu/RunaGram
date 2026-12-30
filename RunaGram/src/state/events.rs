@@ -1336,12 +1336,33 @@ impl State {
                     self.toast(text);
                 }
             }
+            TdEvent::InlineBotResolved {
+                username,
+                bot_user_id,
+            } => {
+                self.chat
+                    .inline_bot_cache
+                    .insert(username.clone(), bot_user_id);
+                if let Some((pending_user, chat_id, query)) = self.chat.inline_pending.clone()
+                    && pending_user == username
+                    && let Some(td) = &self.td
+                {
+                    td.get_inline_query_results(bot_user_id, chat_id, &query, "");
+                }
+            }
             TdEvent::InlineQueryResultsLoaded {
                 chat_id,
                 query_id,
                 results,
             } => {
                 if self.chat.selected_chat == Some(chat_id) {
+                    for it in &results {
+                        if let Some(p) = &it.thumb_path {
+                            self.media.images.request(p.clone(), false);
+                        } else if let Some(fid) = it.thumb_file_id {
+                            self.request_file(fid, 16);
+                        }
+                    }
                     if results.is_empty() {
                         self.chat.inline_results = None;
                     } else {
@@ -1354,6 +1375,28 @@ impl State {
             }
             TdEvent::InstantViewLoaded(iv) => {
                 self.chat.instant_view = Some(iv);
+            }
+            TdEvent::ReactionsModalLoaded(data) => {
+                self.chat.reactions_modal = Some(data);
+            }
+            TdEvent::InviteLinksLoaded { chat_id, links } => {
+                self.chat.invite_links.insert(chat_id, links);
+            }
+            TdEvent::JoinRequestsLoaded { chat_id, requests } => {
+                self.chat.join_requests.insert(chat_id, requests);
+            }
+            TdEvent::GlobalSearchMessagesLoaded(msgs) => {
+                self.chat.global_search_messages = msgs;
+            }
+            TdEvent::GroupsInCommonLoaded { user_id, chat_ids } => {
+                self.chat.groups_in_common.insert(user_id, chat_ids);
+            }
+            TdEvent::PasswordStateLoaded(info) => {
+                self.chat.password_state = Some(info);
+            }
+            TdEvent::ProxyPingResult { proxy_id, ms } => {
+                self.chat.proxy_pings.insert(proxy_id, ms);
+                self.toast(format!("Пинг прокси: {ms} мс"));
             }
             TdEvent::ChatActionBarUpdated { chat_id, bar } => {
                 if let Some(b) = bar {
@@ -1581,7 +1624,9 @@ impl State {
                 self.forum.status.clear();
             }
             TdEvent::Error(err) => {
-                self.status_hint = err;
+                if !err.eq_ignore_ascii_case("Request canceled") {
+                    self.status_hint = err;
+                }
             }
         }
     }

@@ -133,6 +133,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.chat.instant_view.is_some() {
         body_stack = body_stack.child(overlays::instant_view_modal(s, t));
     }
+    if s.chat.reactions_modal.is_some() {
+        body_stack = body_stack.child(overlays::reactions_modal(s, t));
+    }
     if s.profile.gift_shop_user.is_some() {
         body_stack = body_stack.child(overlays::gift_shop_modal(s, t));
     }
@@ -250,6 +253,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 }
                 if s.profile.story_viewer.is_some() {
                     s.close_story_viewer();
+                    return true;
+                }
+                if s.chat.reactions_modal.take().is_some() {
                     return true;
                 }
                 if s.chat.instant_view.take().is_some() {

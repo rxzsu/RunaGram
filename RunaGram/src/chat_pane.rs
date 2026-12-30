@@ -801,6 +801,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .w_full()
         .on_edit(|s: &mut State| {
             s.maybe_send_typing();
+            s.maybe_query_inline_bot();
             &mut s.chat.composer
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.send_current_message(tx))
@@ -1785,15 +1786,110 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                     .on_press(|s: &mut State| s.chat.voice_error.clear()),
             )
     };
+    // Inline bot `@` autocomplete popup (when typing `@`, `@p`, `@pic`, etc. before space)
+    let raw_comp = s.chat.composer.text.as_str();
+    if let Some(after_at) = raw_comp.strip_prefix('@')
+        && !after_at.contains(' ')
+        && s.chat.inline_results.is_none()
+    {
+        let q_low = after_at.to_ascii_lowercase();
+        let mut bots: Vec<(String, String)> = vec![
+            ("pic".into(), "Yandex Image Search".into()),
+            ("gif".into(), "Tenor GIF Search".into()),
+            ("vid".into(), "YouTube Video Search".into()),
+        ];
+        for uname in s.chat.inline_bot_cache.keys() {
+            if !bots.iter().any(|(u, _)| u == uname) {
+                bots.push((uname.clone(), uname.clone()));
+            }
+        }
+        let filtered: Vec<(String, String)> = bots
+            .into_iter()
+            .filter(|(u, title)| {
+                q_low.is_empty()
+                    || u.to_ascii_lowercase().contains(&q_low)
+                    || title.to_ascii_lowercase().contains(&q_low)
+            })
+            .take(6)
+            .collect();
+        if !filtered.is_empty() {
+            let mut ac = col()
+                .key("inline-bot-autocomplete")
+                .w_full()
+                .padding(6.0)
+                .gap(2.0)
+                .radius(14.0)
+                .continuous_corners()
+                .fill(Color::srgba_u8(0x18, 0x1B, 0x22, 0xF0))
+                .backdrop_blur(glass_bar)
+                .border(1.0, glass_border);
+            for (bi, (uname, title)) in filtered.into_iter().enumerate() {
+                let fill_cmd = format!("@{uname} ");
+                let initial = uname.chars().next().unwrap_or('B').to_ascii_uppercase().to_string();
+                ac = ac.child(
+                    row()
+                        .key(format!("ibot-ac-{bi}-{uname}"))
+                        .role("button")
+                        .label(format!("@{uname}"))
+                        .w_full()
+                        .px(10.0)
+                        .py(7.0)
+                        .gap(10.0)
+                        .radius(9.0)
+                        .center_y()
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E))
+                        .on_press(move |s: &mut State| {
+                            s.chat.composer = TextEdit::new(&fill_cmd);
+                            s.maybe_query_inline_bot();
+                        })
+                        .child(
+                            el().size(28.0, 28.0)
+                                .radius(14.0)
+                                .fill(tg_blue().alpha(0.28))
+                                .center()
+                                .child(
+                                    text(initial)
+                                        .font(rune::TextStyle::new(12.0, 700.0))
+                                        .color(tg_blue()),
+                                ),
+                        )
+                        .child(
+                            row()
+                                .gap(6.0)
+                                .center_y()
+                                .child(
+                                    text(title)
+                                        .font(rune::TextStyle::new(13.0, 500.0))
+                                        .color(t.text),
+                                )
+                                .child(
+                                    text(format!("@{uname}"))
+                                        .font(rune::TextStyle::new(12.5, 400.0))
+                                        .color(t.text_secondary),
+                                ),
+                        ),
+                );
+            }
+            bottom_overlay = bottom_overlay.child(ac);
+        }
+    }
+
     if let Some((iq_chat, qid, items)) = &s.chat.inline_results
         && *iq_chat == chat_id
         && !items.is_empty()
     {
         let query_id = *qid;
+        let is_media_grid = items.iter().any(|it| {
+            matches!(
+                it.kind.as_str(),
+                "inlineQueryResultPhoto" | "inlineQueryResultAnimation"
+            ) || it.thumb_file_id.is_some()
+                || it.thumb_path.is_some()
+        });
         let mut iq_list = col()
             .key("inline-query-popup")
             .w_full()
-            .max_h(210.0)
+            .max_h(260.0)
             .padding(6.0)
             .gap(4.0)
             .radius(14.0)
@@ -1802,47 +1898,111 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             .backdrop_blur(glass_bar)
             .border(1.0, glass_border)
             .scroll(ScrollSpec::default());
-        for (ii, item) in items.iter().take(12).enumerate() {
-            let rid = item.id.clone();
-            let title = if item.title.is_empty() {
-                item.kind.clone()
-            } else {
-                item.title.clone()
-            };
-            let desc = item.description.clone();
-            iq_list = iq_list.child(
-                col()
-                    .key(format!("iq-item-{ii}"))
-                    .role("button")
-                    .label(title.clone())
-                    .w_full()
-                    .px(10.0)
-                    .py(6.0)
-                    .gap(2.0)
-                    .radius(8.0)
-                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
-                    .on_press(move |s: &mut State| {
-                        if let Some(td) = &s.td {
-                            td.send_inline_query_result_message(chat_id, query_id, &rid);
-                        }
-                        s.chat.inline_results = None;
-                        s.chat.composer = TextEdit::new("");
-                    })
-                    .child(
-                        text(title)
-                            .font(rune::TextStyle::new(12.5, 600.0))
-                            .color(t.text)
-                            .truncate(),
-                    )
-                    .child(if !desc.is_empty() {
-                        text(desc)
-                            .font(rune::TextStyle::new(11.0, 400.0))
+        if is_media_grid {
+            let mut grid = row().w_full().gap(4.0).wrap();
+            for (ii, item) in items.iter().take(24).enumerate() {
+                let rid = item.id.clone();
+                let resolved_path = item
+                    .thumb_path
+                    .as_ref()
+                    .or_else(|| {
+                        item.thumb_file_id
+                            .and_then(|fid| s.media.file_paths.get(&fid))
+                    });
+                let tile_body = if let Some(p) = resolved_path
+                    && let Some(decoded) = s.media.images.get(p, false)
+                {
+                    el().size(96.0, 96.0)
+                        .radius(8.0)
+                        .clip_rounded(8.0)
+                        .pixels_fit(&decoded.pixels, SurfaceFit::Fill)
+                } else {
+                    el().size(96.0, 96.0)
+                        .radius(8.0)
+                        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                        .center()
+                        .child(
+                            text(if item.title.is_empty() {
+                                "…"
+                            } else {
+                                item.title.as_str()
+                            })
+                            .font(rune::TextStyle::new(10.5, 500.0))
                             .color(t.text_secondary)
-                            .truncate()
-                    } else {
-                        el().size(0.0, 0.0)
-                    }),
-            );
+                            .truncate(),
+                        )
+                };
+                grid = grid.child(
+                    el().key(format!("iq-grid-{ii}"))
+                        .role("button")
+                        .label(if item.title.is_empty() {
+                            "Отправить картинку".into()
+                        } else {
+                            item.title.clone()
+                        })
+                        .size(96.0, 96.0)
+                        .radius(8.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                        .press_scale(0.95)
+                        .motion(motion::SNAPPY)
+                        .on_press(move |s: &mut State| {
+                            if let Some(td) = &s.td {
+                                td.send_inline_query_result_message(chat_id, query_id, &rid);
+                            }
+                            s.chat.inline_results = None;
+                            s.chat.inline_pending = None;
+                            s.chat.inline_last_sent.clear();
+                            s.chat.composer = TextEdit::new("");
+                        })
+                        .child(tile_body),
+                );
+            }
+            iq_list = iq_list.child(grid);
+        } else {
+            for (ii, item) in items.iter().take(12).enumerate() {
+                let rid = item.id.clone();
+                let title = if item.title.is_empty() {
+                    item.kind.clone()
+                } else {
+                    item.title.clone()
+                };
+                let desc = item.description.clone();
+                iq_list = iq_list.child(
+                    col()
+                        .key(format!("iq-item-{ii}"))
+                        .role("button")
+                        .label(title.clone())
+                        .w_full()
+                        .px(10.0)
+                        .py(6.0)
+                        .gap(2.0)
+                        .radius(8.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                        .on_press(move |s: &mut State| {
+                            if let Some(td) = &s.td {
+                                td.send_inline_query_result_message(chat_id, query_id, &rid);
+                            }
+                            s.chat.inline_results = None;
+                            s.chat.inline_pending = None;
+                            s.chat.inline_last_sent.clear();
+                            s.chat.composer = TextEdit::new("");
+                        })
+                        .child(
+                            text(title)
+                                .font(rune::TextStyle::new(12.5, 600.0))
+                                .color(t.text)
+                                .truncate(),
+                        )
+                        .child(if !desc.is_empty() {
+                            text(desc)
+                                .font(rune::TextStyle::new(11.0, 400.0))
+                                .color(t.text_secondary)
+                                .truncate()
+                        } else {
+                            el().size(0.0, 0.0)
+                        }),
+                );
+            }
         }
         bottom_overlay = bottom_overlay.child(iq_list);
     }

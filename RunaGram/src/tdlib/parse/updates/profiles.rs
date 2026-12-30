@@ -104,11 +104,45 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                                     .and_then(|v| v.as_str())
                                     .unwrap_or("")
                                     .to_string();
+                                let (thumb_file_id, thumb_path) = match kind.as_str() {
+                                    "inlineQueryResultPhoto" => r
+                                        .get("photo")
+                                        .and_then(|p| p.get("sizes"))
+                                        .and_then(|s| s.as_array())
+                                        .and_then(|sizes| {
+                                            sizes.get(1).or_else(|| sizes.first())
+                                        })
+                                        .and_then(|sz| sz.get("photo"))
+                                        .map(|f| {
+                                            let (fid, path, _) = extract_td_file(f);
+                                            (fid, path)
+                                        })
+                                        .unwrap_or((None, None)),
+                                    "inlineQueryResultAnimation" => r
+                                        .get("animation")
+                                        .and_then(|a| a.get("thumbnail"))
+                                        .and_then(|t| t.get("file"))
+                                        .map(|f| {
+                                            let (fid, path, _) = extract_td_file(f);
+                                            (fid, path)
+                                        })
+                                        .unwrap_or((None, None)),
+                                    _ => r
+                                        .get("thumbnail")
+                                        .and_then(|t| t.get("file"))
+                                        .map(|f| {
+                                            let (fid, path, _) = extract_td_file(f);
+                                            (fid, path)
+                                        })
+                                        .unwrap_or((None, None)),
+                                };
                                 Some(InlineQueryItem {
                                     id,
                                     title,
                                     description,
                                     kind,
+                                    thumb_file_id,
+                                    thumb_path,
                                 })
                             })
                             .collect()
@@ -142,36 +176,158 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
             }
         }
         Some("messageViewers") => {
-            let count = val
-                .get("viewers")
-                .and_then(|v| v.as_array())
-                .map_or(0, Vec::len);
-            let msg = if count == 0 {
-                "Пока никто не прочитал".into()
-            } else {
-                format!("Прочитали: {count} чел.")
-            };
-            events.push(TdEvent::CallbackQueryAnswer {
-                text: msg,
-                show_alert: false,
-                url: String::new(),
-            });
+            let mut items = Vec::new();
+            if let Some(arr) = val.get("viewers").and_then(|v| v.as_array()) {
+                for v in arr {
+                    let user_id = v.get("user_id").and_then(|x| x.as_i64()).unwrap_or(0);
+                    let date = v.get("view_date").and_then(|x| x.as_i64()).unwrap_or(0);
+                    if user_id != 0 {
+                        items.push(ReactionUserItem {
+                            user_id,
+                            emoji: "👁".into(),
+                            date,
+                        });
+                    }
+                }
+            }
+            events.push(TdEvent::ReactionsModalLoaded(ReactionsModalData {
+                title: format!("Прочитали ({})", items.len()),
+                items,
+            }));
         }
         Some("addedReactions") => {
+            let mut items = Vec::new();
+            if let Some(arr) = val.get("reactions").and_then(|v| v.as_array()) {
+                for r in arr {
+                    let user_id = r
+                        .get("sender_id")
+                        .and_then(|s| s.get("user_id"))
+                        .and_then(|x| x.as_i64())
+                        .unwrap_or(0);
+                    let emoji = r
+                        .get("type")
+                        .and_then(|t| t.get("emoji"))
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("❤")
+                        .to_string();
+                    let date = r.get("date").and_then(|x| x.as_i64()).unwrap_or(0);
+                    if user_id != 0 {
+                        items.push(ReactionUserItem {
+                            user_id,
+                            emoji,
+                            date,
+                        });
+                    }
+                }
+            }
             let total = val
                 .get("total_count")
                 .and_then(|v| v.as_i64())
+                .unwrap_or(items.len() as i64);
+            events.push(TdEvent::ReactionsModalLoaded(ReactionsModalData {
+                title: format!("Реакции ({total})"),
+                items,
+            }));
+        }
+        Some("chatInviteLinks") => {
+            let chat_id = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("inv_list:"))
+                .and_then(|s| s.parse::<i64>().ok())
                 .unwrap_or(0);
-            let msg = if total == 0 {
-                "Реакций нет".into()
-            } else {
-                format!("Реакций поставили: {total} чел.")
-            };
-            events.push(TdEvent::CallbackQueryAnswer {
-                text: msg,
-                show_alert: false,
-                url: String::new(),
-            });
+            let mut links = Vec::new();
+            if let Some(arr) = val.get("invite_links").and_then(|v| v.as_array()) {
+                for l in arr {
+                    let invite_link = l
+                        .get("invite_link")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    if invite_link.is_empty() {
+                        continue;
+                    }
+                    links.push(InviteLinkItem {
+                        invite_link,
+                        name: l.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                        member_count: l.get("member_count").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+                        is_revoked: l.get("is_revoked").and_then(|x| x.as_bool()).unwrap_or(false),
+                        creates_join_request: l
+                            .get("creates_join_request")
+                            .and_then(|x| x.as_bool())
+                            .unwrap_or(false),
+                    });
+                }
+            }
+            if chat_id != 0 {
+                events.push(TdEvent::InviteLinksLoaded { chat_id, links });
+            }
+        }
+        Some("chatJoinRequests") => {
+            let chat_id = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("jreq:"))
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(0);
+            let mut requests = Vec::new();
+            if let Some(arr) = val.get("requests").and_then(|v| v.as_array()) {
+                for r in arr {
+                    let user_id = r.get("user_id").and_then(|x| x.as_i64()).unwrap_or(0);
+                    if user_id != 0 {
+                        requests.push(JoinRequestItem {
+                            user_id,
+                            bio: r.get("bio").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                            date: r.get("date").and_then(|x| x.as_i64()).unwrap_or(0),
+                        });
+                    }
+                }
+            }
+            if chat_id != 0 {
+                events.push(TdEvent::JoinRequestsLoaded { chat_id, requests });
+            }
+        }
+        Some("foundMessages") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("global_search_msgs") {
+                let mut msgs = Vec::new();
+                if let Some(arr) = val.get("messages").and_then(|v| v.as_array()) {
+                    for m in arr {
+                        if let Some(parsed) = parse_message(m) {
+                            msgs.push(parsed);
+                        }
+                    }
+                }
+                events.push(TdEvent::GlobalSearchMessagesLoaded(msgs));
+            }
+        }
+        Some("passwordState") => {
+            events.push(TdEvent::PasswordStateLoaded(PasswordStateInfo {
+                has_password: val
+                    .get("has_password")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                password_hint: val
+                    .get("password_hint")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                has_recovery_email: val
+                    .get("has_recovery_email_address")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+            }));
+        }
+        Some("seconds") => {
+            if let Some(pid) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("ping_proxy:"))
+                .and_then(|s| s.parse::<i32>().ok())
+            {
+                let sec = val.get("seconds").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let ms = (sec * 1000.0).round() as i32;
+                events.push(TdEvent::ProxyPingResult { proxy_id: pid, ms });
+            }
         }
         Some("callbackQueryAnswer") => {
             let text = val

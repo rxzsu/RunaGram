@@ -249,7 +249,41 @@ fn danger_zone(s: &State, t: Theme) -> El {
                 );
         }
         None => {
+            let pw_label = match &s.chat.password_state {
+                Some(pw) if pw.has_password => {
+                    if pw.password_hint.is_empty() {
+                        "2FA включён".to_string()
+                    } else {
+                        format!("2FA включён (подсказка: {})", pw.password_hint)
+                    }
+                }
+                Some(_) => "2FA отключён".to_string(),
+                None => "2FA: не проверено".to_string(),
+            };
             card = card
+                .child(
+                    text("Безопасность и вход")
+                        .font(TextStyle::new(11.0, 700.0))
+                        .color(tg_blue()),
+                )
+                .child(text(pw_label).font(SMALL_12).color(t.text_secondary))
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .child(secondary_btn("pw-check", "Проверить 2FA", |s: &mut State| {
+                            if let Some(td) = &s.td {
+                                td.get_password_state();
+                                s.toast("Запрос статуса 2FA…".into());
+                            }
+                        }))
+                        .child(secondary_btn("qr-auth", "Вход по QR", |s: &mut State| {
+                            if let Some(td) = &s.td {
+                                td.request_qr_code_authentication();
+                                s.toast("Запрос QR-кода…".into());
+                            }
+                        })),
+                )
                 .child(
                     text("Необратимые действия")
                         .font(TextStyle::new(11.0, 700.0))

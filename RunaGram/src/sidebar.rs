@@ -292,6 +292,95 @@ pub fn sidebar(s: &State, t: Theme) -> El {
         }
         root = root.child(el().key("sidebar-folders-wrap").w_full().px(10.0).pb(8.0).child(pills));
     }
+    let global_q = s.sidebar.search.text.trim().to_string();
+    let global_msgs_section = if !global_q.is_empty() {
+        let q_btn = global_q.clone();
+        let mut gs = col()
+            .key("global-search-msgs")
+            .w_full()
+            .px(10.0)
+            .pt(6.0)
+            .pb(10.0)
+            .gap(4.0)
+            .child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .justify_between()
+                    .px(4.0)
+                    .child(
+                        text("Сообщения")
+                            .font(TextStyle::new(11.5, 600.0))
+                            .color(tg_blue()),
+                    )
+                    .child(
+                        el().key("global-search-trigger")
+                            .role("button")
+                            .label("Найти по всем чатам")
+                            .px(8.0)
+                            .h(22.0)
+                            .radius(6.0)
+                            .fill(tg_blue().alpha(0.2))
+                            .center()
+                            .on_press(move |s: &mut State| {
+                                if let Some(td) = &s.td {
+                                    td.search_messages_global(&q_btn, 25);
+                                    td.search_chats_on_server(&q_btn, 10);
+                                    s.toast("Поиск сообщений…".into());
+                                }
+                            })
+                            .child(
+                                text("Искать")
+                                    .font(TextStyle::new(10.5, 600.0))
+                                    .color(tg_blue()),
+                            ),
+                    ),
+            );
+        for (mi, gm) in s.chat.global_search_messages.iter().take(15).enumerate() {
+            let cid = gm.chat_id;
+            let chat_title = s
+                .sidebar
+                .chats
+                .get(&cid)
+                .map(|c| c.title.clone())
+                .unwrap_or_else(|| format!("Чат {cid}"));
+            let snippet = gm.text.lines().next().unwrap_or("").to_string();
+            gs = gs.child(
+                col()
+                    .key(format!("gsm-{mi}-{}", gm.id))
+                    .role("button")
+                    .label(chat_title.clone())
+                    .w_full()
+                    .px(10.0)
+                    .py(6.0)
+                    .gap(1.0)
+                    .radius(8.0)
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                    .on_press(move |s: &mut State| {
+                        s.select_chat(cid);
+                    })
+                    .child(
+                        text(chat_title)
+                            .font(TextStyle::new(12.0, 600.0))
+                            .color(t.text)
+                            .truncate(),
+                    )
+                    .child(
+                        text(snippet)
+                            .font(TextStyle::new(11.5, 400.0))
+                            .color(t.text_secondary)
+                            .truncate(),
+                    ),
+            );
+        }
+        Some(gs)
+    } else {
+        None
+    };
+    let mut final_scroll = col().w_full().child(scroll_body);
+    if let Some(gs) = global_msgs_section {
+        final_scroll = final_scroll.child(gs);
+    }
     root.child(
         col().key("sidebar-scroll")
             .w_full()
@@ -301,7 +390,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .child(scroll_body),
+            .child(final_scroll),
     )
 }
 

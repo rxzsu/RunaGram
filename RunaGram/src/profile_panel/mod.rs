@@ -785,6 +785,88 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             t,
         ));
     }
+    if let Some(uid) = chat.user_id {
+        let common = s.chat.groups_in_common.get(&uid);
+        let mut cg_card = col()
+            .key(format!("common-groups-{uid}"))
+            .w_full()
+            .px(14.0)
+            .py(10.0)
+            .gap(6.0)
+            .radius(12.0)
+            .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+            .child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .justify_between()
+                    .child(
+                        text("Общие группы")
+                            .font(TextStyle::new(12.0, 600.0))
+                            .color(tg_blue()),
+                    )
+                    .child(
+                        el().key(format!("common-load-{uid}"))
+                            .role("button")
+                            .label("Загрузить общие группы")
+                            .px(8.0)
+                            .h(22.0)
+                            .radius(6.0)
+                            .fill(tg_blue().alpha(0.18))
+                            .center()
+                            .on_press(move |s: &mut State| {
+                                if let Some(td) = &s.td {
+                                    td.get_groups_in_common(uid, 20);
+                                }
+                            })
+                            .child(
+                                text("Обновить")
+                                    .font(TextStyle::new(10.5, 600.0))
+                                    .color(tg_blue()),
+                            ),
+                    ),
+            );
+        if let Some(ids) = common {
+            if ids.is_empty() {
+                cg_card = cg_card.child(
+                    text("Общих групп нет")
+                        .font(TextStyle::new(11.5, 400.0))
+                        .color(t.text_secondary),
+                );
+            } else {
+                for gcid in ids.iter().take(6) {
+                    let gcid_val = *gcid;
+                    let gtitle = s
+                        .sidebar
+                        .chats
+                        .get(gcid)
+                        .map(|c| c.title.clone())
+                        .unwrap_or_else(|| format!("Чат {gcid_val}"));
+                    cg_card = cg_card.child(
+                        row()
+                            .key(format!("cg-row-{gcid_val}"))
+                            .role("button")
+                            .label(gtitle.clone())
+                            .w_full()
+                            .px(8.0)
+                            .py(5.0)
+                            .radius(7.0)
+                            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                            .on_press(move |s: &mut State| {
+                                s.select_chat(gcid_val);
+                            })
+                            .child(
+                                text(gtitle)
+                                    .font(TextStyle::new(12.5, 500.0))
+                                    .color(t.text)
+                                    .truncate(),
+                            ),
+                    );
+                }
+            }
+        }
+        content = content.child(cg_card);
+    }
     if !phone.is_empty() {
         let formatted = format_phone(phone);
         content = content.child(info_card(

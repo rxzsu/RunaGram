@@ -118,6 +118,43 @@ impl State {
         }
     }
 
+    pub fn maybe_query_inline_bot(&mut self) {
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        let raw = self.chat.composer.text.clone();
+        let parsed = raw.strip_prefix('@').and_then(|rest| {
+            let (bot, query) = rest.split_once(' ')?;
+            if bot.len() >= 3
+                && bot.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                Some((bot.to_ascii_lowercase(), query.trim().to_string()))
+            } else {
+                None
+            }
+        });
+        let Some((bot_name, query)) = parsed else {
+            self.chat.inline_pending = None;
+            self.chat.inline_results = None;
+            self.chat.inline_last_sent.clear();
+            return;
+        };
+        let sig = format!("{chat_id}:{bot_name}:{query}");
+        if self.chat.inline_last_sent == sig {
+            return;
+        }
+        self.chat.inline_last_sent = sig;
+        self.chat.inline_pending = Some((bot_name.clone(), chat_id, query.clone()));
+        let Some(td) = &self.td else {
+            return;
+        };
+        if let Some(&bot_uid) = self.chat.inline_bot_cache.get(&bot_name) {
+            td.get_inline_query_results(bot_uid, chat_id, &query, "");
+        } else {
+            td.resolve_inline_bot(&bot_name);
+        }
+    }
+
     pub fn maybe_send_typing(&mut self) {
         let Some(chat_id) = self.chat.selected_chat else {
             return;
@@ -414,6 +451,9 @@ impl State {
                 reply_markup: Vec::new(),
                 reply_keyboard: Vec::new(),
                 rich_tables: Vec::new(),
+            has_spoiler: false,
+            self_destruct_seconds: 0,
+            via_bot_user_id: 0,
             });
             if album_paths.is_none()
                 && let Some(td) = &self.td
@@ -536,6 +576,9 @@ impl State {
                 reply_markup: Vec::new(),
                 reply_keyboard: Vec::new(),
                 rich_tables: Vec::new(),
+            has_spoiler: false,
+            self_destruct_seconds: 0,
+            via_bot_user_id: 0,
             });
             let max_order = self
                 .sidebar
@@ -657,6 +700,9 @@ impl State {
             reply_markup: Vec::new(),
             reply_keyboard: Vec::new(),
             rich_tables: Vec::new(),
+            has_spoiler: false,
+            self_destruct_seconds: 0,
+            via_bot_user_id: 0,
         });
         if let Some(td) = &self.td {
             td.send_thread_message(c_id, t_id, &body);
