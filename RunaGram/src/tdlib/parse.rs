@@ -163,7 +163,34 @@ pub(super) fn extract_message_text(msg: &Value) -> String {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
-        Some(_) => "Сообщение".to_string(),
+        Some("messageRichMessage") => extract_rich_message_text(content),
+        Some("messageAudio") => content
+            .get("caption")
+            .and_then(|t| t.get("text"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .or_else(|| {
+                content
+                    .get("audio")
+                    .and_then(|a| a.get("title"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+            })
+            .unwrap_or_else(|| "Аудио".into()),
+        Some("messageTonWalletTransfer") => String::new(),
+        Some("messagePinMessage") => "Закрепил(а) сообщение".to_string(),
+        Some("messageSupergroupChatCreate") | Some("messageBasicGroupChatCreate") => {
+            "Группа создана".to_string()
+        }
+        Some("messageChatJoinByLink") => "Присоединился(лась) по ссылке".to_string(),
+        Some("messageChatAddMembers") => "Добавлен(ы) участник(и)".to_string(),
+        Some("messageChatChangePhoto") => "Фото чата обновлено".to_string(),
+        Some(other) => {
+            crate::log::td(format!("unhandled message content @type: {other}"));
+            "Сообщение".to_string()
+        }
         None => String::new(),
     }
 }
@@ -372,6 +399,70 @@ pub(super) fn extract_message_media(
                 duration,
             )
         }
+        Some("messageRichMessage") => {
+            if let Some(blocks) = content
+                .get("message")
+                .and_then(|m| m.get("blocks"))
+                .and_then(|b| b.as_array())
+            {
+                for blk in blocks {
+                    match blk.get("@type").and_then(|v| v.as_str()) {
+                        Some("pageBlockAnimation") => {
+                            if let Some(anim) = blk.get("animation") {
+                                let fname = anim
+                                    .get("file_name")
+                                    .and_then(|v| v.as_str())
+                                    .filter(|s| !s.is_empty())
+                                    .map(String::from);
+                                let dur = anim
+                                    .get("duration")
+                                    .and_then(|v| v.as_i64())
+                                    .map(|d| d as i32);
+                                let thumb = anim.get("thumbnail").and_then(|t| t.get("file"));
+                                let (fid, path, size) = thumb
+                                    .or_else(|| anim.get("animation"))
+                                    .map(extract_td_file)
+                                    .unwrap_or((None, None, None));
+                                return (fid, path, Some("gif".to_string()), fname, size, dur);
+                            }
+                        }
+                        Some("pageBlockPhoto") => {
+                            if let Some(photo) = blk.get("photo") {
+                                let (fid, path, size) = photo
+                                    .get("sizes")
+                                    .and_then(|v| v.as_array())
+                                    .and_then(|arr| arr.last())
+                                    .and_then(|sz| sz.get("photo"))
+                                    .map(extract_td_file)
+                                    .unwrap_or((None, None, None));
+                                return (fid, path, Some("photo".to_string()), None, size, None);
+                            }
+                        }
+                        Some("pageBlockVideo") => {
+                            if let Some(vid) = blk.get("video") {
+                                let fname = vid
+                                    .get("file_name")
+                                    .and_then(|v| v.as_str())
+                                    .filter(|s| !s.is_empty())
+                                    .map(String::from);
+                                let dur = vid
+                                    .get("duration")
+                                    .and_then(|v| v.as_i64())
+                                    .map(|d| d as i32);
+                                let thumb = vid.get("thumbnail").and_then(|t| t.get("file"));
+                                let (fid, path, size) = thumb
+                                    .or_else(|| vid.get("video"))
+                                    .map(extract_td_file)
+                                    .unwrap_or((None, None, None));
+                                return (fid, path, Some("video".to_string()), fname, size, dur);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            (None, None, None, None, None, None)
+        }
         Some("messageAnimation") => {
             let Some(anim) = content.get("animation") else {
                 return (None, None, Some("gif".to_string()), None, None, None);
@@ -522,6 +613,25 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
             .get("content")
             .and_then(|c| c.get("video_note"))
             .and_then(|v| v.get("video"))
+            .map(extract_td_file)
+            .unwrap_or((None, None, None)),
+        Some("gif") => msg
+            .get("content")
+            .and_then(|c| {
+                c.get("animation").or_else(|| {
+                    c.get("message")
+                        .and_then(|m| m.get("blocks"))
+                        .and_then(|b| b.as_array())
+                        .and_then(|arr| {
+                            arr.iter().find(|blk| {
+                                blk.get("@type").and_then(|v| v.as_str())
+                                    == Some("pageBlockAnimation")
+                            })
+                        })
+                        .and_then(|blk| blk.get("animation"))
+                })
+            })
+            .and_then(|a| a.get("animation"))
             .map(extract_td_file)
             .unwrap_or((None, None, None)),
         _ => (None, None, None),
@@ -1203,6 +1313,120 @@ fn decode_td_waveform(b64: &str) -> Vec<u8> {
         out.push(sample);
     }
     out
+}
+
+fn extract_rich_message_text(content: &Value) -> String {
+    let Some(blocks) = content
+        .get("message")
+        .and_then(|m| m.get("blocks"))
+        .and_then(|b| b.as_array())
+    else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    for blk in blocks {
+        collect_page_block_text(blk, &mut parts);
+    }
+    parts.join("\n")
+}
+
+fn collect_page_block_text(blk: &Value, out: &mut Vec<String>) {
+    let mut buf = String::new();
+    match blk.get("@type").and_then(|v| v.as_str()) {
+        Some(
+            "pageBlockParagraph"
+            | "pageBlockTitle"
+            | "pageBlockSubtitle"
+            | "pageBlockHeader"
+            | "pageBlockSubheader"
+            | "pageBlockKicker"
+            | "pageBlockBlockQuote"
+            | "pageBlockPullQuote"
+            | "pageBlockPreformatted"
+            | "pageBlockFooter",
+        ) => {
+            if let Some(t) = blk.get("text") {
+                flatten_rich_text(t, &mut buf);
+            }
+        }
+        Some("pageBlockPhoto" | "pageBlockAnimation" | "pageBlockVideo") => {
+            if let Some(cap) = blk.get("caption").and_then(|c| c.get("text")) {
+                flatten_rich_text(cap, &mut buf);
+            }
+        }
+        Some("pageBlockList") => {
+            if let Some(items) = blk.get("items").and_then(|v| v.as_array()) {
+                for item in items {
+                    if let Some(pblks) = item.get("page_blocks").and_then(|v| v.as_array()) {
+                        for sub in pblks {
+                            collect_page_block_text(sub, out);
+                        }
+                    }
+                }
+            }
+        }
+        Some("pageBlockDetails") => {
+            if let Some(h) = blk.get("header") {
+                flatten_rich_text(h, &mut buf);
+                if !buf.trim().is_empty() {
+                    out.push(buf.trim().to_string());
+                    buf.clear();
+                }
+            }
+            if let Some(pblks) = blk.get("page_blocks").and_then(|v| v.as_array()) {
+                for sub in pblks {
+                    collect_page_block_text(sub, out);
+                }
+            }
+        }
+        Some("pageBlockCollage" | "pageBlockSlideshow") => {
+            if let Some(pblks) = blk.get("page_blocks").and_then(|v| v.as_array()) {
+                for sub in pblks {
+                    collect_page_block_text(sub, out);
+                }
+            }
+            if let Some(cap) = blk.get("caption").and_then(|c| c.get("text")) {
+                flatten_rich_text(cap, &mut buf);
+            }
+        }
+        _ => {}
+    }
+    let trimmed = buf.trim();
+    if !trimmed.is_empty() {
+        out.push(trimmed.to_string());
+    }
+}
+
+fn flatten_rich_text(rt: &Value, out: &mut String) {
+    match rt.get("@type").and_then(|v| v.as_str()) {
+        Some("richTextPlain") => {
+            if let Some(s) = rt.get("text").and_then(|v| v.as_str()) {
+                out.push_str(s);
+            }
+        }
+        Some("richTexts") => {
+            if let Some(arr) = rt.get("texts").and_then(|v| v.as_array()) {
+                for child in arr {
+                    flatten_rich_text(child, out);
+                }
+            }
+        }
+        Some("richTextCustomEmoji") => {
+            if let Some(e) = rt.get("emoji").and_then(|v| v.as_str()) {
+                out.push_str(e);
+            }
+        }
+        Some(_) => {
+            if let Some(inner) = rt.get("text") {
+                if let Some(s) = inner.as_str() {
+                    out.push_str(s);
+                } else {
+                    flatten_rich_text(inner, out);
+                }
+            }
+        }
+        None => {}
+    }
 }
 
 mod updates;

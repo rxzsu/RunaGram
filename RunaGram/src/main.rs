@@ -369,6 +369,7 @@ fn last_taskbar_state() -> &'static std::sync::Mutex<Option<rune::Taskbar>> {
 
 fn main() {
     let _ = rune_notify::register(&rune_notify::Identity::new("rxzsu.RunaGram", "RunaGram"));
+    crate::log::td(format!("rune webm_available={}", rune::webm_available()));
     rune_notify::on_click(|click| {
         if let Some(cid) = click
             .info

@@ -747,17 +747,34 @@ pub fn message_bubble_block(
     if has_photo {
         let max_w = if photo_only { 460.0 } else { 340.0 };
         let max_h = if photo_only { 380.0 } else { 300.0 };
-        let (pw, ph, photo_el) = if let Some(path) = &msg.photo_path
+        let (pw, ph, photo_el) = if is_gif
+            && let Some(player) = s.media.inline_videos.get(&msg_id)
+        {
+            let pw = 280.0_f32;
+            let ph = 200.0_f32;
+            let vid = el()
+                .size(pw, ph)
+                .video(player, SurfaceFit::Fill)
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                    s.open_video_for_message(chat_id, msg_id, tx);
+                });
+            (pw, ph, vid)
+        } else if let Some(path) = &msg.photo_path
             && let Some(decoded) = s.media.images.get(path, false)
         {
             let (pw, ph, fit) = s.media.images.adaptive_photo_size(path, max_w, max_h);
             let click_path = path.clone();
+            let has_gif_video = msg.video_file_id.is_some();
             let img = el()
                 .size(pw, ph)
                 .pixels_fit(&decoded.pixels, fit)
                 .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                    s.media.lightbox_path = Some(click_path.clone());
-                    tx.focus("lightbox-overlay", false);
+                    if is_gif && has_gif_video {
+                        s.open_video_for_message(chat_id, msg_id, tx);
+                    } else {
+                        s.media.lightbox_path = Some(click_path.clone());
+                        tx.focus("lightbox-overlay", false);
+                    }
                 });
             (pw, ph, img)
         } else {
@@ -1016,42 +1033,55 @@ pub fn message_bubble_block(
         } else {
             Color::srgba_u8(0x2A, 0xAB, 0xEE, 0x22)
         };
+        let quote_thumb = list
+            .iter()
+            .find(|m| m.id == rid)
+            .and_then(|m| m.photo_path.as_ref())
+            .and_then(|p| s.media.images.get(p, false));
+        let mut quote_row = row()
+            .key(format!("reply-quote-{render_key}"))
+            .role("button")
+            .label(format!("Ответ на сообщение от {quote_sender}"))
+            .max_w(220.0)
+            .gap(6.0)
+            .px(7.0)
+            .py(3.5)
+            .radius(6.0)
+            .fill(quote_bg)
+            .hover(quote_hover)
+            .press_scale(0.97)
+            .motion(motion::SNAPPY)
+            .center_y()
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                s.jump_to_message(rid, tx);
+            })
+            .child(el().w(2.5).h(26.0).radius(1.25).fill(accent));
+        if let Some(dec) = quote_thumb {
+            quote_row = quote_row.child(
+                el().size(28.0, 28.0)
+                    .radius(5.0)
+                    .clip_rounded(5.0)
+                    .pixels_fit(&dec.pixels, SurfaceFit::Fill),
+            );
+        }
         body = body.child(
-            row()
-                .key(format!("reply-quote-{render_key}"))
-                .role("button")
-                .label(format!("Ответ на сообщение от {quote_sender}"))
-                .max_w(196.0)
-                .gap(6.0)
-                .px(7.0)
-                .py(3.5)
-                .radius(6.0)
-                .fill(quote_bg)
-                .hover(quote_hover)
-                .press_scale(0.97)
-                .motion(motion::SNAPPY)
-                .center_y()
-                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                    s.jump_to_message(rid, tx);
-                })
-                .child(el().w(2.5).h(26.0).radius(1.25).fill(accent))
-                .child(
-                    col()
-                        .gap(0.5)
-                        .shrink()
-                        .child(
-                            text(quote_sender)
-                                .font(TextStyle::new(11.5, 600.0))
-                                .color(accent)
-                                .truncate(),
-                        )
-                        .child(
-                            text(quote_text)
-                                .font(TextStyle::new(11.5, 400.0))
-                                .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xD2))
-                                .truncate(),
-                        ),
-                ),
+            quote_row.child(
+                col()
+                    .gap(0.5)
+                    .shrink()
+                    .child(
+                        text(quote_sender)
+                            .font(TextStyle::new(11.5, 600.0))
+                            .color(accent)
+                            .truncate(),
+                    )
+                    .child(
+                        text(quote_text)
+                            .font(TextStyle::new(11.5, 400.0))
+                            .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xD2))
+                            .truncate(),
+                    ),
+            ),
         );
     }
 

@@ -121,6 +121,38 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 });
             }
         }
+        Some("messageViewers") => {
+            let count = val
+                .get("viewers")
+                .and_then(|v| v.as_array())
+                .map_or(0, Vec::len);
+            let msg = if count == 0 {
+                "Пока никто не прочитал".into()
+            } else {
+                format!("Прочитали: {count} чел.")
+            };
+            events.push(TdEvent::CallbackQueryAnswer {
+                text: msg,
+                show_alert: false,
+                url: String::new(),
+            });
+        }
+        Some("addedReactions") => {
+            let total = val
+                .get("total_count")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let msg = if total == 0 {
+                "Реакций нет".into()
+            } else {
+                format!("Реакций поставили: {total} чел.")
+            };
+            events.push(TdEvent::CallbackQueryAnswer {
+                text: msg,
+                show_alert: false,
+                url: String::new(),
+            });
+        }
         Some("callbackQueryAnswer") => {
             let text = val
                 .get("text")

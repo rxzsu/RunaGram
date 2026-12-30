@@ -587,7 +587,7 @@ impl TdClient {
         self.send_json(json!({
             "@type": "getTonWalletNfts",
             "offset": "",
-            "limit": limit,
+            "limit": limit.clamp(1, 20),
             "@extra": "ton_nfts"
         }));
     }

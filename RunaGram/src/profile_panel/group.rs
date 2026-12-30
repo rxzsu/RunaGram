@@ -201,6 +201,47 @@ pub(super) fn chat_extra_sections(
                 for r in mgmt_rows {
                     mgmt_col = mgmt_col.child(r);
                 }
+                if let Some(sim_ids) = s.profile.similar_chats.get(&chat_id)
+                    && !sim_ids.is_empty()
+                {
+                    let mut sim_col = col()
+                        .key(format!("ch-similar-list-{chat_id}"))
+                        .w_full()
+                        .gap(4.0)
+                        .px(12.0)
+                        .py(8.0)
+                        .radius(10.0)
+                        .fill(Color::srgb_u8(0x1C, 0x1E, 0x24));
+                    for &sid in sim_ids.iter().take(10) {
+                        let title = s
+                            .sidebar
+                            .chats
+                            .get(&sid)
+                            .map(|c| c.title.clone())
+                            .unwrap_or_else(|| format!("Канал {sid}"));
+                        sim_col = sim_col.child(
+                            el().key(format!("sim-ch-{sid}"))
+                                .role("button")
+                                .label(title.clone())
+                                .w_full()
+                                .h(32.0)
+                                .px(8.0)
+                                .radius(8.0)
+                                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+                                .center_y()
+                                .on_press(move |s: &mut State, _tx: &mut rune::Tx| {
+                                    s.select_chat(sid);
+                                })
+                                .child(
+                                    text(title)
+                                        .font(type_::LABEL)
+                                        .color(tg_blue())
+                                        .truncate(),
+                                ),
+                        );
+                    }
+                    mgmt_col = mgmt_col.child(sim_col);
+                }
                 out.push(mgmt_col);
                 out.push(
                     col()
