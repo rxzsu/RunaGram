@@ -158,6 +158,8 @@ RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 - [ ] **Релиз 1.0 (#9)** — `не начато` *(версия `1.0.0` в `Cargo.toml` и UI, changelog)*
 - [ ] **Автотесты и headless-сценарии (#8)** — `не начато` *(unit-тесты аккаунтов/настроек, `--script`-сценарии в CI)*
 
+Pre-release
+
 ## Безопасность
 
 Файлы `tdlib.config.json`, `tdlib_data/`, `tdlib_files/` и `proxy.json` исключены из git через `.gitignore`. Не публикуй их в репозитории.
