@@ -4,6 +4,10 @@ pub fn account_switcher(s: &State, t: Theme) -> El {
     let mut list = col().w_full().gap(4.0);
     for (idx, slot) in s.accounts.iter().enumerate() {
         let active = idx == s.active;
+        // Never show unauthenticated secondary slots ("Новый аккаунт / Вход не выполнен").
+        if !slot.ready && !active {
+            continue;
+        }
         let raw_name = slot.meta.display_name();
         let name = if raw_name == "Аккаунт" {
             "Новый аккаунт".to_string()
@@ -164,6 +168,24 @@ pub fn account_switcher(s: &State, t: Theme) -> El {
                 }
             };
             row_el = row_el.child(el().size(8.0, 8.0).radius(4.0).fill(dot));
+        } else if s.accounts.len() > 1 {
+            row_el = row_el.child(
+                el().key(format!("account-remove-{slot_id}"))
+                    .role("button")
+                    .label("Удалить незавершённый аккаунт")
+                    .size(24.0, 24.0)
+                    .radius(12.0)
+                    .hover(Color::srgba_u8(0xFF, 0x45, 0x3A, 0x28))
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        s.remove_unready_account(slot_id);
+                    })
+                    .child(
+                        text("✕")
+                            .font(TextStyle::new(11.0, 600.0))
+                            .color(t.text_secondary),
+                    ),
+            );
         }
         list = list.child(row_el);
     }

@@ -207,6 +207,18 @@ pub(super) fn extract_message_text(msg: &Value) -> String {
         Some("messageChatJoinByLink") => "Присоединился(лась) по ссылке".to_string(),
         Some("messageChatAddMembers") => "Добавлен(ы) участник(и)".to_string(),
         Some("messageChatChangePhoto") => "Фото чата обновлено".to_string(),
+        Some("messageDice") => {
+            let emoji = content
+                .get("emoji")
+                .and_then(|v| v.as_str())
+                .unwrap_or("🎲");
+            let val = content.get("value").and_then(|v| v.as_i64()).unwrap_or(0);
+            if val > 0 {
+                format!("{emoji} {val}")
+            } else {
+                emoji.to_string()
+            }
+        }
         Some(other) => {
             crate::log::td(format!("unhandled message content @type: {other}"));
             "Сообщение".to_string()

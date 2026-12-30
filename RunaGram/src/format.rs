@@ -390,7 +390,7 @@ pub fn format_phone_with_cursor(raw: &str, cursor_byte: usize) -> (String, usize
             if pos >= rest.len() {
                 break;
             }
-            out.push('-');
+            out.push(' ');
             let end = (pos + g).min(rest.len());
             out.push_str(&rest[pos..end]);
             pos = end;

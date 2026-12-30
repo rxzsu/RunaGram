@@ -358,6 +358,29 @@ impl State {
         self.remove_active_account();
     }
 
+    /// Removes an unauthenticated secondary slot directly from the account switcher.
+    pub fn remove_unready_account(&mut self, slot_id: u64) {
+        if self.accounts.len() <= 1 {
+            return;
+        }
+        let Some(idx) = self.accounts.iter().position(|a| a.id == slot_id && !a.ready) else {
+            return;
+        };
+        if idx == self.active {
+            self.cancel_add_account();
+            return;
+        }
+        let slot = self.accounts.remove(idx);
+        if let Some(td) = &slot.td {
+            td.detach_client();
+        }
+        if self.active > idx {
+            self.active -= 1;
+        }
+        self.accounts_file.accounts.retain(|r| r.id != slot_id);
+        self.persist_accounts();
+    }
+
     pub(super) fn remove_active_account(&mut self) {
         if self.accounts.is_empty() {
             return;
@@ -463,7 +486,7 @@ impl State {
                     return;
                 }
                 AuthStateEvent::WaitPhoneNumber
-                | AuthStateEvent::WaitCode
+                | AuthStateEvent::WaitCode(_)
                 | AuthStateEvent::WaitPassword
                 | AuthStateEvent::WaitOtherDeviceConfirmation(_) => {
                     self.accounts[idx].ready = false;

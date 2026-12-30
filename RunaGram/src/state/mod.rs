@@ -83,6 +83,16 @@ pub struct AuthState {
     pub phone: TextEdit,
     pub code: TextEdit,
     pub password: TextEdit,
+    /// `false` = главное меню выбора (Номер / QR), `true` = ввод номера телефона.
+    pub phone_mode: bool,
+    /// `0` = нейтрально, `1` = код верный (зелёный), `2` = ошибка (красный + тряска).
+    pub code_feedback: u8,
+    pub code_length: usize,
+    pub code_digit_at: [Option<std::time::Instant>; 8],
+    pub code_success_at: Option<std::time::Instant>,
+    pub code_success_target: Option<u8>, // 1 = AuthPassword, 2 = Ready
+    pub code_error_at: Option<std::time::Instant>,
+    pub code_last_submitted: String,
 }
 
 impl Default for AuthState {
@@ -91,6 +101,14 @@ impl Default for AuthState {
             phone: TextEdit::new("+7"),
             code: TextEdit::new(""),
             password: TextEdit::new(""),
+            phone_mode: false,
+            code_feedback: 0,
+            code_length: 5,
+            code_digit_at: [None; 8],
+            code_success_at: None,
+            code_success_target: None,
+            code_error_at: None,
+            code_last_submitted: String::new(),
         }
     }
 }

@@ -149,6 +149,37 @@ pub(super) fn root_list(s: &State, t: Theme, show_close: bool) -> El {
         list = list.child(setting_row(*tab, title, hint, t));
     }
 
+    if query.is_empty() {
+        list = list
+            .child(
+                el().key("settings-logout-gap")
+                    .w_full()
+                    .h(8.0)
+                    .fill(input_bg()),
+            )
+            .child(
+                row()
+                    .key("settings-root-logout")
+                    .role("button")
+                    .label("Выйти из аккаунта")
+                    .w_full()
+                    .h(46.0)
+                    .px(16.0)
+                    .center_y()
+                    .justify_between()
+                    .hover(Color::srgba_u8(0xFF, 0x45, 0x3A, 0x16))
+                    .on_press(|s: &mut State| {
+                        s.settings.tab = SettingsTab::Account;
+                        s.request_confirm(SettingsConfirm::Logout);
+                    })
+                    .child(
+                        text(s.i18n.tr("lng_settings_logout", "Выйти из аккаунта"))
+                            .font(TextStyle::new(13.5, 500.0))
+                            .color(Color::srgb_u8(0xFF, 0x69, 0x60)),
+                    ),
+            );
+    }
+
     col()
         .key("settings-root-list")
         .w_full()
@@ -176,7 +207,7 @@ pub(super) fn root_list(s: &State, t: Theme, show_close: bool) -> El {
                 .fill(pane_bg())
                 .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
                 .child(
-                    text("RunaGram 0.1.0")
+                    text(concat!("RunaGram ", env!("CARGO_PKG_VERSION")))
                         .font(TextStyle::new(11.0, 400.0))
                         .color(t.text_secondary),
                 ),

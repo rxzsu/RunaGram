@@ -41,9 +41,36 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         Screen::AuthPhone => auth_view::auth_phone(s, t),
         Screen::AuthCode => auth_view::auth_code(s, t),
         Screen::AuthPassword => auth_view::auth_password(s, t),
-        Screen::AuthQr(link) => {
-            auth_view::auth_card(s, t, "Вход по QR-коду", link, el().size(0.0, 0.0))
-        }
+        Screen::AuthQr(link) => auth_view::auth_card(
+            s,
+            t,
+            "Вход по QR-коду",
+            "Откройте Telegram на телефоне → Настройки → Устройства → Подключить устройство",
+            col()
+                .w_full()
+                .gap(12.0)
+                .child(
+                    el().w_full()
+                        .padding(14.0)
+                        .radius(14.0)
+                        .fill(t.card)
+                        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E))
+                        .child(
+                            text(link.clone())
+                                .font(rune::tok::type_::LABEL)
+                                .color(t.text_secondary)
+                                .wrap(),
+                        ),
+                )
+                .child(auth_view::primary_button(
+                    "qr-back-to-phone",
+                    "Войти по номеру телефона",
+                    |s: &mut State| {
+                        s.auth.phone_mode = true;
+                        s.screen = Screen::AuthPhone;
+                    },
+                )),
+        ),
         Screen::Ready => {
             let side = if s.settings.open {
                 settings_panel::settings_pane(s, t)
@@ -459,6 +486,79 @@ fn main() {
         changed |= cache_changed;
         if cache_wake {
             tx.wake_after(std::time::Duration::from_millis(1000));
+        }
+        // Sanitize OTP digits, stamp per-digit entrance times, and auto-submit on `code_length`.
+        if matches!(s.screen, Screen::AuthCode) && s.auth.code_feedback != 1 {
+            let target_len = s.auth.code_length.clamp(4, 8);
+            let clean: String = s
+                .auth
+                .code
+                .text
+                .chars()
+                .filter(|c| c.is_ascii_digit())
+                .take(target_len)
+                .collect();
+            if clean != s.auth.code.text {
+                s.auth.code.text = clean.clone();
+                s.auth.code.focus = clean.len();
+                s.auth.code.anchor = clean.len();
+                changed = true;
+            }
+            let len = clean.len();
+            for (i, slot) in s.auth.code_digit_at.iter_mut().enumerate() {
+                if i < len {
+                    if slot.is_none() {
+                        *slot = Some(std::time::Instant::now());
+                        changed = true;
+                    }
+                } else {
+                    *slot = None;
+                }
+            }
+            if s.auth
+                .code_digit_at
+                .iter()
+                .flatten()
+                .any(|ts| ts.elapsed() < std::time::Duration::from_millis(240))
+            {
+                changed = true;
+                tx.wake_after(std::time::Duration::from_millis(16));
+            }
+            if len == target_len && clean != s.auth.code_last_submitted {
+                s.auth.code_last_submitted = clean.clone();
+                if let Some(td) = &s.td {
+                    td.check_code(&clean);
+                }
+            }
+        }
+        // Hold success screen for 700ms so OTP boxes light up green sequentially (wave).
+        if let Some(ok_at) = s.auth.code_success_at {
+            if ok_at.elapsed() < std::time::Duration::from_millis(700) {
+                changed = true;
+                tx.wake_after(std::time::Duration::from_millis(16));
+            } else {
+                s.auth.code_success_at = None;
+                let target = s.auth.code_success_target.take();
+                if target == Some(1) {
+                    s.screen = Screen::AuthPassword;
+                } else if target == Some(2) {
+                    s.screen = Screen::Ready;
+                }
+                changed = true;
+            }
+        }
+        // Drive OTP wrong-code shake animation (~450ms) and auto-reset border color.
+        if let Some(err_at) = s.auth.code_error_at {
+            if err_at.elapsed() < std::time::Duration::from_millis(450) {
+                changed = true;
+                tx.wake_after(std::time::Duration::from_millis(16));
+            } else {
+                s.auth.code_error_at = None;
+                if s.auth.code_feedback == 2 {
+                    s.auth.code_feedback = 0;
+                }
+                changed = true;
+            }
         }
         let load_older_cid = s
             .chat

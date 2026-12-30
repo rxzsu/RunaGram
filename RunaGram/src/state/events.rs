@@ -290,19 +290,37 @@ impl State {
                     self.profile.open = false;
                     self.auth.code = TextEdit::new("");
                     self.auth.password = TextEdit::new("");
+                    self.auth.code_feedback = 0;
+                    self.auth.code_error_at = None;
+                    self.auth.code_last_submitted.clear();
                 }
-                AuthStateEvent::WaitCode => {
+                AuthStateEvent::WaitCode(len) => {
                     if let Some(a) = self.accounts.get_mut(self.active) {
                         a.ready = false;
                     }
                     self.screen = Screen::AuthCode;
+                    self.auth.code = TextEdit::new("");
+                    self.auth.code_digit_at = [None; 8];
+                    self.auth.code_length = len.clamp(4, 8);
+                    self.auth.code_feedback = 0;
+                    self.auth.code_success_at = None;
+                    self.auth.code_success_target = None;
+                    self.auth.code_error_at = None;
+                    self.auth.code_last_submitted.clear();
                     self.status_hint.clear();
                 }
                 AuthStateEvent::WaitPassword => {
                     if let Some(a) = self.accounts.get_mut(self.active) {
                         a.ready = false;
                     }
-                    self.screen = Screen::AuthPassword;
+                    if matches!(self.screen, Screen::AuthCode) {
+                        self.auth.code_feedback = 1;
+                        self.auth.code_error_at = None;
+                        self.auth.code_success_at = Some(std::time::Instant::now());
+                        self.auth.code_success_target = Some(1);
+                    } else {
+                        self.screen = Screen::AuthPassword;
+                    }
                     self.status_hint.clear();
                 }
                 AuthStateEvent::WaitOtherDeviceConfirmation(link) => {
@@ -315,7 +333,14 @@ impl State {
                     if let Some(a) = self.accounts.get_mut(self.active) {
                         a.ready = true;
                     }
-                    self.screen = Screen::Ready;
+                    if matches!(self.screen, Screen::AuthCode) {
+                        self.auth.code_feedback = 1;
+                        self.auth.code_error_at = None;
+                        self.auth.code_success_at = Some(std::time::Instant::now());
+                        self.auth.code_success_target = Some(2);
+                    } else {
+                        self.screen = Screen::Ready;
+                    }
                     self.status_hint.clear();
                     if let Some(td) = &self.td {
                         td.load_chats(50);
@@ -326,8 +351,10 @@ impl State {
                         }
                         td.get_me();
                         td.get_installed_backgrounds(true);
-                        td.load_ton_wallet_state();
-                        td.get_ton_transactions(20);
+                        if self.settings.bool_options.get("can_use_ton_wallet") != Some(&false) {
+                            td.load_ton_wallet_state();
+                            td.get_ton_transactions(20);
+                        }
                     }
                 }
                 AuthStateEvent::Closed => {
@@ -1698,7 +1725,23 @@ impl State {
                 self.forum.status.clear();
             }
             TdEvent::Error(err) => {
-                if !err.eq_ignore_ascii_case("Request canceled") {
+                if matches!(self.screen, Screen::AuthCode)
+                    && self.auth.code_feedback != 1
+                    && (err.contains("PHONE_CODE_INVALID") || err.contains("PHONE_CODE_EXPIRED"))
+                {
+                    self.auth.code_feedback = 2;
+                    self.auth.code_error_at = Some(std::time::Instant::now());
+                    self.auth.code = TextEdit::new("");
+                    self.auth.code_digit_at = [None; 8];
+                    self.auth.code_last_submitted.clear();
+                    self.status_hint = if err.contains("EXPIRED") {
+                        "Код истёк — запросите новый".into()
+                    } else {
+                        "Неверный код — попробуйте ещё раз".into()
+                    };
+                } else if !err.eq_ignore_ascii_case("Request canceled")
+                    && !err.contains("WALLET_UNAVAILABLE")
+                {
                     self.status_hint = err;
                 }
             }

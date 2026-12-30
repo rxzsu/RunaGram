@@ -1311,7 +1311,7 @@ pub struct MeProfile {
 #[derive(Debug, Clone)]
 pub enum AuthStateEvent {
     WaitPhoneNumber,
-    WaitCode,
+    WaitCode(usize),
     WaitPassword,
     WaitOtherDeviceConfirmation(String),
     Ready,

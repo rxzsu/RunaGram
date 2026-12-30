@@ -105,7 +105,21 @@ fn handle_message(
                         emit(route, TdEvent::AuthState(AuthStateEvent::WaitPhoneNumber));
                     }
                     "authorizationStateWaitCode" => {
-                        emit(route, TdEvent::AuthState(AuthStateEvent::WaitCode));
+                        let code_type = state
+                            .get("code_info")
+                            .and_then(|ci| ci.get("type"))
+                            .and_then(|t| t.get("@type"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("unknown");
+                        let len = state
+                            .get("code_info")
+                            .and_then(|ci| ci.get("type"))
+                            .and_then(|t| t.get("length"))
+                            .and_then(|v| v.as_u64())
+                            .map(|n| (n as usize).clamp(4, 8))
+                            .unwrap_or(5);
+                        crate::log::td(format!("auth wait code: type={code_type} len={len}"));
+                        emit(route, TdEvent::AuthState(AuthStateEvent::WaitCode(len)));
                     }
                     "authorizationStateWaitPassword" => {
                         emit(route, TdEvent::AuthState(AuthStateEvent::WaitPassword));
