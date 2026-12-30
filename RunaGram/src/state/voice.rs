@@ -243,6 +243,7 @@ impl State {
                     forward_origin: None,
                     reply_markup: Vec::new(),
                     reply_keyboard: Vec::new(),
+                    rich_tables: Vec::new(),
                 });
                 if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
                     chat.last_message = "Голосовое сообщение".into();

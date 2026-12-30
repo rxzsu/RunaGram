@@ -136,6 +136,7 @@ pub struct UserFullProfile {
     pub ton_wallet_address: Option<String>,
     pub first_audio: Option<ProfileAudioItem>,
     pub bot_menu_button: Option<(String, String)>,
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -721,6 +722,7 @@ pub struct ChatMessage {
     pub forward_origin: Option<ForwardOrigin>,
     pub reply_markup: Vec<Vec<InlineKeyboardButtonData>>,
     pub reply_keyboard: Vec<Vec<String>>,
+    pub rich_tables: Vec<Vec<Vec<String>>>,
 }
 
 #[derive(Debug, Clone)]

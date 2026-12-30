@@ -1228,7 +1228,7 @@ pub fn message_bubble_block(
         );
     }
 
-    if !is_video && !is_video_note && !is_voice && !is_sticker && let Some(fname) = &msg.file_name {
+    if !is_video && !is_video_note && !is_gif && !is_voice && !is_sticker && let Some(fname) = &msg.file_name {
         let fsize = msg
             .file_size
             .map(format::format_size)
@@ -1727,7 +1727,7 @@ pub fn message_bubble_block(
         );
     } else if !msg.text.is_empty() && !is_sticker {
         body = body.child(msg_text_el(t.text));
-    } else if !has_photo && !is_video && !is_video_note && !is_voice && !is_sticker && msg.file_name.is_none() {
+    } else if !has_photo && !is_video && !is_video_note && !is_gif && !is_voice && !is_sticker && msg.file_name.is_none() {
         let fallback = msg
             .media_kind
             .clone()
@@ -1838,6 +1838,72 @@ pub fn message_bubble_block(
                 )
                 .child(lp_col),
         );
+    }
+
+    if !msg.rich_tables.is_empty() {
+        for (ti, table_rows) in msg.rich_tables.iter().enumerate() {
+            let mut tbl = col()
+                .key(format!("rtbl-{render_key}-{ti}"))
+                .w_full()
+                .mt(4.0)
+                .radius(8.0)
+                .clip_rounded(8.0)
+                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16));
+            for (ri, rcells) in table_rows.iter().enumerate() {
+                let mut trow = row()
+                    .w_full()
+                    .fill(if ri % 2 == 0 {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07)
+                    } else {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x02)
+                    });
+                if ri > 0 {
+                    trow = trow.border_sides(
+                        [1.0, 0.0, 0.0, 0.0],
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E),
+                    );
+                }
+                for (ci, cell) in rcells.iter().enumerate() {
+                    let is_key = ci == 0 && rcells.len() >= 2;
+                    let is_linkish = !is_key
+                        && (cell.starts_with('@')
+                            || cell.starts_with("http")
+                            || cell.contains(".ton")
+                            || cell.starts_with("UQ")
+                            || cell.starts_with("EQ"));
+                    let mut cbox = el()
+                        .grow(if is_key { 0.85 } else { 1.15 })
+                        .shrink()
+                        .min_w(0.0)
+                        .px(9.0)
+                        .py(6.0);
+                    if ci > 0 {
+                        cbox = cbox.border_sides(
+                            [0.0, 0.0, 0.0, 1.0],
+                            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E),
+                        );
+                    }
+                    cbox = cbox.child(
+                        text(cell.clone())
+                            .font(TextStyle::new(
+                                12.0,
+                                if is_key { 500.0 } else { 400.0 },
+                            ))
+                            .color(if is_linkish {
+                                tg_blue()
+                            } else if is_key {
+                                t.text_secondary
+                            } else {
+                                Color::WHITE
+                            })
+                            .wrap(),
+                    );
+                    trow = trow.child(cbox);
+                }
+                tbl = tbl.child(trow);
+            }
+            body = body.child(tbl);
+        }
     }
 
     if !media_only && !inline_meta && (!ts.is_empty() || is_out) {

@@ -946,6 +946,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
     let edit_date = msg.get("edit_date").and_then(|v| v.as_i64()).unwrap_or(0);
     let reply_markup = extract_reply_markup(msg);
     let reply_keyboard = extract_reply_keyboard(msg);
+    let rich_tables = extract_rich_tables(msg);
     Some(ChatMessage {
         video_file_id,
         video_path,
@@ -986,6 +987,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         forward_origin,
         reply_markup,
         reply_keyboard,
+        rich_tables,
     })
 }
 
@@ -1315,6 +1317,73 @@ fn decode_td_waveform(b64: &str) -> Vec<u8> {
     out
 }
 
+fn extract_rich_tables(msg: &Value) -> Vec<Vec<Vec<String>>> {
+    let mut tables = Vec::new();
+    let Some(content) = msg.get("content") else {
+        return tables;
+    };
+    if content.get("@type").and_then(|v| v.as_str()) != Some("messageRichMessage") {
+        return tables;
+    }
+    if let Some(blocks) = content
+        .get("message")
+        .and_then(|m| m.get("blocks"))
+        .and_then(|b| b.as_array())
+    {
+        for blk in blocks {
+            collect_page_block_tables(blk, &mut tables);
+        }
+    }
+    tables
+}
+
+fn collect_page_block_tables(blk: &Value, out: &mut Vec<Vec<Vec<String>>>) {
+    match blk.get("@type").and_then(|v| v.as_str()) {
+        Some("pageBlockTable") => {
+            if let Some(rows) = blk.get("cells").and_then(|v| v.as_array()) {
+                let mut parsed_rows = Vec::with_capacity(rows.len());
+                for row_val in rows {
+                    if let Some(cells) = row_val.as_array() {
+                        let mut cols = Vec::with_capacity(cells.len());
+                        for cell in cells {
+                            let mut cbuf = String::new();
+                            if let Some(t) = cell.get("text") {
+                                flatten_rich_text(t, &mut cbuf);
+                            }
+                            cols.push(cbuf.trim().to_string());
+                        }
+                        if cols.iter().any(|c| !c.is_empty()) {
+                            parsed_rows.push(cols);
+                        }
+                    }
+                }
+                if !parsed_rows.is_empty() {
+                    out.push(parsed_rows);
+                }
+            }
+        }
+        Some("pageBlockDetails" | "pageBlockCollage" | "pageBlockSlideshow") => {
+            if let Some(pblks) = blk.get("page_blocks").and_then(|v| v.as_array()) {
+                for sub in pblks {
+                    collect_page_block_tables(sub, out);
+                }
+            }
+        }
+        Some("pageBlockList") => {
+            if let Some(items) = blk.get("items").and_then(|v| v.as_array()) {
+                for item in items {
+                    if let Some(pblks) = item.get("page_blocks").and_then(|v| v.as_array()) {
+                        for sub in pblks {
+                            collect_page_block_tables(sub, out);
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn extract_rich_message_text(content: &Value) -> String {
     let Some(blocks) = content
         .get("message")
@@ -1352,6 +1421,16 @@ fn collect_page_block_text(blk: &Value, out: &mut Vec<String>) {
         Some("pageBlockPhoto" | "pageBlockAnimation" | "pageBlockVideo") => {
             if let Some(cap) = blk.get("caption").and_then(|c| c.get("text")) {
                 flatten_rich_text(cap, &mut buf);
+            }
+        }
+        Some("pageBlockTable") => {
+            // Rendered visually via `extract_rich_tables` instead of plain pipe text.
+            if let Some(cap) = blk.get("caption") {
+                flatten_rich_text(cap, &mut buf);
+                if !buf.trim().is_empty() {
+                    out.push(buf.trim().to_string());
+                    buf.clear();
+                }
             }
         }
         Some("pageBlockList") => {

@@ -2304,6 +2304,28 @@ impl TdClient {
         }));
     }
 
+    pub fn set_user_note(&self, user_id: i64, note: &str) {
+        self.send_json(json!({
+            "@type": "setUserNote",
+            "user_id": user_id,
+            "note": { "@type": "formattedText", "text": note }
+        }));
+    }
+
+    pub fn get_secret_chat(&self, secret_chat_id: i32) {
+        self.send_json(json!({
+            "@type": "getSecretChat",
+            "secret_chat_id": secret_chat_id
+        }));
+    }
+
+    pub fn close_secret_chat(&self, secret_chat_id: i32) {
+        self.send_json(json!({
+            "@type": "closeSecretChat",
+            "secret_chat_id": secret_chat_id
+        }));
+    }
+
     pub fn get_ton_wallet_ownership_proof_challenge(&self) {
         self.send_json(json!({
             "@type": "getTonWalletOwnershipProofChallenge",

@@ -770,6 +770,21 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             t,
         ));
     }
+    if let Some(note) = s
+        .profile
+        .user_full_profiles
+        .get(&chat_id)
+        .map(|p| p.note.as_str())
+        .filter(|n| !n.is_empty())
+    {
+        content = content.child(bio_info_card(
+            "profile-info-note",
+            "Заметка",
+            note,
+            info_icon(tg_blue()),
+            t,
+        ));
+    }
     if !phone.is_empty() {
         let formatted = format_phone(phone);
         content = content.child(info_card(

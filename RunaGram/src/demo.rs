@@ -147,6 +147,7 @@ fn voice_player_scene(s: &mut State) {
         forward_origin: None,
         reply_markup: Vec::new(),
         reply_keyboard: Vec::new(),
+        rich_tables: Vec::new(),
     });
     if let Ok(clip) = rune::AudioClip::from_file(&fixture)
         && let Ok(p) = rune::AudioClipPlayer::open_silent(clip)
@@ -924,6 +925,7 @@ fn demo_chats(s: &mut State) {
             forward_origin: None,
             reply_markup: Vec::new(),
             reply_keyboard: Vec::new(),
+            rich_tables: Vec::new(),
         },
     );
     s.chat.messages.insert(
@@ -975,6 +977,7 @@ fn demo_chats(s: &mut State) {
             forward_origin: None,
             reply_markup: Vec::new(),
             reply_keyboard: Vec::new(),
+            rich_tables: Vec::new(),
             },
             ChatMessage {
                 video_file_id: None,
@@ -1035,6 +1038,7 @@ fn demo_chats(s: &mut State) {
             forward_origin: None,
             reply_markup: Vec::new(),
             reply_keyboard: Vec::new(),
+            rich_tables: Vec::new(),
             },
             ChatMessage {
                 video_file_id: None,
@@ -1076,6 +1080,7 @@ fn demo_chats(s: &mut State) {
             forward_origin: None,
             reply_markup: Vec::new(),
             reply_keyboard: Vec::new(),
+            rich_tables: Vec::new(),
             },
             ChatMessage {
                 video_file_id: None,
@@ -1117,6 +1122,7 @@ fn demo_chats(s: &mut State) {
             forward_origin: None,
             reply_markup: Vec::new(),
             reply_keyboard: Vec::new(),
+            rich_tables: Vec::new(),
             },
             ChatMessage {
                 video_file_id: Some(99001),
@@ -1158,6 +1164,7 @@ fn demo_chats(s: &mut State) {
             forward_origin: None,
             reply_markup: Vec::new(),
             reply_keyboard: Vec::new(),
+            rich_tables: Vec::new(),
             },
         ],
     );

@@ -476,6 +476,12 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
+                let note = val
+                    .get("note")
+                    .and_then(|n| n.get("text"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
                 let birthdate = val
                     .get("birthdate")
                     .map(|b| {
@@ -556,6 +562,7 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         ton_wallet_address,
                         first_audio,
                         bot_menu_button,
+                        note,
                     },
                 });
             }
