@@ -206,6 +206,7 @@ impl State {
                 self.chat.messages.entry(chat_id).or_default().push(ChatMessage {
                     id: temp_id,
                     topic_id: topic_id.unwrap_or(0),
+                    thread_id: 0,
                     chat_id,
                     sender_user_id: None,
                     sender_chat_id: None,

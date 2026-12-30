@@ -97,7 +97,19 @@ pub fn comments_modal(s: &State, t: Theme) -> El {
         }
     }
 
-    let header_title = format!("{} комментариев", messages.len());
+    let n = messages.len();
+    let header_title = {
+        let m10 = n % 10;
+        let m100 = n % 100;
+        let word = if m10 == 1 && m100 != 11 {
+            "комментарий"
+        } else if (2..=4).contains(&m10) && !(12..=14).contains(&m100) {
+            "комментария"
+        } else {
+            "комментариев"
+        };
+        format!("{n} {word}")
+    };
     let header_av = s
         .sidebar
         .chats

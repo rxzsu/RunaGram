@@ -42,6 +42,12 @@ pub struct AppPrefs {
     pub notify_channels: bool,
     #[serde(default = "yes")]
     pub notify_sound: bool,
+    #[serde(default = "default_sidebar_width")]
+    pub sidebar_width: f32,
+}
+
+fn default_sidebar_width() -> f32 {
+    300.0
 }
 
 impl Default for AppPrefs {
@@ -59,6 +65,7 @@ impl Default for AppPrefs {
             notify_groups: false,
             notify_channels: false,
             notify_sound: true,
+            sidebar_width: default_sidebar_width(),
         }
     }
 }

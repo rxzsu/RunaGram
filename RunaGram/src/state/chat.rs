@@ -432,6 +432,7 @@ impl State {
                 video_path: if is_video { Some(path.clone()) } else { None },
                 id: temp_id,
                 topic_id: topic_id.unwrap_or(0),
+                thread_id: 0,
                 chat_id,
                 sender_user_id: None,
                 sender_chat_id: None,
@@ -567,6 +568,7 @@ impl State {
                 video_path: None,
                 id: temp_id,
                 topic_id: topic_id.unwrap_or(0),
+                thread_id: 0,
                 chat_id,
                 sender_user_id: None,
                 sender_chat_id: None,
@@ -691,6 +693,7 @@ impl State {
             id: temp_id,
             chat_id: c_id,
             topic_id: 0,
+            thread_id: 0,
             sender_user_id: self.settings.me.as_ref().map(|m| m.id),
             sender_chat_id: None,
             text: plain,
@@ -1209,6 +1212,67 @@ impl State {
             }
             if self.profile.premium_gift_options.is_empty() {
                 td.get_premium_gift_payment_options();
+            }
+        }
+    }
+
+    pub fn open_chat_peek(&mut self, chat_id: i64) {
+        self.sidebar.peek_chat_id = Some(chat_id);
+        if let Some((_, p)) = self.sidebar.peek_video_player.take() {
+            p.pause();
+        }
+        // Strictly read-only: NEVER call openChat or viewMessages here!
+        if self.chat.messages.get(&chat_id).is_none_or(|v| v.len() < 4)
+            && let Some(td) = &self.td
+        {
+            td.get_chat_history(chat_id, 0, 12);
+        }
+        self.sync_chat_peek_video();
+    }
+
+    pub fn close_chat_peek(&mut self) {
+        self.sidebar.peek_chat_id = None;
+        if let Some((_, p)) = self.sidebar.peek_video_player.take() {
+            p.pause();
+        }
+    }
+
+    pub fn sync_chat_peek_video(&mut self) {
+        let Some(cid) = self.sidebar.peek_chat_id else {
+            return;
+        };
+        let Some(list) = self.chat.messages.get(&cid) else {
+            return;
+        };
+        let latest_video = list
+            .iter()
+            .rev()
+            .take(5)
+            .find(|m| m.video_path.is_some() || m.video_file_id.is_some());
+        if let Some(m) = latest_video {
+            let mid = m.id;
+            if let Some(path) = &m.video_path {
+                if self
+                    .sidebar
+                    .peek_video_player
+                    .as_ref()
+                    .is_some_and(|(cur_mid, _)| *cur_mid == mid)
+                {
+                    return;
+                }
+                if let Some((_, old)) = self.sidebar.peek_video_player.take() {
+                    old.pause();
+                }
+                let p = rune::Player::file(path);
+                p.set_muted(true);
+                p.set_looping(true);
+                if let Some(w) = self.td_waker.clone() {
+                    p.set_waker(w);
+                }
+                p.play();
+                self.sidebar.peek_video_player = Some((mid, p));
+            } else if let Some(fid) = m.video_file_id {
+                self.request_file(fid, 20);
             }
         }
     }

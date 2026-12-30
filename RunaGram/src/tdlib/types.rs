@@ -595,6 +595,11 @@ pub enum InstantViewBlock {
     Quote(String),
     Code { text: String, language: String },
     Table(Vec<Vec<String>>),
+    Photo {
+        file_id: i32,
+        path: Option<PathBuf>,
+        caption: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -758,6 +763,8 @@ pub struct ChatMessage {
     pub chat_id: i64,
     /// Forum topic id for messages in forum chats (0 for non-forum chats).
     pub topic_id: i32,
+    /// Comment thread id (`messageTopicThread.message_thread_id` or `message_thread_id`).
+    pub thread_id: i64,
     pub sender_user_id: Option<i64>,
     pub sender_chat_id: Option<i64>,
     pub text: String,

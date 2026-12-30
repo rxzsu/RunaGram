@@ -429,24 +429,64 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                     .pixels_fit(&decoded.pixels, SurfaceFit::Fit),
             );
         }
-        pin_row = pin_row
-            .child(
-                col()
-                    .grow(1.0)
-                    .shrink()
-                    .gap(1.0)
+        pin_row = pin_row.child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .gap(1.0)
+                .child(
+                    text("Закреплённое сообщение")
+                        .font(type_::LABEL)
+                        .color(tg_blue()),
+                )
+                .child(
+                    text(preview)
+                        .font(type_::LABEL)
+                        .color(t.text_secondary)
+                        .truncate(),
+                ),
+        );
+        if let Some(btn) = pin.reply_markup.first().and_then(|r| r.first()) {
+            let label = btn.text.clone();
+            let action = btn.action.clone();
+            pin_row = pin_row.child(
+                el().key(format!("pinned-cta-{pin_id}"))
+                    .role("button")
+                    .label(label.clone())
+                    .px(12.0)
+                    .h(26.0)
+                    .radius(13.0)
+                    .fill(tg_blue())
+                    .hover(tg_blue().alpha(0.88))
+                    .press_scale(0.95)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .on_press(move |s: &mut State, tx: &mut rune::Tx| match &action {
+                        crate::tdlib::InlineButtonAction::Url(u) => {
+                            let _ = tx.open_url(u);
+                        }
+                        crate::tdlib::InlineButtonAction::WebApp(u) => {
+                            crate::miniapp::open(u);
+                        }
+                        crate::tdlib::InlineButtonAction::Callback(data) => {
+                            if let Some(td) = &s.td {
+                                td.get_callback_query_answer(chat_id, pin_id, data);
+                            }
+                        }
+                        crate::tdlib::InlineButtonAction::CopyText(txt) => {
+                            tx.copy(txt);
+                            s.toast("Скопировано".into());
+                        }
+                        crate::tdlib::InlineButtonAction::None => {}
+                    })
                     .child(
-                        text("Закреплённое сообщение")
-                            .font(type_::LABEL)
-                            .color(tg_blue()),
-                    )
-                    .child(
-                        text(preview)
-                            .font(type_::LABEL)
-                            .color(t.text_secondary)
-                            .truncate(),
+                        text(label)
+                            .font(rune::TextStyle::new(11.5, 600.0))
+                            .color(Color::WHITE),
                     ),
-            )
+            );
+        }
+        pin_row = pin_row
             .child(
                 el().key("unpin-all-btn")
                     .role("button")
@@ -2126,7 +2166,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         bottom_overlay = bottom_overlay.child(iq_list);
     }
 
-    if let Some(last_kb) = s
+    let bot_kb_opt = s
         .chat
         .messages
         .get(&chat_id)
@@ -2135,57 +2175,104 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 .rev()
                 .find(|m| !m.is_outgoing && !m.reply_keyboard.is_empty())
                 .map(|m| m.reply_keyboard.clone())
-        })
-    {
-        let mut kb_col = col()
-            .key("bot-reply-keyboard")
-            .w_full()
-            .padding(6.0)
-            .gap(4.0)
-            .radius(14.0)
-            .continuous_corners()
-            .fill(Color::srgba_u8(0x18, 0x1B, 0x22, 0xE6))
-            .border(1.0, glass_border);
-        for (ri, rbtns) in last_kb.iter().enumerate() {
-            let mut kb_row = row().w_full().gap(4.0);
-            for (bi, lbl) in rbtns.iter().enumerate() {
-                let send_txt = lbl.clone();
-                kb_row = kb_row.child(
-                    el().key(format!("rkb-{ri}-{bi}"))
-                        .role("button")
-                        .label(lbl.clone())
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0)
-                        .h(34.0)
-                        .px(8.0)
-                        .radius(9.0)
-                        .fill(Color::srgba_u8(0x25, 0x2A, 0x36, 0xEB))
-                        .hover(tg_blue().alpha(0.28))
-                        .press_scale(0.97)
-                        .motion(motion::SNAPPY)
-                        .center()
-                        .on_press(move |s: &mut State, tx: &mut Tx| {
-                            s.chat.composer = TextEdit::new(&send_txt);
-                            s.send_current_message(tx);
-                        })
-                        .child(
-                            text(lbl.clone())
-                                .font(rune::TextStyle::new(12.5, 500.0))
-                                .color(t.text)
-                                .truncate(),
-                        ),
-                );
-            }
-            kb_col = kb_col.child(kb_row);
-        }
-        bottom_overlay = bottom_overlay.child(kb_col);
-    }
+        });
+    let kb_hidden = s.chat.hidden_bot_keyboards.contains(&chat_id);
 
-    let bottom_overlay = bottom_overlay
+    let mut bottom_overlay = bottom_overlay
         .child(compose_banner)
         .child(voice_err_banner)
         .child(composer);
+
+    if let Some(last_kb) = bot_kb_opt {
+        if kb_hidden {
+            bottom_overlay = bottom_overlay.child(
+                row().w_full().justify_end().pr(4.0).child(
+                    el().key(format!("bot-kb-show-{chat_id}"))
+                        .role("button")
+                        .label("Показать клавиатуру бота")
+                        .h(26.0)
+                        .px(10.0)
+                        .radius(13.0)
+                        .fill(Color::srgba_u8(0x18, 0x1B, 0x22, 0xE6))
+                        .hover(Color::srgba_u8(0x25, 0x2A, 0x36, 0xEB))
+                        .border(1.0, glass_border)
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            s.chat.hidden_bot_keyboards.remove(&chat_id);
+                        })
+                        .child(
+                            text("⌨ Клавиатура ▴")
+                                .font(rune::TextStyle::new(11.0, 600.0))
+                                .color(t.text_secondary),
+                        ),
+                ),
+            );
+        } else {
+            let mut kb_col = col()
+                .key("bot-reply-keyboard")
+                .w_full()
+                .padding(6.0)
+                .gap(4.0)
+                .radius(14.0)
+                .continuous_corners()
+                .fill(Color::srgba_u8(0x18, 0x1B, 0x22, 0xEE))
+                .border(1.0, glass_border)
+                .child(
+                    row().w_full().justify_end().px(2.0).child(
+                        el().key(format!("bot-kb-hide-{chat_id}"))
+                            .role("button")
+                            .label("Скрыть клавиатуру бота")
+                            .h(20.0)
+                            .px(8.0)
+                            .radius(10.0)
+                            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+                            .center()
+                            .on_press(move |s: &mut State| {
+                                s.chat.hidden_bot_keyboards.insert(chat_id);
+                            })
+                            .child(
+                                text("Скрыть ▾")
+                                    .font(rune::TextStyle::new(10.5, 500.0))
+                                    .color(t.text_secondary),
+                            ),
+                    ),
+                );
+            for (ri, rbtns) in last_kb.iter().enumerate() {
+                let mut kb_row = row().w_full().gap(4.0);
+                for (bi, lbl) in rbtns.iter().enumerate() {
+                    let send_txt = lbl.clone();
+                    kb_row = kb_row.child(
+                        el().key(format!("rkb-{ri}-{bi}"))
+                            .role("button")
+                            .label(lbl.clone())
+                            .grow(1.0)
+                            .shrink()
+                            .min_w(0.0)
+                            .h(34.0)
+                            .px(8.0)
+                            .radius(9.0)
+                            .fill(Color::srgba_u8(0x25, 0x2A, 0x36, 0xEB))
+                            .hover(tg_blue().alpha(0.28))
+                            .press_scale(0.97)
+                            .motion(motion::SNAPPY)
+                            .center()
+                            .on_press(move |s: &mut State, tx: &mut Tx| {
+                                s.chat.composer = TextEdit::new(&send_txt);
+                                s.send_current_message(tx);
+                            })
+                            .child(
+                                text(lbl.clone())
+                                    .font(rune::TextStyle::new(12.5, 500.0))
+                                    .color(t.text)
+                                    .truncate(),
+                            ),
+                    );
+                }
+                kb_col = kb_col.child(kb_row);
+            }
+            bottom_overlay = bottom_overlay.child(kb_col);
+        }
+    }
 
     let scroll_btn_opacity_live = s.chat.scroll_btn_opacity.clone();
     let scroll_btn_scale_live = s.chat.scroll_btn_scale.clone();

@@ -640,6 +640,15 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         })
         .map(|v| v as i32)
         .unwrap_or(0);
+    let thread_id = msg
+        .get("topic_id")
+        .and_then(|t| {
+            (t.get("@type").and_then(|v| v.as_str()) == Some("messageTopicThread"))
+                .then(|| t.get("message_thread_id").and_then(|v| v.as_i64()))
+                .flatten()
+        })
+        .or_else(|| msg.get("message_thread_id").and_then(|v| v.as_i64()))
+        .unwrap_or(0);
     let text = extract_message_text(msg);
     let (photo_file_id, photo_path, media_kind, file_name, file_size, duration) =
         extract_message_media(msg);
@@ -1021,6 +1030,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         id,
         chat_id,
         topic_id,
+        thread_id,
         sender_user_id,
         sender_chat_id,
         text,
@@ -1598,9 +1608,37 @@ pub(super) fn collect_instant_view_blocks(blk: &Value, out: &mut Vec<InstantView
             if let Some(cap) = blk.get("caption").and_then(|c| c.get("text")) {
                 flatten_rich_text(cap, &mut buf);
             }
-            let trimmed = buf.trim();
-            if !trimmed.is_empty() {
-                out.push(InstantViewBlock::AuthorDate(trimmed.to_string()));
+            let caption = buf.trim().to_string();
+            let photo_file = blk
+                .get("photo")
+                .and_then(|p| p.get("sizes"))
+                .and_then(|v| v.as_array())
+                .and_then(|sizes| sizes.last())
+                .and_then(|sz| sz.get("photo"))
+                .or_else(|| {
+                    blk.get("video")
+                        .or_else(|| blk.get("animation"))
+                        .and_then(|m| m.get("thumbnail"))
+                        .and_then(|t| t.get("file"))
+                });
+            if let Some(f) = photo_file {
+                let (fid, path, _) = extract_td_file(f);
+                if let Some(file_id) = fid {
+                    out.push(InstantViewBlock::Photo {
+                        file_id,
+                        path,
+                        caption,
+                    });
+                    return;
+                }
+            }
+            if !caption.is_empty() {
+                out.push(InstantViewBlock::AuthorDate(caption));
+            }
+        }
+        Some("pageBlockCover") => {
+            if let Some(cover) = blk.get("cover") {
+                collect_instant_view_blocks(cover, out);
             }
         }
         Some("pageBlockList") => {

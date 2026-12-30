@@ -108,7 +108,37 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             } else {
                 None
             };
-            let mut root = row().w_full().h_full().fill(t.bg).child(side);
+            let resizer = el()
+                .key("sidebar-resizer")
+                .role("separator")
+                .label("Изменить ширину списка чатов")
+                .w(6.0)
+                .h_full()
+                .fill(Color::srgb_u8(0x14, 0x15, 0x19))
+                .hover(Color::srgba_u8(0x2D, 0x8C, 0xEB, 0x28))
+                .center()
+                .on_drag(|s: &mut State, d: &mut rune::Drag, _tx: &mut rune::Tx| match d.phase {
+                    rune::Phase::Down => {
+                        d.data = s.prefs.sidebar_width.clamp(220.0, 540.0);
+                        if d.clicks >= 2 {
+                            s.prefs.sidebar_width = 300.0;
+                            let _ = prefs::save_prefs(&s.prefs);
+                        }
+                    }
+                    rune::Phase::Move => {
+                        s.prefs.sidebar_width = (d.data + d.dx).clamp(220.0, 540.0);
+                    }
+                    rune::Phase::Up => {
+                        let _ = prefs::save_prefs(&s.prefs);
+                    }
+                })
+                .child(
+                    el().w(1.0)
+                        .h_full()
+                        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                        .a11y_hidden(),
+                );
+            let mut root = row().w_full().h_full().fill(t.bg).child(side).child(resizer);
             if let Some(topics) = topics {
                 root = root.child(topics);
             }
@@ -171,6 +201,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if s.chat.sticker_set_modal_id.is_some() {
         body_stack = body_stack.child(overlays::sticker_set_modal(s, t));
+    }
+    if s.sidebar.peek_chat_id.is_some() {
+        body_stack = body_stack.child(overlays::chat_peek_modal(s, t));
     }
     if let Some(toast) = overlays::status_toast_pill(s) {
         body_stack = body_stack.child(toast);

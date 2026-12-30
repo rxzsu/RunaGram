@@ -24,6 +24,7 @@ mod story;
 mod gift_shop;
 mod premium;
 mod sticker_set;
+mod chat_peek;
 mod instant_view;
 mod reactions_modal;
 
@@ -34,6 +35,7 @@ pub use self::story::story_viewer_modal;
 pub use self::gift_shop::gift_shop_modal;
 pub use self::premium::premium_showcase_modal;
 pub use self::sticker_set::sticker_set_modal;
+pub use self::chat_peek::chat_peek_modal;
 pub use self::instant_view::instant_view_modal;
 pub use self::reactions_modal::reactions_modal;
 pub use self::lightbox::{photo_lightbox};

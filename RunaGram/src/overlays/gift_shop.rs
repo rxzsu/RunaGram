@@ -137,19 +137,21 @@ fn recipient_header(name: &str, photo: Option<&std::path::PathBuf>, s: &State, t
 
     col()
         .w_full()
-        .gap(6.0)
-        .items_center()
-        .child(avatar)
+        .gap(8.0)
+        .child(row().w_full().center().child(avatar))
         .child(
-            text("Отправить подарок")
-                .font(TextStyle::new(19.0, 700.0))
-                .color(t.text),
+            row().w_full().center().child(
+                text("Отправить подарок")
+                    .font(TextStyle::new(19.0, 700.0))
+                    .color(t.text),
+            ),
         )
         .child(
-            el().w_full().max_w(360.0).px(12.0).center().child(
+            row().w_full().center().child(
                 text(format!(
                     "Подарите {name} обычный подарок или коллекционный NFT с маркета."
                 ))
+                .w(340.0)
                 .font(TextStyle::new(12.5, 400.0))
                 .color(t.text_secondary)
                 .wrap(),
@@ -852,38 +854,45 @@ fn confirm_view(s: &State, t: Theme, g: &AvailableGiftItem, user_id: i64, name: 
     let mut body = col()
         .w_full()
         .gap(12.0)
-        .items_center()
         .child(
-            el().size(136.0, 136.0)
-                .radius(20.0)
-                .fill(Color::srgb_u8(0x1E, 0x22, 0x2A))
-                .center()
-                .child(gift_visual(s, g, 112.0, t)),
+            row().w_full().center().child(
+                el().size(144.0, 144.0)
+                    .radius(22.0)
+                    .fill(Color::srgb_u8(0x1C, 0x20, 0x29))
+                    .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+                    .center()
+                    .child(gift_visual(s, g, 118.0, t)),
+            ),
         )
         .child(
             col()
+                .w_full()
                 .gap(4.0)
-                .items_center()
                 .child(
-                    text(title)
-                        .font(TextStyle::new(18.0, 700.0))
-                        .color(t.text),
+                    row().w_full().center().child(
+                        text(title)
+                            .font(TextStyle::new(19.0, 700.0))
+                            .color(t.text),
+                    ),
                 )
                 .child(
-                    text(format!("Для {name}"))
-                        .font(TextStyle::new(13.0, 500.0))
-                        .color(t.text_secondary),
+                    row().w_full().center().child(
+                        text(format!("Для {name}"))
+                            .font(TextStyle::new(13.0, 500.0))
+                            .color(t.text_secondary),
+                    ),
                 ),
         );
 
     if g.default_sell_star_count > 0 {
         body = body.child(
-            el().w_full().max_w(360.0).px(12.0).center().child(
+            row().w_full().center().child(
                 text(format!(
                     "Получатель может добавить подарок в профиль или обменять на {} звёзд.",
                     format_stars(g.default_sell_star_count)
                 ))
-                .font(TextStyle::new(12.0, 400.0))
+                .w(340.0)
+                .font(TextStyle::new(12.5, 400.0))
                 .color(t.text_secondary)
                 .wrap(),
             ),
@@ -894,35 +903,43 @@ fn confirm_view(s: &State, t: Theme, g: &AvailableGiftItem, user_id: i64, name: 
         && total > 0
     {
         body = body.child(
-            el().px(10.0)
-                .h(22.0)
-                .radius(11.0)
-                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
-                .center()
-                .child(
-                    text(format!(
-                        "Осталось {} из {}",
-                        format_stars(rem as i64),
-                        format_stars(total as i64)
-                    ))
-                    .font(TextStyle::new(11.0, 500.0))
-                    .color(t.text_secondary),
-                ),
+            row().w_full().center().child(
+                el().px(10.0)
+                    .h(22.0)
+                    .radius(11.0)
+                    .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+                    .center()
+                    .child(
+                        text(format!(
+                            "Осталось {} из {}",
+                            format_stars(rem as i64),
+                            format_stars(total as i64)
+                        ))
+                        .font(TextStyle::new(11.0, 500.0))
+                        .color(t.text_secondary),
+                    ),
+            ),
         );
     }
 
     body.child(
-        text_input(&s.profile.gift_shop_note, type_::BODY)
-            .key("gift-shop-note")
-            .label("Подпись к подарку")
-            .placeholder("Сообщение к подарку (необязательно)…", t.text_secondary)
-            .color(t.text)
+        row()
             .w_full()
-            .h(38.0)
+            .h(42.0)
             .px(12.0)
-            .radius(10.0)
-            .fill(Color::srgb_u8(0x1E, 0x22, 0x2A))
-            .on_edit(|s: &mut State| &mut s.profile.gift_shop_note),
+            .radius(12.0)
+            .fill(Color::srgb_u8(0x1C, 0x20, 0x29))
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x09))
+            .center_y()
+            .child(
+                text_input(&s.profile.gift_shop_note, type_::BODY)
+                    .key("gift-shop-note")
+                    .label("Подпись к подарку")
+                    .placeholder("Сообщение к подарку (необязательно)…", t.text_secondary)
+                    .color(t.text)
+                    .w_full()
+                    .on_edit(|s: &mut State| &mut s.profile.gift_shop_note),
+            ),
     )
     .child(
         row()
@@ -931,10 +948,11 @@ fn confirm_view(s: &State, t: Theme, g: &AvailableGiftItem, user_id: i64, name: 
             .label("Скрыть моё имя")
             .w_full()
             .px(12.0)
-            .h(38.0)
-            .radius(10.0)
+            .h(42.0)
+            .radius(12.0)
             .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x04))
             .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
             .justify_between()
             .center_y()
             .on_press(|s: &mut State| s.profile.gift_shop_anon = !s.profile.gift_shop_anon)
@@ -944,19 +962,24 @@ fn confirm_view(s: &State, t: Theme, g: &AvailableGiftItem, user_id: i64, name: 
                     .color(t.text),
             )
             .child(
-                el().size(20.0, 20.0)
-                    .radius(6.0)
+                el().w(36.0)
+                    .h(20.0)
+                    .radius(10.0)
+                    .px(2.0)
                     .fill(if s.profile.gift_shop_anon {
                         tg_blue()
                     } else {
-                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12)
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16)
                     })
-                    .center()
-                    .child(
-                        text(if s.profile.gift_shop_anon { "✓" } else { "" })
-                            .font(TextStyle::new(12.0, 700.0))
-                            .color(Color::WHITE),
-                    ),
+                    .child({
+                        let r = row().w_full().h_full().center_y();
+                        let knob = el().size(16.0, 16.0).radius(8.0).fill(Color::WHITE);
+                        if s.profile.gift_shop_anon {
+                            r.justify_end().child(knob)
+                        } else {
+                            r.child(knob)
+                        }
+                    }),
             ),
     )
     .child(

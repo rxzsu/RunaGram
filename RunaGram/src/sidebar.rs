@@ -169,7 +169,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
 
     let mut root = col()
         .key("sidebar")
-        .w(300.0)
+        .w(s.prefs.sidebar_width.clamp(220.0, 540.0))
         .h_full()
         .min_h(0.0)
         .fill(Color::srgb_u8(0x14, 0x15, 0x19))
@@ -526,7 +526,15 @@ fn chat_row_view(s: &State, id: i64) -> El {
             .on_press(move |s: &mut State| s.open_story_viewer(id))
             .child(avatar)
     } else {
-        avatar
+        el().key(format!("chat-peek-av-{id}"))
+            .role("button")
+            .label("Предпросмотр чата")
+            .size(av_size, av_size)
+            .radius(av_size * 0.5)
+            .press_scale(0.92)
+            .motion(motion::SNAPPY)
+            .on_press(move |s: &mut State| s.open_chat_peek(id))
+            .child(avatar)
     };
     let is_pinned = match s.sidebar.chat_filter {
         ChatFilter::All => chat.is_pinned,

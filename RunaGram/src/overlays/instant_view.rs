@@ -54,6 +54,58 @@ pub fn instant_view_modal(s: &State, t: Theme) -> El {
                         .wrap(),
                 );
             }
+            InstantViewBlock::Photo {
+                path, caption, ..
+            } => {
+                let img = if let Some(p) = path
+                    && let Some(dec) = s
+                        .media
+                        .images
+                        .get(p, false)
+                        .or_else(|| s.media.images.get(p, true))
+                {
+                    let lp = p.clone();
+                    el().key(format!("iv-photo-{bi}"))
+                        .role("button")
+                        .label("Открыть фото")
+                        .w_full()
+                        .max_h(380.0)
+                        .radius(12.0)
+                        .clip_rounded(12.0)
+                        .fill(Color::srgb_u8(0x0E, 0x11, 0x17))
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            s.media.lightbox_path = Some(lp.clone());
+                        })
+                        .child(
+                            el().w_full()
+                                .max_h(380.0)
+                                .pixels_fit(&dec.pixels, SurfaceFit::Fit),
+                        )
+                } else {
+                    el().key(format!("iv-photo-wait-{bi}"))
+                        .w_full()
+                        .h(180.0)
+                        .radius(12.0)
+                        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05))
+                        .center()
+                        .child(
+                            text("Загрузка фото…")
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        )
+                };
+                let mut wrap = col().w_full().gap(6.0).child(img);
+                if !caption.is_empty() {
+                    wrap = wrap.child(
+                        text(caption.clone())
+                            .font(TextStyle::new(12.0, 400.0))
+                            .color(t.text_secondary)
+                            .wrap(),
+                    );
+                }
+                article = article.child(wrap);
+            }
             InstantViewBlock::Paragraph(p) => {
                 article = article.child(
                     text(p.clone())

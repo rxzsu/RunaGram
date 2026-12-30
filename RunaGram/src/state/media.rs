@@ -652,6 +652,9 @@ impl State {
                 v.last_playing = true;
             }
         }
+        if self.sidebar.peek_chat_id.is_some() {
+            self.sync_chat_peek_video();
+        }
     }
 
     pub fn poll_video(&mut self) -> (bool, bool) {

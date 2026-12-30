@@ -200,6 +200,20 @@ impl State {
                 }
             }
         }
+        if let Some(iv) = &mut self.chat.instant_view {
+            for b in &mut iv.blocks {
+                if let crate::tdlib::InstantViewBlock::Photo {
+                    file_id: fid,
+                    path: p,
+                    ..
+                } = b
+                    && *fid == file_id
+                {
+                    *p = Some(path.clone());
+                    self.media.images.request(path.clone(), false);
+                }
+            }
+        }
         for sm in self.chat.sponsored_messages.values_mut() {
             if sm.photo_file_id == Some(file_id) {
                 sm.photo_path = Some(path.clone());
@@ -930,6 +944,25 @@ impl State {
             TdEvent::NewMessage(msg) => {
                 self.prefetch_animated_emojis_for_message(&msg);
                 let chat_id = msg.chat_id;
+                if let Some((orig_c, orig_m, tid, list)) = self.chat.comments_thread.as_mut()
+                    && msg.chat_id == *orig_c
+                    && ((*tid != 0 && msg.thread_id == *tid)
+                        || msg.reply_to_message_id == Some(*orig_m)
+                        || (*tid != 0 && msg.reply_to_message_id == Some(*tid)))
+                {
+                    if let Some(ex) = list.iter_mut().find(|m| m.id == msg.id) {
+                        *ex = msg.clone();
+                    } else if msg.is_outgoing
+                        && let Some(pos) = list
+                            .iter()
+                            .position(|m| m.id < 0 && m.text == msg.text)
+                    {
+                        list[pos] = msg.clone();
+                    } else {
+                        list.push(msg.clone());
+                        list.sort_by_key(|m| (m.date, m.id));
+                    }
+                }
                 let is_doc = msg.media_kind.as_deref() == Some("document");
                 if !is_doc {
                     if let Some(p) = &msg.photo_path {
@@ -1680,6 +1713,19 @@ impl State {
                 self.profile.similar_chats.insert(chat_id, chat_ids);
             }
             TdEvent::InstantViewLoaded(iv) => {
+                let mut dl = Vec::new();
+                for b in &iv.blocks {
+                    if let crate::tdlib::InstantViewBlock::Photo { file_id, path, .. } = b {
+                        if let Some(p) = path {
+                            self.media.images.request(p.clone(), false);
+                        } else if *file_id != 0 {
+                            dl.push(*file_id);
+                        }
+                    }
+                }
+                for fid in dl {
+                    self.request_file(fid, 20);
+                }
                 self.chat.instant_view = Some(iv);
             }
             TdEvent::ReactionsModalLoaded(data) => {
@@ -1766,7 +1812,12 @@ impl State {
                     if was_empty
                         && let Some(td) = &self.td
                     {
-                        td.get_message_thread_history(chat_id, message_id, 50);
+                        let target_mid = if thread_id != 0 {
+                            thread_id
+                        } else {
+                            message_id
+                        };
+                        td.get_message_thread_history(chat_id, target_mid, 50);
                     }
                 }
             }
