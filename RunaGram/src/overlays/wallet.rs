@@ -631,7 +631,7 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
                     .w_full()
                     .grow(1.0)
                     .shrink()
-                    .min_h(0.0)
+                    .min_h(120.0)
                     .scroll(rune::ScrollSpec::default())
                     .child(tx_list),
             )
@@ -640,7 +640,7 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
     let card = col()
         .key("wallet-modal-card")
         .w(420.0)
-        .max_h(620.0)
+        .h(600.0)
         .padding(16.0)
         .gap(12.0)
         .radius(18.0)

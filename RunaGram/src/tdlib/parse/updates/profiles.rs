@@ -121,6 +121,26 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 });
             }
         }
+        Some("webPageInstantView") => {
+            let url = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("iv:"))
+                .unwrap_or("")
+                .to_string();
+            let mut iv_blocks = Vec::new();
+            if let Some(blocks) = val.get("blocks").and_then(|b| b.as_array()) {
+                for blk in blocks {
+                    collect_instant_view_blocks(blk, &mut iv_blocks);
+                }
+            }
+            if !iv_blocks.is_empty() {
+                events.push(TdEvent::InstantViewLoaded(InstantViewData {
+                    url,
+                    blocks: iv_blocks,
+                }));
+            }
+        }
         Some("messageViewers") => {
             let count = val
                 .get("viewers")

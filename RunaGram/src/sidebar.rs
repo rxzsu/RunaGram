@@ -236,7 +236,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
             el().key("stories-strip-collapsed").size(0.0, 0.0)
         })
         .child(
-            el().w_full().px(10.0).pb(8.0).child(
+            el().key("sidebar-search-wrap").w_full().px(10.0).pb(8.0).child(
                 text_input(&s.sidebar.search, type_::BODY)
                     .key("search-input")
                     .label("Поиск чатов")
@@ -290,10 +290,11 @@ pub fn sidebar(s: &State, t: Theme) -> El {
                 t,
             ));
         }
-        root = root.child(el().w_full().px(10.0).pb(8.0).child(pills));
+        root = root.child(el().key("sidebar-folders-wrap").w_full().px(10.0).pb(8.0).child(pills));
     }
     root.child(
-        col().w_full()
+        col().key("sidebar-scroll")
+            .w_full()
             .grow(1.0)
             .shrink()
             .min_h(0.0)

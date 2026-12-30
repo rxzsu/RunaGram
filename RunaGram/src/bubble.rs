@@ -424,6 +424,27 @@ pub fn message_bubble_block(
         String::new()
     };
     let is_out = msg.is_outgoing && !is_channel_post;
+    if msg.media_kind.as_deref() == Some("service") && !msg.text.is_empty() {
+        return row()
+            .key(format!("svc-{render_key}"))
+            .w_full()
+            .py(4.0)
+            .center()
+            .child(
+                el().max_w(420.0)
+                    .px(12.0)
+                    .py(5.0)
+                    .radius(12.0)
+                    .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xC8))
+                    .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+                    .child(
+                        text(msg.text.clone())
+                            .font(TextStyle::new(11.5, 500.0))
+                            .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xDD))
+                            .wrap(),
+                    ),
+            );
+    }
     let is_video_note = msg.media_kind.as_deref() == Some("video_note");
     let is_video = !is_video_note && msg.media_kind.as_deref() == Some("video");
     let is_gif = msg.media_kind.as_deref() == Some("gif");
@@ -1483,6 +1504,10 @@ pub fn message_bubble_block(
                 })
                 .shape(shape)
         } else if !msg.entities.is_empty() {
+            let lp_has_iv = msg
+                .link_preview
+                .as_ref()
+                .is_some_and(|lp| lp.instant_view_version > 0);
             let has_quote = msg.entities.iter().any(|e| {
                 matches!(
                     e.kind,
@@ -1514,9 +1539,18 @@ pub fn message_bubble_block(
                     for lk in links {
                         r = r.link(lk);
                     }
-                    r = r.on_link(|s: &mut State, id: &str, tx: &mut rune::Tx| {
+                    r = r.on_link(move |s: &mut State, id: &str, tx: &mut rune::Tx| {
                         if let Some(url) = id.strip_prefix("url:") {
-                            let _ = tx.open_url(url);
+                            if (lp_has_iv
+                                || url.contains("telegra.ph/")
+                                || url.contains("graph.org/"))
+                                && let Some(td) = &s.td
+                            {
+                                td.get_web_page_instant_view(url);
+                                s.toast("Загрузка Instant View…".into());
+                            } else {
+                                let _ = tx.open_url(url);
+                            }
                         } else if let Some(clean) = id.strip_prefix("mention:") {
                             s.open_profile_by_username(clean);
                         } else if let Some(uid) = id
@@ -1804,6 +1838,9 @@ pub fn message_bubble_block(
             );
         }
         let open_url = lp.url.clone();
+        let has_iv = lp.instant_view_version > 0
+            || open_url.contains("telegra.ph/")
+            || open_url.contains("graph.org/");
         body = body.child(
             row()
                 .key(format!("link-preview-{render_key}"))
@@ -1822,8 +1859,13 @@ pub fn message_bubble_block(
                 })
                 .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A))
                 .motion(motion::SNAPPY)
-                .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
-                    let _ = tx.open_url(&open_url);
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                    if has_iv && let Some(td) = &s.td {
+                        td.get_web_page_instant_view(&open_url);
+                        s.toast("Загрузка Instant View…".into());
+                    } else {
+                        let _ = tx.open_url(&open_url);
+                    }
                 })
                 .child(
                     el().w(2.5)

@@ -724,6 +724,44 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 }
             }
         }
+        Some("updateChatActionBar") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0 {
+                let bar = val.get("action_bar").and_then(|ab| {
+                    match ab.get("@type").and_then(|v| v.as_str()) {
+                        Some("chatActionBarReportAddBlock") => {
+                            let info = ab.get("account_info");
+                            Some(ChatActionBarInfo {
+                                can_block: true,
+                                can_add_contact: true,
+                                registration_month: info
+                                    .and_then(|i| i.get("registration_month"))
+                                    .and_then(|v| v.as_i64())
+                                    .unwrap_or(0) as i32,
+                                registration_year: info
+                                    .and_then(|i| i.get("registration_year"))
+                                    .and_then(|v| v.as_i64())
+                                    .unwrap_or(0) as i32,
+                                country_code: info
+                                    .and_then(|i| i.get("phone_number_country_code"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                            })
+                        }
+                        Some("chatActionBarAddContact") => Some(ChatActionBarInfo {
+                            can_block: false,
+                            can_add_contact: true,
+                            registration_month: 0,
+                            registration_year: 0,
+                            country_code: String::new(),
+                        }),
+                        _ => None,
+                    }
+                });
+                events.push(TdEvent::ChatActionBarUpdated { chat_id, bar });
+            }
+        }
         Some("chats") => {
             let extra = val.get("@extra").and_then(|v| v.as_str());
             if extra == Some("search_public") {

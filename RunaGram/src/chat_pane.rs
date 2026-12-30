@@ -491,6 +491,98 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .map(|c| c.last_read_outbox_message_id)
         .unwrap_or(0);
 
+    let has_action_bar = s.chat.action_bars.contains_key(&chat_id);
+    if let Some(ab) = s.chat.action_bars.get(&chat_id) {
+        let can_block = ab.can_block;
+        let can_add = ab.can_add_contact;
+        let target_uid = s
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .and_then(|c| c.user_id)
+            .unwrap_or(chat_id);
+        let mut ab_row = row()
+            .key("chat-action-bar")
+            .w_full()
+            .h(38.0)
+            .px(10.0)
+            .gap(8.0)
+            .radius(19.0)
+            .continuous_corners()
+            .backdrop_blur(glass_bar)
+            .fill(Color::srgba_u8(0x16, 0x18, 0x1F, 0x8A))
+            .border(1.0, glass_border)
+            .center_y();
+        if can_block {
+            ab_row = ab_row.child(
+                el().key("ab-block-btn")
+                    .role("button")
+                    .label("Заблокировать")
+                    .grow(1.0)
+                    .h(28.0)
+                    .radius(14.0)
+                    .hover(Color::srgba_u8(0xF0, 0x7A, 0x72, 0x1E))
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        if let Some(td) = &s.td {
+                            td.block_user(target_uid);
+                        }
+                        s.chat.action_bars.remove(&chat_id);
+                        s.toast("Пользователь заблокирован".into());
+                    })
+                    .child(
+                        text("ЗАБЛОКИРОВАТЬ")
+                            .font(rune::TextStyle::new(11.5, 600.0))
+                            .color(Color::srgb_u8(0xF0, 0x7A, 0x72)),
+                    ),
+            );
+        }
+        if can_add {
+            ab_row = ab_row.child(
+                el().key("ab-add-contact-btn")
+                    .role("button")
+                    .label("Добавить в контакты")
+                    .grow(1.0)
+                    .h(28.0)
+                    .radius(14.0)
+                    .hover(tg_blue().alpha(0.2))
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        let name = s
+                            .sidebar
+                            .chats
+                            .get(&chat_id)
+                            .map(|c| c.title.clone())
+                            .unwrap_or_default();
+                        if let Some(td) = &s.td {
+                            td.add_contact(target_uid, "", &name, "");
+                        }
+                        s.chat.action_bars.remove(&chat_id);
+                        s.toast("Добавлен в контакты".into());
+                    })
+                    .child(
+                        text("В КОНТАКТЫ")
+                            .font(rune::TextStyle::new(11.5, 600.0))
+                            .color(tg_blue()),
+                    ),
+            );
+        }
+        ab_row = ab_row.child(
+            el().key("ab-dismiss-btn")
+                .role("button")
+                .label("Скрыть панель")
+                .size(26.0, 26.0)
+                .radius(13.0)
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+                .center()
+                .on_press(move |s: &mut State| {
+                    s.chat.action_bars.remove(&chat_id);
+                })
+                .child(text("✕").font(type_::LABEL).color(t.text_secondary)),
+        );
+        top_overlay = top_overlay.child(ab_row);
+    }
+
     let mut top_pad = 76.0;
     if has_pin {
         top_pad += 50.0;
@@ -498,14 +590,114 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
     if has_search {
         top_pad += 50.0;
     }
+    if has_action_bar {
+        top_pad += 44.0;
+    }
     let mut msg_col = col()
         .key("messages-stack")
         .w_full()
+        .min_h_frac(1.0)
+        .justify_end()
         .gap(6.0)
         .pt(top_pad)
         .pb(76.0)
         .px(16.0)
         .growth(GrowthSpec::default());
+
+    if let Some(ab) = s.chat.action_bars.get(&chat_id)
+        && (ab.registration_year > 0 || !ab.country_code.is_empty())
+    {
+        let peer_name = s
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .map(|c| c.title.clone())
+            .unwrap_or_default();
+        let months = [
+            "", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+            "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
+        ];
+        let reg_str = if ab.registration_year > 0 {
+            let m = months
+                .get(ab.registration_month as usize)
+                .copied()
+                .unwrap_or("");
+            if m.is_empty() {
+                format!("{}", ab.registration_year)
+            } else {
+                format!("{m} {}", ab.registration_year)
+            }
+        } else {
+            String::new()
+        };
+        let mut info_card = col()
+            .key("account-info-card")
+            .max_w(280.0)
+            .px(16.0)
+            .py(12.0)
+            .gap(4.0)
+            .radius(14.0)
+            .fill(Color::srgba_u8(0x18, 0x1A, 0x22, 0xDC))
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+            .items_center()
+            .child(
+                text(peer_name)
+                    .font(rune::TextStyle::new(14.0, 600.0))
+                    .color(Color::WHITE),
+            )
+            .child(
+                text("Не в контактах")
+                    .font(rune::TextStyle::new(11.5, 400.0))
+                    .color(t.text_secondary),
+            );
+        if !ab.country_code.is_empty() {
+            info_card = info_card.child(
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .child(
+                        text("Страна телефона")
+                            .font(rune::TextStyle::new(11.5, 400.0))
+                            .color(t.text_secondary),
+                    )
+                    .child(
+                        text(ab.country_code.clone())
+                            .font(rune::TextStyle::new(11.5, 600.0))
+                            .color(Color::WHITE),
+                    ),
+            );
+        }
+        if !reg_str.is_empty() {
+            info_card = info_card.child(
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .child(
+                        text("Регистрация")
+                            .font(rune::TextStyle::new(11.5, 400.0))
+                            .color(t.text_secondary),
+                    )
+                    .child(
+                        text(reg_str)
+                            .font(rune::TextStyle::new(11.5, 600.0))
+                            .color(Color::WHITE),
+                    ),
+            );
+        }
+        info_card = info_card.child(
+            text("Не официальный аккаунт")
+                .font(rune::TextStyle::new(11.0, 400.0))
+                .color(t.text_secondary.alpha(0.75)),
+        );
+        msg_col = msg_col.child(
+            row()
+                .key("account-info-wrap")
+                .w_full()
+                .py(8.0)
+                .center()
+                .child(info_card),
+        );
+    }
 
     let active_match_id = s.chat.chat_search_matches.get(s.chat.chat_search_index).copied();
     if let Some(list) = s.chat.messages.get(&chat_id) {

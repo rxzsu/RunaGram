@@ -4,6 +4,7 @@ use rune::open_path;
 
 impl State {
     fn attach_file_path(&mut self, file_id: i32, path: &PathBuf) {
+        self.media.file_paths.insert(file_id, path.clone());
         let mut need_avatar = false;
         for chat in self.sidebar.chats.values_mut() {
             if chat.photo_file_id == Some(file_id) {
@@ -1350,6 +1351,16 @@ impl State {
             }
             TdEvent::SimilarChatsLoaded { chat_id, chat_ids } => {
                 self.profile.similar_chats.insert(chat_id, chat_ids);
+            }
+            TdEvent::InstantViewLoaded(iv) => {
+                self.chat.instant_view = Some(iv);
+            }
+            TdEvent::ChatActionBarUpdated { chat_id, bar } => {
+                if let Some(b) = bar {
+                    self.chat.action_bars.insert(chat_id, b);
+                } else {
+                    self.chat.action_bars.remove(&chat_id);
+                }
             }
             TdEvent::StoryLoaded(st) => {
                 if let Some(p) = &st.photo_path {

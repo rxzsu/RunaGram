@@ -2326,6 +2326,14 @@ impl TdClient {
         }));
     }
 
+    pub fn block_user(&self, user_id: i64) {
+        self.send_json(json!({
+            "@type": "setMessageSenderBlockList",
+            "sender_id": { "@type": "messageSenderUser", "user_id": user_id },
+            "block_list": { "@type": "blockListMain" }
+        }));
+    }
+
     pub fn get_ton_wallet_ownership_proof_challenge(&self) {
         self.send_json(json!({
             "@type": "getTonWalletOwnershipProofChallenge",

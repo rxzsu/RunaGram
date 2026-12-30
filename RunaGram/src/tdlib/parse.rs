@@ -180,6 +180,26 @@ pub(super) fn extract_message_text(msg: &Value) -> String {
             })
             .unwrap_or_else(|| "Аудио".into()),
         Some("messageTonWalletTransfer") => String::new(),
+        Some("messageChatSetMessageAutoDeleteTime") => {
+            let secs = content
+                .get("message_auto_delete_time")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            if secs <= 0 {
+                "Автоудаление сообщений отключено".to_string()
+            } else {
+                let period = match secs {
+                    86_400 => "1 дн.".to_string(),
+                    604_800 => "1 нед.".to_string(),
+                    2_678_400 | 2_592_000 => "1 мес.".to_string(),
+                    d if d >= 86_400 => format!("{} дн.", d / 86_400),
+                    h if h >= 3_600 => format!("{} ч.", h / 3_600),
+                    m if m >= 60 => format!("{} мин.", m / 60),
+                    s => format!("{s} сек."),
+                };
+                format!("Включено автоудаление сообщений: через {period}")
+            }
+        }
         Some("messagePinMessage") => "Закрепил(а) сообщение".to_string(),
         Some("messageSupergroupChatCreate") | Some("messageBasicGroupChatCreate") => {
             "Группа создана".to_string()
@@ -399,6 +419,15 @@ pub(super) fn extract_message_media(
                 duration,
             )
         }
+        Some(
+            "messageChatSetMessageAutoDeleteTime"
+            | "messagePinMessage"
+            | "messageSupergroupChatCreate"
+            | "messageBasicGroupChatCreate"
+            | "messageChatJoinByLink"
+            | "messageChatAddMembers"
+            | "messageChatChangePhoto",
+        ) => (None, None, Some("service".to_string()), None, None, None),
         Some("messageRichMessage") => {
             if let Some(blocks) = content
                 .get("message")
@@ -1152,6 +1181,10 @@ fn extract_link_preview(msg: &Value) -> Option<LinkPreviewInfo> {
             (fid, path)
         })
         .unwrap_or((None, None));
+    let instant_view_version = lp
+        .get("instant_view_version")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0) as i32;
     Some(LinkPreviewInfo {
         url,
         site_name,
@@ -1160,6 +1193,7 @@ fn extract_link_preview(msg: &Value) -> Option<LinkPreviewInfo> {
         photo_file_id,
         photo_path,
         is_upgraded_gift,
+        instant_view_version,
     })
 }
 
@@ -1337,7 +1371,7 @@ fn extract_rich_tables(msg: &Value) -> Vec<Vec<Vec<String>>> {
     tables
 }
 
-fn collect_page_block_tables(blk: &Value, out: &mut Vec<Vec<Vec<String>>>) {
+pub(super) fn collect_page_block_tables(blk: &Value, out: &mut Vec<Vec<Vec<String>>>) {
     match blk.get("@type").and_then(|v| v.as_str()) {
         Some("pageBlockTable") => {
             if let Some(rows) = blk.get("cells").and_then(|v| v.as_array()) {
@@ -1399,7 +1433,167 @@ fn extract_rich_message_text(content: &Value) -> String {
     parts.join("\n")
 }
 
-fn collect_page_block_text(blk: &Value, out: &mut Vec<String>) {
+pub(super) fn collect_instant_view_blocks(blk: &Value, out: &mut Vec<InstantViewBlock>) {
+    let rich_str = |key: &str| -> String {
+        let mut buf = String::new();
+        if let Some(rt) = blk.get(key) {
+            flatten_rich_text(rt, &mut buf);
+        }
+        buf.trim().to_string()
+    };
+    match blk.get("@type").and_then(|v| v.as_str()) {
+        Some("pageBlockTitle") => {
+            let s = rich_str("title");
+            if !s.is_empty() {
+                out.push(InstantViewBlock::Title(s));
+            }
+        }
+        Some("pageBlockSubtitle") => {
+            let s = rich_str("subtitle");
+            if !s.is_empty() {
+                out.push(InstantViewBlock::Subtitle(s));
+            }
+        }
+        Some("pageBlockHeader") => {
+            let s = rich_str("header");
+            if !s.is_empty() {
+                out.push(InstantViewBlock::Header(s));
+            }
+        }
+        Some("pageBlockSubheader") => {
+            let s = rich_str("subheader");
+            if !s.is_empty() {
+                out.push(InstantViewBlock::Header(s));
+            }
+        }
+        Some("pageBlockKicker") => {
+            let s = rich_str("kicker");
+            if !s.is_empty() {
+                out.push(InstantViewBlock::Subtitle(s));
+            }
+        }
+        Some("pageBlockAuthorDate") => {
+            let author = rich_str("author");
+            let ts = blk.get("publish_date").and_then(|v| v.as_i64()).unwrap_or(0);
+            let date_str = if ts > 0 {
+                // Howard Hinnant's civil_from_days (UTC)
+                let z = ts.div_euclid(86_400) + 719_468;
+                let era = z.div_euclid(146_097);
+                let doe = z - era * 146_097;
+                let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+                let y = yoe + era * 400;
+                let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+                let mp = (5 * doy + 2) / 153;
+                let d = doy - (153 * mp + 2) / 5 + 1;
+                let m = if mp < 10 { mp + 3 } else { mp - 9 };
+                let y = if m <= 2 { y + 1 } else { y };
+                format!("{d:02}.{m:02}.{y}")
+            } else {
+                String::new()
+            };
+            let combined = match (author.is_empty(), date_str.is_empty()) {
+                (false, false) => format!("{author} · {date_str}"),
+                (false, true) => author,
+                (true, false) => date_str,
+                (true, true) => String::new(),
+            };
+            if !combined.is_empty() {
+                out.push(InstantViewBlock::AuthorDate(combined));
+            }
+        }
+        Some("pageBlockParagraph" | "pageBlockFooter") => {
+            let s = rich_str("text");
+            if !s.is_empty() {
+                out.push(InstantViewBlock::Paragraph(s));
+            }
+        }
+        Some("pageBlockPullQuote") => {
+            let s = rich_str("text");
+            if !s.is_empty() {
+                out.push(InstantViewBlock::Quote(s));
+            }
+        }
+        Some("pageBlockBlockQuote") => {
+            if let Some(sub_blocks) = blk.get("blocks").and_then(|v| v.as_array()) {
+                let mut parts = Vec::new();
+                for sub in sub_blocks {
+                    collect_page_block_text(sub, &mut parts);
+                }
+                let joined = parts.join("\n");
+                if !joined.trim().is_empty() {
+                    out.push(InstantViewBlock::Quote(joined.trim().to_string()));
+                }
+            }
+        }
+        Some("pageBlockPreformatted") => {
+            let mut buf = String::new();
+            if let Some(rt) = blk.get("text") {
+                flatten_rich_text(rt, &mut buf);
+            }
+            let code = buf.trim_end_matches('\n').to_string();
+            let language = blk
+                .get("language")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if !code.trim().is_empty() {
+                out.push(InstantViewBlock::Code {
+                    text: code,
+                    language,
+                });
+            }
+        }
+        Some("pageBlockTable") => {
+            let mut tables = Vec::new();
+            collect_page_block_tables(blk, &mut tables);
+            for t in tables {
+                out.push(InstantViewBlock::Table(t));
+            }
+        }
+        Some("pageBlockPhoto" | "pageBlockAnimation" | "pageBlockVideo") => {
+            let mut buf = String::new();
+            if let Some(cap) = blk.get("caption").and_then(|c| c.get("text")) {
+                flatten_rich_text(cap, &mut buf);
+            }
+            let trimmed = buf.trim();
+            if !trimmed.is_empty() {
+                out.push(InstantViewBlock::AuthorDate(trimmed.to_string()));
+            }
+        }
+        Some("pageBlockList") => {
+            if let Some(items) = blk.get("items").and_then(|v| v.as_array()) {
+                for item in items {
+                    if let Some(pblks) = item.get("page_blocks").and_then(|v| v.as_array()) {
+                        for sub in pblks {
+                            collect_instant_view_blocks(sub, out);
+                        }
+                    }
+                }
+            }
+        }
+        Some("pageBlockDetails") => {
+            let h = rich_str("header");
+            if !h.is_empty() {
+                out.push(InstantViewBlock::Header(h));
+            }
+            if let Some(pblks) = blk.get("page_blocks").and_then(|v| v.as_array()) {
+                for sub in pblks {
+                    collect_instant_view_blocks(sub, out);
+                }
+            }
+        }
+        Some("pageBlockCollage" | "pageBlockSlideshow") => {
+            if let Some(pblks) = blk.get("page_blocks").and_then(|v| v.as_array()) {
+                for sub in pblks {
+                    collect_instant_view_blocks(sub, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(super) fn collect_page_block_text(blk: &Value, out: &mut Vec<String>) {
     let mut buf = String::new();
     match blk.get("@type").and_then(|v| v.as_str()) {
         Some(

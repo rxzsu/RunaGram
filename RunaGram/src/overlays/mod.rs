@@ -22,12 +22,14 @@ mod contacts;
 mod scheduled;
 mod story;
 mod gift_shop;
+mod instant_view;
 
 pub use self::context_menu::{message_context_menu, chat_context_menu, forward_modal};
 pub use self::contacts::contacts_modal;
 pub use self::scheduled::{scheduled_modal, status_toast_pill};
 pub use self::story::story_viewer_modal;
 pub use self::gift_shop::gift_shop_modal;
+pub use self::instant_view::instant_view_modal;
 pub use self::lightbox::{photo_lightbox};
 pub use self::gift::{gift_modal};
 pub use self::accounts::{account_switcher};

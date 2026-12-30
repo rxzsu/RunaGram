@@ -541,6 +541,33 @@ pub enum InlineButtonAction {
 }
 
 #[derive(Debug, Clone)]
+pub struct ChatActionBarInfo {
+    pub can_block: bool,
+    pub can_add_contact: bool,
+    pub registration_month: i32,
+    pub registration_year: i32,
+    pub country_code: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum InstantViewBlock {
+    Title(String),
+    Subtitle(String),
+    Header(String),
+    AuthorDate(String),
+    Paragraph(String),
+    Quote(String),
+    Code { text: String, language: String },
+    Table(Vec<Vec<String>>),
+}
+
+#[derive(Debug, Clone)]
+pub struct InstantViewData {
+    pub url: String,
+    pub blocks: Vec<InstantViewBlock>,
+}
+
+#[derive(Debug, Clone)]
 pub struct InlineQueryItem {
     pub id: String,
     pub title: String,
@@ -636,6 +663,7 @@ pub struct LinkPreviewInfo {
     pub photo_file_id: Option<i32>,
     pub photo_path: Option<PathBuf>,
     pub is_upgraded_gift: bool,
+    pub instant_view_version: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -1161,6 +1189,11 @@ pub enum TdEvent {
     SimilarChatsLoaded {
         chat_id: i64,
         chat_ids: Vec<i64>,
+    },
+    InstantViewLoaded(InstantViewData),
+    ChatActionBarUpdated {
+        chat_id: i64,
+        bar: Option<ChatActionBarInfo>,
     },
     StoryLoaded(StoryViewItem),
     ChannelStatsLoaded {
