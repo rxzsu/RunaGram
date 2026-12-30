@@ -1050,6 +1050,7 @@ pub fn message_bubble_block(
 
     if is_sticker {
         let sticker_size = 156.0;
+        let set_id = msg.sticker_set_id;
         let sticker_el = if msg.sticker_is_tgs
             && let Some(p) = &msg.sticker_path
             && let Some(px) = s.media.emoji_anims.pixels(p)
@@ -1057,18 +1058,32 @@ pub fn message_bubble_block(
             let replay_path = p.clone();
             el().key(format!("sticker-tgs-{render_key}"))
                 .role("button")
-                .label("Повторить анимацию стикера")
+                .label("Открыть набор стикеров")
                 .size(sticker_size, sticker_size)
                 .press_scale(0.95)
                 .motion(motion::SNAPPY)
                 .on_press(move |s: &mut State| {
                     s.media.emoji_anims.replay(&replay_path);
+                    if let Some(id) = set_id {
+                        s.open_sticker_set_modal(id);
+                    }
                 })
                 .pixels_fit(px, SurfaceFit::Fit)
         } else if let Some(p) = &msg.sticker_path
             && let Some(decoded) = s.media.images.get(p, false)
         {
-            el().size(sticker_size, sticker_size).pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+            el().key(format!("sticker-img-{render_key}"))
+                .role("button")
+                .label("Открыть набор стикеров")
+                .size(sticker_size, sticker_size)
+                .press_scale(0.95)
+                .motion(motion::SNAPPY)
+                .on_press(move |s: &mut State| {
+                    if let Some(id) = set_id {
+                        s.open_sticker_set_modal(id);
+                    }
+                })
+                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
         } else if let Some(p) = &msg.photo_path
             && let Some(decoded) = s.media.images.get(p, false)
         {

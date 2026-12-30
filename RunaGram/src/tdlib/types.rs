@@ -782,6 +782,7 @@ pub struct ChatMessage {
     pub sticker_file_id: Option<i32>,
     pub sticker_path: Option<PathBuf>,
     pub sticker_is_tgs: bool,
+    pub sticker_set_id: Option<i64>,
     pub view_count: i32,
     pub forward_count: i32,
     pub reply_count: i32,
@@ -829,8 +830,82 @@ pub struct SavedTagItem {
 pub struct AvailableGiftItem {
     pub id: i64,
     pub title: String,
+    pub emoji: String,
     pub star_count: i64,
+    pub default_sell_star_count: i64,
     pub resale_count: i32,
+    pub min_resale_star_count: i64,
+    pub is_new: bool,
+    pub is_premium: bool,
+    pub remaining_count: Option<i32>,
+    pub total_count: Option<i32>,
+    pub sticker_file_id: Option<i32>,
+    pub sticker_path: Option<PathBuf>,
+    pub thumb_file_id: Option<i32>,
+    pub thumb_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PremiumGiftOption {
+    pub currency: String,
+    pub amount: i64,
+    pub star_count: i64,
+    pub discount_percentage: i32,
+    pub month_count: i32,
+    pub sticker_file_id: Option<i32>,
+    pub sticker_path: Option<PathBuf>,
+    pub thumb_file_id: Option<i32>,
+    pub thumb_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PremiumPromoItem {
+    pub feature_type: String,
+    pub title: String,
+    pub description: String,
+    pub video_file_id: Option<i32>,
+    pub video_path: Option<PathBuf>,
+    pub thumb_file_id: Option<i32>,
+    pub thumb_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SponsoredMsg {
+    pub message_id: i64,
+    pub title: String,
+    pub text: String,
+    pub button_text: String,
+    pub url: String,
+    pub is_recommended: bool,
+    pub photo_file_id: Option<i32>,
+    pub photo_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ResoldGiftItem {
+    pub id: i64,
+    pub regular_gift_id: i64,
+    pub title: String,
+    pub name: String,
+    pub number: i32,
+    pub model_name: String,
+    pub model_rarity_pm: i32,
+    pub backdrop_name: String,
+    pub backdrop_rarity_pm: i32,
+    pub backdrop_center_rgb: Option<u32>,
+    pub symbol_name: String,
+    pub symbol_rarity_pm: i32,
+    pub star_price: i64,
+    pub gram_cent_price: i64,
+    pub gram_amount: i64,
+    pub gram_only: bool,
+    pub is_fixed_on_chain: bool,
+    pub uses_on_chain_resale: bool,
+    pub emoji: String,
+    pub sticker_file_id: Option<i32>,
+    pub sticker_path: Option<PathBuf>,
+    pub thumb_file_id: Option<i32>,
+    pub thumb_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -1222,6 +1297,46 @@ pub enum TdEvent {
     },
     SavedTagsLoaded(Vec<SavedTagItem>),
     AvailableGiftsLoaded(Vec<AvailableGiftItem>),
+    PremiumGiftOptionsLoaded(Vec<PremiumGiftOption>),
+    PremiumStateLoaded {
+        state_text: String,
+        promos: Vec<PremiumPromoItem>,
+        monthly_price_label: String,
+    },
+    CanPostStoryChecked {
+        ok: bool,
+        premium_needed: bool,
+        reason: String,
+    },
+    SponsoredMessagesLoaded {
+        chat_id: i64,
+        first: Option<SponsoredMsg>,
+    },
+    PremiumGiftPaymentFormReady {
+        form_id: i64,
+        user_id: i64,
+        star_count: i64,
+        month_count: i32,
+        text: String,
+    },
+    OnChainGiftTxReady {
+        is_fragment: bool,
+        address: String,
+        gram_amount: i64,
+        message_count: usize,
+    },
+    ResaleGiftsLoaded {
+        gift_id: i64,
+        total_count: i32,
+        gifts: Vec<ResoldGiftItem>,
+        next_offset: String,
+        append: bool,
+    },
+    ResoldGiftResult {
+        ok: bool,
+        new_star_price: Option<i64>,
+        new_gram_cent_price: Option<i64>,
+    },
     ChatActiveStoriesUpdated(ActiveStoryInfo),
     CallbackQueryAnswer {
         text: String,

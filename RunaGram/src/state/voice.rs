@@ -231,6 +231,7 @@ impl State {
                     sticker_file_id: None,
                     sticker_path: None,
                     sticker_is_tgs: false,
+                    sticker_set_id: None,
                     view_count: 0,
                     forward_count: 0,
                     reply_count: 0,

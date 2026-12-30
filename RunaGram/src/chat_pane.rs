@@ -490,6 +490,105 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         top_overlay = top_overlay.child(pin_row);
     }
 
+    if let Some(ad) = s.chat.sponsored_messages.get(&chat_id) {
+        let ad_id = ad.message_id;
+        let ad_url = ad.url.clone();
+        let label = if ad.is_recommended {
+            "Рекомендация"
+        } else {
+            "Реклама"
+        };
+        let thumb = if let Some(p) = &ad.photo_path
+            && let Some(dec) = s
+                .media
+                .images
+                .get(p, true)
+                .or_else(|| s.media.images.get(p, false))
+        {
+            Some(
+                el().size(36.0, 36.0)
+                    .radius(8.0)
+                    .clip_rounded(8.0)
+                    .pixels_fit(&dec.pixels, SurfaceFit::Fit),
+            )
+        } else {
+            None
+        };
+        let mut ad_row = row()
+            .key(format!("sponsored-banner-{chat_id}"))
+            .role("button")
+            .label(format!("{label} {}", ad.title))
+            .w_full()
+            .px(12.0)
+            .py(7.0)
+            .gap(10.0)
+            .radius(14.0)
+            .fill(Color::srgba_u8(0x18, 0x1B, 0x22, 0xEB))
+            .hover(Color::srgba_u8(0x22, 0x26, 0x30, 0xF0))
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E))
+            .center_y()
+            .on_press(move |s: &mut State| {
+                if let Some(td) = &s.td {
+                    td.click_chat_sponsored_message(chat_id, ad_id);
+                }
+                if !ad_url.is_empty() {
+                    let _ = rune::open_path(&ad_url);
+                }
+            })
+            .child(
+                col()
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(
+                        row()
+                            .gap(6.0)
+                            .center_y()
+                            .child(
+                                text(label)
+                                    .font(rune::TextStyle::new(12.0, 600.0))
+                                    .color(tg_blue()),
+                            )
+                            .child(
+                                text(ad.title.clone())
+                                    .font(rune::TextStyle::new(12.0, 700.0))
+                                    .color(t.text)
+                                    .truncate(),
+                            )
+                            .child(
+                                el().key(format!("sponsored-about-{chat_id}"))
+                                    .role("button")
+                                    .label("Что это за реклама")
+                                    .px(6.0)
+                                    .h(16.0)
+                                    .radius(8.0)
+                                    .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1C))
+                                    .center()
+                                    .on_press(|s: &mut State| {
+                                        s.open_premium_showcase();
+                                    })
+                                    .child(
+                                        text("что это?")
+                                            .font(rune::TextStyle::new(9.5, 500.0))
+                                            .color(t.text_secondary),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        text(ad.text.clone())
+                            .font(rune::TextStyle::new(11.5, 400.0))
+                            .color(t.text_secondary)
+                            .truncate(),
+                    ),
+            );
+        if let Some(th) = thumb {
+            ad_row = ad_row.child(th);
+        }
+        top_overlay = top_overlay.child(ad_row);
+    }
+
     let last_read_outbox = s
         .sidebar
         .chats

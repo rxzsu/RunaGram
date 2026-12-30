@@ -22,6 +22,8 @@ mod contacts;
 mod scheduled;
 mod story;
 mod gift_shop;
+mod premium;
+mod sticker_set;
 mod instant_view;
 mod reactions_modal;
 
@@ -30,6 +32,8 @@ pub use self::contacts::contacts_modal;
 pub use self::scheduled::{scheduled_modal, status_toast_pill};
 pub use self::story::story_viewer_modal;
 pub use self::gift_shop::gift_shop_modal;
+pub use self::premium::premium_showcase_modal;
+pub use self::sticker_set::sticker_set_modal;
 pub use self::instant_view::instant_view_modal;
 pub use self::reactions_modal::reactions_modal;
 pub use self::lightbox::{photo_lightbox};

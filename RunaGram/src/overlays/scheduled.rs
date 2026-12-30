@@ -169,17 +169,20 @@ pub fn status_toast_pill(s: &State) -> Option<El> {
             .center()
             .child(
                 row()
-                    .px(14.0)
-                    .py(8.0)
+                    .max_w(460.0)
+                    .px(16.0)
+                    .py(9.0)
                     .radius(18.0)
-                    .fill(Color::srgba_u8(0x18, 0x1B, 0x24, 0xEB))
+                    .fill(Color::srgba_u8(0x18, 0x1B, 0x24, 0xF0))
                     .backdrop_blur(BackdropBlur::new(18.0))
                     .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A))
                     .shadow(8.0, 20.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x50))
                     .child(
                         text(msg.clone())
+                            .max_w(420.0)
                             .font(TextStyle::new(12.5, 500.0))
-                            .color(Color::WHITE),
+                            .color(Color::WHITE)
+                            .wrap(),
                     ),
             ),
     )

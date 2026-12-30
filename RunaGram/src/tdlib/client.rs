@@ -503,6 +503,15 @@ impl TdClient {
         }));
     }
 
+    pub fn change_sticker_set(&self, set_id: i64, is_installed: bool, is_archived: bool) {
+        self.send_json(json!({
+            "@type": "changeStickerSet",
+            "set_id": set_id.to_string(),
+            "is_installed": is_installed,
+            "is_archived": is_archived
+        }));
+    }
+
     pub fn get_custom_emoji_set(&self, set_id: i64) {
         self.send_json(json!({
             "@type": "getStickerSet",
@@ -2027,6 +2036,251 @@ impl TdClient {
             },
             "is_private": is_private,
             "pay_for_upgrade": false
+        }));
+    }
+
+    pub fn search_gifts_for_resale(
+        &self,
+        gift_id: i64,
+        query: &str,
+        order_kind: u8,
+        currency_filter: u8,
+        offset: &str,
+        limit: i32,
+    ) {
+        let order_type = match order_kind {
+            1 => "giftForResaleOrderNumber",
+            2 => "giftForResaleOrderPriceChangeDate",
+            _ => "giftForResaleOrderPrice",
+        };
+        let (for_stars, for_grams) = match currency_filter {
+            1 => (false, true),
+            2 => (false, false),
+            _ => (true, false),
+        };
+        let extra = format!(
+            "resale_search:{gift_id}:{}",
+            if offset.is_empty() { 0 } else { 1 }
+        );
+        self.send_json(json!({
+            "@type": "searchGiftsForResale",
+            "@extra": extra,
+            "gift_ids": [gift_id.to_string()],
+            "query": query.trim(),
+            "order": { "@type": order_type },
+            "reverse_order": false,
+            "for_crafting": false,
+            "for_stars": for_stars,
+            "for_grams": for_grams,
+            "for_fragment": false,
+            "attributes": [],
+            "offset": offset,
+            "limit": limit
+        }));
+    }
+
+    pub fn send_resold_gift(
+        &self,
+        gift_name: &str,
+        owner_user_id: i64,
+        star_price: i64,
+        text: &str,
+        is_private: bool,
+    ) {
+        self.send_json(json!({
+            "@type": "sendResoldGift",
+            "@extra": "send_resold_gift",
+            "gift_name": gift_name,
+            "owner_id": {
+                "@type": "messageSenderUser",
+                "user_id": owner_user_id
+            },
+            "price": {
+                "@type": "giftResalePriceStar",
+                "star_count": star_price
+            },
+            "text": {
+                "@type": "formattedText",
+                "text": text.trim(),
+                "entities": []
+            },
+            "is_private": is_private
+        }));
+    }
+
+    pub fn send_resold_gift_gram(
+        &self,
+        gift_name: &str,
+        owner_user_id: i64,
+        gram_cent_price: i64,
+        text: &str,
+        is_private: bool,
+    ) {
+        self.send_json(json!({
+            "@type": "sendResoldGift",
+            "@extra": "send_resold_gift",
+            "gift_name": gift_name,
+            "owner_id": {
+                "@type": "messageSenderUser",
+                "user_id": owner_user_id
+            },
+            "price": {
+                "@type": "giftResalePriceGram",
+                "gram_cent_count": gram_cent_price
+            },
+            "text": {
+                "@type": "formattedText",
+                "text": text.trim(),
+                "entities": []
+            },
+            "is_private": is_private
+        }));
+    }
+
+    pub fn get_gift_on_chain_purchase_transaction(
+        &self,
+        gift_name: &str,
+        owner_user_id: i64,
+        gram_amount: i64,
+        text: &str,
+        is_private: bool,
+    ) {
+        self.send_json(json!({
+            "@type": "getGiftOnChainPurchaseTransaction",
+            "@extra": "gift_onchain_tx",
+            "gift_name": gift_name,
+            "owner_id": {
+                "@type": "messageSenderUser",
+                "user_id": owner_user_id
+            },
+            "gram_amount": gram_amount.to_string(),
+            "text": {
+                "@type": "formattedText",
+                "text": text.trim(),
+                "entities": []
+            },
+            "is_private": is_private
+        }));
+    }
+
+    pub fn get_premium_gift_payment_options(&self) {
+        self.send_json(json!({
+            "@type": "getPremiumGiftPaymentOptions",
+            "@extra": "premium_gift_opts"
+        }));
+    }
+
+    pub fn get_premium_state(&self) {
+        self.send_json(json!({
+            "@type": "getPremiumState",
+            "@extra": "premium_state"
+        }));
+    }
+
+    pub fn get_chat_sponsored_messages(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "getChatSponsoredMessages",
+            "@extra": format!("sponsored:{chat_id}"),
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn click_chat_sponsored_message(&self, chat_id: i64, message_id: i64) {
+        self.send_json(json!({
+            "@type": "clickChatSponsoredMessage",
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "is_media_click": false,
+            "from_fullscreen": false
+        }));
+    }
+
+    pub fn view_sponsored_message(&self, chat_id: i64, message_id: i64) {
+        self.send_json(json!({
+            "@type": "viewMessages",
+            "chat_id": chat_id,
+            "message_ids": [message_id],
+            "source": { "@type": "messageSourceChatHistory" },
+            "force_read": true
+        }));
+    }
+
+    pub fn get_premium_gift_payment_form(
+        &self,
+        user_id: i64,
+        star_count: i64,
+        month_count: i32,
+        text: &str,
+    ) {
+        self.send_json(json!({
+            "@type": "getPaymentForm",
+            "@extra": format!("premium_gift_form:{user_id}:{star_count}:{month_count}"),
+            "input_invoice": {
+                "@type": "inputInvoiceTelegram",
+                "purpose": {
+                    "@type": "telegramPaymentPurposePremiumGift",
+                    "currency": "XTR",
+                    "amount": star_count,
+                    "user_id": user_id,
+                    "month_count": month_count,
+                    "text": {
+                        "@type": "formattedText",
+                        "text": text.trim(),
+                        "entities": []
+                    }
+                }
+            },
+            "theme": {
+                "@type": "themeParameters",
+                "background_color": 0x15181F,
+                "secondary_background_color": 0x1E222A,
+                "header_background_color": 0x15181F,
+                "bottom_bar_background_color": 0x15181F,
+                "section_background_color": 0x1E222A,
+                "section_separator_color": 0x2B303A,
+                "text_color": 0xFFFFFF,
+                "accent_text_color": 0x2D8CEB,
+                "section_header_text_color": 0x8E98A8,
+                "subtitle_text_color": 0x8E98A8,
+                "destructive_text_color": 0xE55353,
+                "hint_color": 0x7A8494,
+                "link_color": 0x2D8CEB,
+                "button_color": 0x2D8CEB,
+                "button_text_color": 0xFFFFFF
+            }
+        }));
+    }
+
+    pub fn send_premium_gift_payment_form(
+        &self,
+        form_id: i64,
+        user_id: i64,
+        star_count: i64,
+        month_count: i32,
+        text: &str,
+    ) {
+        self.send_json(json!({
+            "@type": "sendPaymentForm",
+            "@extra": "premium_gift_send",
+            "input_invoice": {
+                "@type": "inputInvoiceTelegram",
+                "purpose": {
+                    "@type": "telegramPaymentPurposePremiumGift",
+                    "currency": "XTR",
+                    "amount": star_count,
+                    "user_id": user_id,
+                    "month_count": month_count,
+                    "text": {
+                        "@type": "formattedText",
+                        "text": text.trim(),
+                        "entities": []
+                    }
+                }
+            },
+            "payment_form_id": form_id.to_string(),
+            "order_info_id": "",
+            "shipping_option_id": "",
+            "tip_amount": 0
         }));
     }
 

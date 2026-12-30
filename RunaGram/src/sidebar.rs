@@ -1005,7 +1005,26 @@ fn stories_strip(s: &State, t: Theme) -> El {
         .items_center()
         .press_scale(0.95)
         .motion(motion::SNAPPY)
-        .on_press(|_s: &mut State, tx: &mut rune::Tx| {
+        .on_press(|s: &mut State, tx: &mut rune::Tx| {
+            if let Some((premium_needed, msg)) = s.profile.can_post_story_err.clone() {
+                s.toast(msg);
+                if premium_needed {
+                    s.open_premium_showcase();
+                }
+                return;
+            }
+            if let (Some(td), Some(me)) = (&s.td, &s.settings.me) {
+                let is_prem = s.profile.user_is_premium.contains(&me.id);
+                if !is_prem {
+                    td.can_post_story(me.id);
+                    s.toast(
+                        "В данный момент публикация историй доступна только подписчикам Telegram Premium."
+                            .into(),
+                    );
+                    s.open_premium_showcase();
+                    return;
+                }
+            }
             let options = rune::FileDialogOptions {
                 title: "Опубликовать историю".into(),
                 ..Default::default()

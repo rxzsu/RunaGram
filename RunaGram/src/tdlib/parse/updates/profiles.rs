@@ -15,10 +15,59 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         })
                         .unwrap_or(0);
                     let star_count = g.get("star_count").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let default_sell_star_count = g
+                        .get("default_sell_star_count")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0);
                     let resale_count = ag
                         .get("resale_count")
                         .and_then(|v| v.as_i64())
                         .unwrap_or(0) as i32;
+                    let min_resale_star_count = ag
+                        .get("min_resale_star_count")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0);
+                    let is_new = g.get("is_new").and_then(|v| v.as_bool()).unwrap_or(false);
+                    let is_premium = g
+                        .get("is_premium")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let overall = g.get("overall_limits");
+                    let remaining_count = overall
+                        .and_then(|o| o.get("remaining_count"))
+                        .and_then(|v| v.as_i64())
+                        .map(|n| n as i32);
+                    let total_count = overall
+                        .and_then(|o| o.get("total_count"))
+                        .and_then(|v| v.as_i64())
+                        .map(|n| n as i32);
+                    let sticker = g.get("sticker");
+                    let emoji = sticker
+                        .and_then(|s| s.get("emoji"))
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("🎁")
+                        .to_string();
+                    let (sticker_file_id, sticker_path, _) = sticker
+                        .and_then(|s| s.get("sticker"))
+                        .map(extract_td_file)
+                        .unwrap_or((None, None, None));
+                    let thumb_obj = sticker.and_then(|s| s.get("thumbnail")).filter(|t| {
+                        matches!(
+                            t.get("format")
+                                .and_then(|f| f.get("@type"))
+                                .and_then(|v| v.as_str()),
+                            Some(
+                                "thumbnailFormatWebp"
+                                    | "thumbnailFormatPng"
+                                    | "thumbnailFormatJpeg"
+                            )
+                        )
+                    });
+                    let (thumb_file_id, thumb_path, _) = thumb_obj
+                        .and_then(|t| t.get("file"))
+                        .map(extract_td_file)
+                        .unwrap_or((None, None, None));
                     let title = ag
                         .get("title")
                         .and_then(|v| v.as_str())
@@ -29,13 +78,660 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         gifts.push(AvailableGiftItem {
                             id,
                             title,
+                            emoji,
                             star_count,
+                            default_sell_star_count,
                             resale_count,
+                            min_resale_star_count,
+                            is_new,
+                            is_premium,
+                            remaining_count,
+                            total_count,
+                            sticker_file_id,
+                            sticker_path,
+                            thumb_file_id,
+                            thumb_path,
                         });
                     }
                 }
             }
             events.push(TdEvent::AvailableGiftsLoaded(gifts));
+        }
+        Some("giftsForResale") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            let mut parts = extra.split(':');
+            let _ = parts.next();
+            let req_gift_id = parts
+                .next()
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(0);
+            let append = parts.next().is_some_and(|s| s == "1");
+            let total_count = val
+                .get("total_count")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32;
+            let next_offset = val
+                .get("next_offset")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let mut gifts = Vec::new();
+            if let Some(arr) = val.get("gifts").and_then(|v| v.as_array()) {
+                for item in arr {
+                    let ug = item.get("gift").unwrap_or(&Value::Null);
+                    let id = ug
+                        .get("id")
+                        .and_then(|v| {
+                            v.as_i64()
+                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                        })
+                        .unwrap_or(0);
+                    let regular_gift_id = ug
+                        .get("regular_gift_id")
+                        .and_then(|v| {
+                            v.as_i64()
+                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                        })
+                        .unwrap_or(req_gift_id);
+                    let title = ug
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let name = ug
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let number = ug
+                        .get("number")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32;
+                    let rarity_pm = |obj: Option<&Value>| -> i32 {
+                        obj.and_then(|o| o.get("rarity"))
+                            .and_then(|r| r.get("per_mille"))
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(0) as i32
+                    };
+                    let model = ug.get("model");
+                    let model_name = model
+                        .and_then(|m| m.get("name"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let model_rarity_pm = rarity_pm(model);
+                    let backdrop = ug.get("backdrop");
+                    let backdrop_name = backdrop
+                        .and_then(|b| b.get("name"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let backdrop_rarity_pm = rarity_pm(backdrop);
+                    let backdrop_center_rgb = backdrop
+                        .and_then(|b| b.get("colors"))
+                        .and_then(|c| c.get("center_color"))
+                        .and_then(|v| v.as_i64())
+                        .map(|n| (n as u32) & 0xFF_FFFF);
+                    let symbol = ug.get("symbol");
+                    let symbol_name = symbol
+                        .and_then(|s| s.get("name"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let symbol_rarity_pm = rarity_pm(symbol);
+                    let rp = ug.get("resale_parameters");
+                    let star_price = rp
+                        .and_then(|p| p.get("star_count"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0);
+                    let gram_cent_price = rp
+                        .and_then(|p| p.get("gram_cent_count"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0);
+                    let gram_amount = rp
+                        .and_then(|p| p.get("gram_amount"))
+                        .and_then(|v| {
+                            v.as_i64()
+                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                        })
+                        .unwrap_or(0);
+                    let gram_only = rp
+                        .and_then(|p| p.get("gram_only"))
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let is_fixed_on_chain = rp
+                        .and_then(|p| p.get("is_fixed_on_chain"))
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let uses_on_chain_resale = ug
+                        .get("uses_on_chain_resale")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let sticker = model.and_then(|m| m.get("sticker"));
+                    let emoji = sticker
+                        .and_then(|s| s.get("emoji"))
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("🎁")
+                        .to_string();
+                    let (sticker_file_id, sticker_path, _) = sticker
+                        .and_then(|s| s.get("sticker"))
+                        .map(extract_td_file)
+                        .unwrap_or((None, None, None));
+                    let thumb_obj = sticker.and_then(|s| s.get("thumbnail")).filter(|t| {
+                        matches!(
+                            t.get("format")
+                                .and_then(|f| f.get("@type"))
+                                .and_then(|v| v.as_str()),
+                            Some(
+                                "thumbnailFormatWebp"
+                                    | "thumbnailFormatPng"
+                                    | "thumbnailFormatJpeg"
+                            )
+                        )
+                    });
+                    let (thumb_file_id, thumb_path, _) = thumb_obj
+                        .and_then(|t| t.get("file"))
+                        .map(extract_td_file)
+                        .unwrap_or((None, None, None));
+                    if !name.is_empty() {
+                        gifts.push(ResoldGiftItem {
+                            id,
+                            regular_gift_id,
+                            title,
+                            name,
+                            number,
+                            model_name,
+                            model_rarity_pm,
+                            backdrop_name,
+                            backdrop_rarity_pm,
+                            backdrop_center_rgb,
+                            symbol_name,
+                            symbol_rarity_pm,
+                            star_price,
+                            gram_cent_price,
+                            gram_amount,
+                            gram_only,
+                            is_fixed_on_chain,
+                            uses_on_chain_resale,
+                            emoji,
+                            sticker_file_id,
+                            sticker_path,
+                            thumb_file_id,
+                            thumb_path,
+                        });
+                    }
+                }
+            }
+            events.push(TdEvent::ResaleGiftsLoaded {
+                gift_id: req_gift_id,
+                total_count,
+                gifts,
+                next_offset,
+                append,
+            });
+        }
+        Some("giftResaleResultOk") => {
+            events.push(TdEvent::ResoldGiftResult {
+                ok: true,
+                new_star_price: None,
+                new_gram_cent_price: None,
+            });
+        }
+        Some("giftResaleResultPriceIncreased") => {
+            let price = val.get("price");
+            let ptype = price.and_then(|p| p.get("@type")).and_then(|v| v.as_str());
+            let (new_star_price, new_gram_cent_price) = match ptype {
+                Some("giftResalePriceStar") => (
+                    price.and_then(|p| p.get("star_count")).and_then(|v| v.as_i64()),
+                    None,
+                ),
+                Some("giftResalePriceGram") => (
+                    None,
+                    price
+                        .and_then(|p| p.get("gram_cent_count"))
+                        .and_then(|v| v.as_i64()),
+                ),
+                _ => (None, None),
+            };
+            events.push(TdEvent::ResoldGiftResult {
+                ok: false,
+                new_star_price,
+                new_gram_cent_price,
+            });
+        }
+        Some("premiumGiftPaymentOptions") => {
+            let mut options = Vec::new();
+            if let Some(arr) = val.get("options").and_then(|v| v.as_array()) {
+                for opt in arr {
+                    let currency = opt
+                        .get("currency")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let amount = opt.get("amount").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let star_count = opt.get("star_count").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let discount_percentage = opt
+                        .get("discount_percentage")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32;
+                    let month_count = opt
+                        .get("month_count")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32;
+                    let sticker = opt.get("sticker");
+                    let (sticker_file_id, sticker_path, _) = sticker
+                        .and_then(|s| s.get("sticker"))
+                        .map(extract_td_file)
+                        .unwrap_or((None, None, None));
+                    let thumb_obj = sticker.and_then(|s| s.get("thumbnail")).filter(|t| {
+                        matches!(
+                            t.get("format")
+                                .and_then(|f| f.get("@type"))
+                                .and_then(|v| v.as_str()),
+                            Some(
+                                "thumbnailFormatWebp"
+                                    | "thumbnailFormatPng"
+                                    | "thumbnailFormatJpeg"
+                            )
+                        )
+                    });
+                    let (thumb_file_id, thumb_path, _) = thumb_obj
+                        .and_then(|t| t.get("file"))
+                        .map(extract_td_file)
+                        .unwrap_or((None, None, None));
+                    if month_count > 0 {
+                        options.push(PremiumGiftOption {
+                            currency,
+                            amount,
+                            star_count,
+                            discount_percentage,
+                            month_count,
+                            sticker_file_id,
+                            sticker_path,
+                            thumb_file_id,
+                            thumb_path,
+                        });
+                    }
+                }
+            }
+            events.push(TdEvent::PremiumGiftOptionsLoaded(options));
+        }
+        Some("premiumState") => {
+            let state_text = val
+                .get("state")
+                .and_then(|s| s.get("text"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let mut monthly_price_label = String::new();
+            if let Some(opts) = val.get("payment_options").and_then(|v| v.as_array()) {
+                let mut best: Option<(i32, String, i64)> = None;
+                for item in opts {
+                    let po = item.get("payment_option").unwrap_or(item);
+                    let months = po.get("month_count").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                    let amount = po.get("amount").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let currency = po
+                        .get("currency")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    if months > 0 && amount > 0 && (best.is_none() || months < best.as_ref().unwrap().0) {
+                        best = Some((months, currency, amount));
+                    }
+                }
+                if let Some((months, currency, amount)) = best {
+                    let per_month = (amount as f64 / 100.0) / months as f64;
+                    monthly_price_label = match currency.as_str() {
+                        "RUB" => format!("{per_month:.2} ₽ в месяц"),
+                        "USD" => format!("${per_month:.2} в месяц"),
+                        "EUR" => format!("€{per_month:.2} в месяц"),
+                        other => format!("{per_month:.2} {other} в месяц"),
+                    };
+                }
+            }
+            let mut promos = Vec::new();
+            if let Some(arr) = val.get("animations").and_then(|v| v.as_array()) {
+                for item in arr {
+                    let feature_type = item
+                        .get("feature")
+                        .and_then(|f| f.get("@type"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let (title, description) = match feature_type.as_str() {
+                        "premiumFeatureIncreasedLimits" => (
+                            "Удвоенные лимиты",
+                            "До 1000 каналов, 20 папок, 10 закреплённых чатов и 20 публичных ссылок.",
+                        ),
+                        "premiumFeatureIncreasedUploadFileSize" => (
+                            "Безлимитное хранилище",
+                            "Загрузка файлов размером до 4 ГБ, объём облачного хранилища не ограничен.",
+                        ),
+                        "premiumFeatureImprovedDownloadSpeed" => (
+                            "Ускоренная загрузка",
+                            "Максимальная скорость скачивания файлов и медиа без ограничений.",
+                        ),
+                        "premiumFeatureVoiceRecognition" => (
+                            "Расшифровка аудио",
+                            "Мгновенный перевод голосовых и видеосообщений в текст.",
+                        ),
+                        "premiumFeatureDisabledAds" => (
+                            "Без рекламы",
+                            "Спонсорские сообщения в публичных каналах полностью отключены.",
+                        ),
+                        "premiumFeatureUniqueReactions" => (
+                            "Уникальные реакции",
+                            "Расширенный набор реакций и до 3 реакций на одно сообщение.",
+                        ),
+                        "premiumFeatureUniqueStickers" => (
+                            "Эксклюзивные стикеры",
+                            "Уникальные стикеры с полноэкранными анимациями.",
+                        ),
+                        "premiumFeatureCustomEmoji" => (
+                            "Анимированные эмодзи",
+                            "Тысячи кастомных эмодзи в сообщениях, подписях и реакциях.",
+                        ),
+                        "premiumFeatureAdvancedChatManagement" => (
+                            "Управление чатами",
+                            "Папка по умолчанию, автоархивация и скрытие новых чатов.",
+                        ),
+                        "premiumFeatureProfileBadge" => (
+                            "Значок подписчика",
+                            "Звезда Telegram Premium рядом с именем в профиле и чатах.",
+                        ),
+                        "premiumFeatureAppIcons" => (
+                            "Иконки приложения",
+                            "Выбор альтернативных иконок Telegram для рабочего стола.",
+                        ),
+                        "premiumFeatureAnimatedProfilePhoto" => (
+                            "Видеоаватары",
+                            "Анимированные фото профиля, видимые всем в чатах и списках.",
+                        ),
+                        "premiumFeatureForumTopicIcon" => (
+                            "Иконки тем",
+                            "Кастомные эмодзи-значки для тем в группах и форумах.",
+                        ),
+                        "premiumFeatureRealTimeChatTranslation" => (
+                            "Перевод чатов",
+                            "Автоматический перевод сообщений и каналов в реальном времени.",
+                        ),
+                        "premiumFeatureUpgradedStories" => (
+                            "Истории без границ",
+                            "Приоритетный показ, режим инкогнито, сохранение в галерею и длинные подписи.",
+                        ),
+                        "premiumFeatureMessagePrivacy" => (
+                            "Приватность сообщений",
+                            "Запрет на голосовые или ограничения входящих для всех, кроме контактов.",
+                        ),
+                        "premiumFeatureLastSeenTimes" => (
+                            "Время захода",
+                            "Видьте время последнего визита других, даже скрывая своё.",
+                        ),
+                        "premiumFeatureMessageEffects" => (
+                            "Эффекты сообщений",
+                            "Сотни анимированных эффектов при отправке сообщений.",
+                        ),
+                        "premiumFeatureEmojiStatus" => (
+                            "Статус-эмодзи",
+                            "Установите любой кастомный эмодзи или NFT рядом с вашим именем.",
+                        ),
+                        "premiumFeatureWallpapers" => (
+                            "Обои для обоих",
+                            "Устанавливайте общие обои в личных чатах сразу для двоих.",
+                        ),
+                        _ => continue,
+                    };
+                    let anim = item.get("animation");
+                    let (video_file_id, video_path, _) = anim
+                        .and_then(|a| a.get("animation"))
+                        .map(extract_td_file)
+                        .unwrap_or((None, None, None));
+                    let thumb_obj = anim.and_then(|a| a.get("thumbnail")).filter(|t| {
+                        matches!(
+                            t.get("format")
+                                .and_then(|f| f.get("@type"))
+                                .and_then(|v| v.as_str()),
+                            Some(
+                                "thumbnailFormatWebp"
+                                    | "thumbnailFormatPng"
+                                    | "thumbnailFormatJpeg"
+                            )
+                        )
+                    });
+                    let (thumb_file_id, thumb_path, _) = thumb_obj
+                        .and_then(|t| t.get("file"))
+                        .map(extract_td_file)
+                        .unwrap_or((None, None, None));
+                    if video_file_id.is_some() || video_path.is_some() {
+                        promos.push(PremiumPromoItem {
+                            feature_type,
+                            title: title.to_string(),
+                            description: description.to_string(),
+                            video_file_id,
+                            video_path,
+                            thumb_file_id,
+                            thumb_path,
+                        });
+                    }
+                }
+            }
+            events.push(TdEvent::PremiumStateLoaded {
+                state_text,
+                promos,
+                monthly_price_label,
+            });
+        }
+        Some("canPostStoryResultOk") => {
+            events.push(TdEvent::CanPostStoryChecked {
+                ok: true,
+                premium_needed: false,
+                reason: String::new(),
+            });
+        }
+        Some("canPostStoryResultPremiumNeeded") => {
+            events.push(TdEvent::CanPostStoryChecked {
+                ok: false,
+                premium_needed: true,
+                reason: "В данный момент публикация историй доступна только подписчикам Telegram Premium.".into(),
+            });
+        }
+        Some("canPostStoryResultActiveStoryLimitExceeded") => {
+            events.push(TdEvent::CanPostStoryChecked {
+                ok: false,
+                premium_needed: false,
+                reason: "Достигнут лимит активных историй.".into(),
+            });
+        }
+        Some("canPostStoryResultWeeklyLimitExceeded") => {
+            events.push(TdEvent::CanPostStoryChecked {
+                ok: false,
+                premium_needed: false,
+                reason: "Достигнут недельный лимит историй.".into(),
+            });
+        }
+        Some("canPostStoryResultMonthlyLimitExceeded") => {
+            events.push(TdEvent::CanPostStoryChecked {
+                ok: false,
+                premium_needed: false,
+                reason: "Достигнут месячный лимит историй.".into(),
+            });
+        }
+        Some("canPostStoryResultBoostNeeded") => {
+            events.push(TdEvent::CanPostStoryChecked {
+                ok: false,
+                premium_needed: false,
+                reason: "Для публикации историй от канала нужны бусты.".into(),
+            });
+        }
+        Some("canPostStoryResultLiveStoryIsActive") => {
+            events.push(TdEvent::CanPostStoryChecked {
+                ok: false,
+                premium_needed: false,
+                reason: "Сначала завершите текущую прямую трансляцию.".into(),
+            });
+        }
+        Some("updateStoryPostFailed") => {
+            let et = val
+                .get("error_type")
+                .and_then(|e| e.get("@type"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let (premium_needed, reason) = match et {
+                "canPostStoryResultPremiumNeeded" => (
+                    true,
+                    "В данный момент публикация историй доступна только подписчикам Telegram Premium.".into(),
+                ),
+                "canPostStoryResultActiveStoryLimitExceeded" => {
+                    (false, "Достигнут лимит активных историй.".into())
+                }
+                "canPostStoryResultWeeklyLimitExceeded" => {
+                    (false, "Достигнут недельный лимит историй.".into())
+                }
+                "canPostStoryResultMonthlyLimitExceeded" => {
+                    (false, "Достигнут месячный лимит историй.".into())
+                }
+                _ => {
+                    let msg = val
+                        .get("error")
+                        .and_then(|e| e.get("message"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Не удалось опубликовать историю.");
+                    (false, msg.to_string())
+                }
+            };
+            events.push(TdEvent::CanPostStoryChecked {
+                ok: false,
+                premium_needed,
+                reason,
+            });
+        }
+        Some("sponsoredMessages") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            let chat_id = extra
+                .strip_prefix("sponsored:")
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(0);
+            let first = val
+                .get("messages")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.first())
+                .map(|m| {
+                    let message_id = m.get("message_id").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let title = m
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Реклама")
+                        .to_string();
+                    let button_text = m
+                        .get("button_text")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let is_recommended = m
+                        .get("is_recommended")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let sponsor = m.get("sponsor");
+                    let url = sponsor
+                        .and_then(|s| s.get("url"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let (photo_file_id, photo_path) = sponsor
+                        .and_then(|s| s.get("photo"))
+                        .and_then(|p| p.get("sizes"))
+                        .and_then(|v| v.as_array())
+                        .and_then(|sizes| sizes.first())
+                        .and_then(|sz| sz.get("photo"))
+                        .map(|f| {
+                            let (fid, path, _) = extract_td_file(f);
+                            (fid, path)
+                        })
+                        .unwrap_or((None, None));
+                    let content = m.get("content");
+                    let text = content
+                        .and_then(|c| c.get("text").or_else(|| c.get("caption")))
+                        .and_then(|ft| ft.get("text"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    SponsoredMsg {
+                        message_id,
+                        title,
+                        text,
+                        button_text,
+                        url,
+                        is_recommended,
+                        photo_file_id,
+                        photo_path,
+                    }
+                });
+            if chat_id != 0 {
+                events.push(TdEvent::SponsoredMessagesLoaded { chat_id, first });
+            }
+        }
+        Some("paymentForm") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(rest) = extra.strip_prefix("premium_gift_form:") {
+                let mut parts = rest.split(':');
+                let user_id = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                let star_count = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                let month_count = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                let form_id = val
+                    .get("id")
+                    .and_then(|v| {
+                        v.as_i64()
+                            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    })
+                    .unwrap_or(0);
+                if form_id != 0 && user_id != 0 && star_count > 0 && month_count > 0 {
+                    events.push(TdEvent::PremiumGiftPaymentFormReady {
+                        form_id,
+                        user_id,
+                        star_count,
+                        month_count,
+                        text: String::new(),
+                    });
+                }
+            }
+        }
+        Some("giftOnChainSaleTransactionFragment") => {
+            let address = val
+                .get("nft_address")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let gram_amount = val
+                .get("gram_amount")
+                .and_then(|v| {
+                    v.as_i64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                })
+                .unwrap_or(0);
+            events.push(TdEvent::OnChainGiftTxReady {
+                is_fragment: true,
+                address,
+                gram_amount,
+                message_count: 1,
+            });
+        }
+        Some("giftOnChainSaleTransactionFixedPrice") => {
+            let address = val
+                .get("sale_address")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let message_count = val
+                .get("messages")
+                .and_then(|v| v.as_array())
+                .map_or(0, Vec::len);
+            events.push(TdEvent::OnChainGiftTxReady {
+                is_fragment: false,
+                address,
+                gram_amount: 0,
+                message_count,
+            });
         }
         Some("updateChatActiveStories") | Some("chatActiveStories") => {
             let src = val.get("active_stories").unwrap_or(val);

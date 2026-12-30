@@ -166,6 +166,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.profile.gift_shop_user.is_some() {
         body_stack = body_stack.child(overlays::gift_shop_modal(s, t));
     }
+    if s.profile.premium_showcase_open {
+        body_stack = body_stack.child(overlays::premium_showcase_modal(s, t));
+    }
+    if s.chat.sticker_set_modal_id.is_some() {
+        body_stack = body_stack.child(overlays::sticker_set_modal(s, t));
+    }
     if let Some(toast) = overlays::status_toast_pill(s) {
         body_stack = body_stack.child(toast);
     }

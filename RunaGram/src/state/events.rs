@@ -146,6 +146,66 @@ impl State {
         if need_photo {
             self.media.images.request(path.clone(), false);
         }
+        for g in &mut self.profile.available_gifts {
+            if g.sticker_file_id == Some(file_id) {
+                g.sticker_path = Some(path.clone());
+            }
+            if g.thumb_file_id == Some(file_id) {
+                g.thumb_path = Some(path.clone());
+                self.media.images.request(path.clone(), true);
+            }
+        }
+        for opt in &mut self.profile.premium_gift_options {
+            if opt.sticker_file_id == Some(file_id) {
+                opt.sticker_path = Some(path.clone());
+            }
+            if opt.thumb_file_id == Some(file_id) {
+                opt.thumb_path = Some(path.clone());
+                self.media.images.request(path.clone(), true);
+            }
+        }
+        let mut sync_promo = false;
+        for (i, pr) in self.profile.premium_promos.iter_mut().enumerate() {
+            if pr.video_file_id == Some(file_id) {
+                pr.video_path = Some(path.clone());
+                if i == self.profile.premium_showcase_idx {
+                    sync_promo = true;
+                }
+            }
+            if pr.thumb_file_id == Some(file_id) {
+                pr.thumb_path = Some(path.clone());
+                self.media.images.request(path.clone(), true);
+            }
+        }
+        if sync_promo {
+            self.sync_premium_showcase_player();
+        }
+        for g in &mut self.profile.gift_shop_resale_items {
+            if g.sticker_file_id == Some(file_id) {
+                g.sticker_path = Some(path.clone());
+            }
+            if g.thumb_file_id == Some(file_id) {
+                g.thumb_path = Some(path.clone());
+                self.media.images.request(path.clone(), true);
+            }
+        }
+        if let Some(pack) = &mut self.chat.sticker_set_modal_pack {
+            for st in &mut pack.stickers {
+                if st.file_id == file_id {
+                    st.path = Some(path.clone());
+                }
+                if st.thumb_file_id == Some(file_id) {
+                    st.thumb_path = Some(path.clone());
+                    self.media.images.request(path.clone(), false);
+                }
+            }
+        }
+        for sm in self.chat.sponsored_messages.values_mut() {
+            if sm.photo_file_id == Some(file_id) {
+                sm.photo_path = Some(path.clone());
+                self.media.images.request(path.clone(), true);
+            }
+        }
         for (_, list) in self.profile.gifts.values_mut() {
             for g in list.iter_mut() {
                 if g.sticker_file_id == Some(file_id) {
@@ -616,6 +676,9 @@ impl State {
                     } else if st.file_id != 0 {
                         self.request_file(st.file_id, 10);
                     }
+                }
+                if self.chat.sticker_set_modal_id == Some(pack.id) {
+                    self.chat.sticker_set_modal_pack = Some(pack.clone());
                 }
                 if let Some(existing) = self
                     .chat
@@ -1359,8 +1422,196 @@ impl State {
             TdEvent::SavedTagsLoaded(tags) => {
                 self.chat.saved_tags = tags;
             }
-            TdEvent::AvailableGiftsLoaded(gifts) => {
+            TdEvent::AvailableGiftsLoaded(mut gifts) => {
+                let mut dl = Vec::new();
+                for g in &mut gifts {
+                    if g.sticker_path.is_none()
+                        && let Some(fid) = g.sticker_file_id
+                    {
+                        dl.push((fid, 14));
+                    }
+                    if let Some(p) = &g.thumb_path {
+                        self.media.images.request(p.clone(), true);
+                    } else if let Some(fid) = g.thumb_file_id {
+                        dl.push((fid, 10));
+                    }
+                }
+                for (fid, prio) in dl {
+                    self.request_file(fid, prio);
+                }
                 self.profile.available_gifts = gifts;
+            }
+            TdEvent::PremiumGiftOptionsLoaded(mut opts) => {
+                let mut dl = Vec::new();
+                for o in &mut opts {
+                    if o.sticker_path.is_none()
+                        && let Some(fid) = o.sticker_file_id
+                    {
+                        dl.push((fid, 14));
+                    }
+                    if let Some(p) = &o.thumb_path {
+                        self.media.images.request(p.clone(), true);
+                    } else if let Some(fid) = o.thumb_file_id {
+                        dl.push((fid, 10));
+                    }
+                }
+                for (fid, prio) in dl {
+                    self.request_file(fid, prio);
+                }
+                self.profile.premium_gift_options = opts;
+            }
+            TdEvent::PremiumStateLoaded {
+                state_text,
+                mut promos,
+                monthly_price_label,
+            } => {
+                let mut dl = Vec::new();
+                for (i, pr) in promos.iter_mut().enumerate() {
+                    if let Some(p) = &pr.thumb_path {
+                        self.media.images.request(p.clone(), true);
+                    } else if let Some(fid) = pr.thumb_file_id {
+                        dl.push((fid, 12));
+                    }
+                    if pr.video_path.is_none()
+                        && let Some(fid) = pr.video_file_id
+                    {
+                        let prio = if i == 0 { 28 } else { 8 };
+                        dl.push((fid, prio));
+                    }
+                }
+                for (fid, prio) in dl {
+                    self.request_file(fid, prio);
+                }
+                self.profile.premium_state_text = state_text;
+                self.profile.premium_monthly_price = monthly_price_label;
+                self.profile.premium_promos = promos;
+                self.sync_premium_showcase_player();
+            }
+            TdEvent::CanPostStoryChecked {
+                ok,
+                premium_needed,
+                reason,
+            } => {
+                if ok {
+                    self.profile.can_post_story_err = None;
+                } else {
+                    self.profile.can_post_story_err = Some((premium_needed, reason.clone()));
+                    self.toast(reason);
+                }
+            }
+            TdEvent::SponsoredMessagesLoaded { chat_id, first } => {
+                if let Some(mut msg) = first {
+                    if let Some(p) = &msg.photo_path {
+                        self.media.images.request(p.clone(), true);
+                    } else if let Some(fid) = msg.photo_file_id {
+                        self.request_file(fid, 10);
+                    }
+                    if let Some(td) = &self.td {
+                        td.view_sponsored_message(chat_id, msg.message_id);
+                    }
+                    let _ = &mut msg;
+                    self.chat.sponsored_messages.insert(chat_id, msg);
+                } else {
+                    self.chat.sponsored_messages.remove(&chat_id);
+                }
+            }
+            TdEvent::PremiumGiftPaymentFormReady {
+                form_id,
+                user_id,
+                star_count,
+                month_count,
+                text,
+            } => {
+                let note = if text.is_empty() {
+                    self.profile.gift_shop_note.text.clone()
+                } else {
+                    text
+                };
+                if let Some(td) = &self.td {
+                    td.send_premium_gift_payment_form(form_id, user_id, star_count, month_count, &note);
+                }
+                self.profile.gift_shop_premium_selected = None;
+                self.profile.gift_shop_user = None;
+                self.profile.gift_shop_note = rune::TextEdit::new("");
+                self.toast("Оплата подарка Premium отправлена!".into());
+            }
+            TdEvent::OnChainGiftTxReady {
+                is_fragment,
+                address,
+                gram_amount,
+                message_count,
+            } => {
+                if is_fragment {
+                    let g = gram_amount as f64 / 1_000_000_000.0;
+                    self.toast(format!(
+                        "Ончейн-счёт Fragment получен ({g:.2} GRAM, {}). Подпись payload через WalletTg — следующий шаг.",
+                        if address.len() > 12 { &address[..12] } else { &address }
+                    ));
+                } else {
+                    self.toast(format!(
+                        "Ончейн-счёт fixed-price получен ({message_count} сообщ.). Пакетная подпись TON — следующий шаг."
+                    ));
+                }
+            }
+            TdEvent::ResaleGiftsLoaded {
+                gift_id,
+                total_count,
+                mut gifts,
+                next_offset,
+                append,
+            } => {
+                if self.profile.gift_shop_resale_gift_id != Some(gift_id) {
+                    return;
+                }
+                let mut dl = Vec::new();
+                for g in &mut gifts {
+                    if g.sticker_path.is_none()
+                        && let Some(fid) = g.sticker_file_id
+                    {
+                        dl.push((fid, 14));
+                    }
+                    if let Some(p) = &g.thumb_path {
+                        self.media.images.request(p.clone(), true);
+                    } else if let Some(fid) = g.thumb_file_id {
+                        dl.push((fid, 10));
+                    }
+                }
+                for (fid, prio) in dl {
+                    self.request_file(fid, prio);
+                }
+                self.profile.gift_shop_resale_total = total_count;
+                self.profile.gift_shop_resale_offset = next_offset;
+                self.profile.gift_shop_resale_loading = false;
+                if append {
+                    self.profile.gift_shop_resale_items.extend(gifts);
+                } else {
+                    self.profile.gift_shop_resale_items = gifts;
+                }
+            }
+            TdEvent::ResoldGiftResult {
+                ok,
+                new_star_price,
+                new_gram_cent_price,
+            } => {
+                if ok {
+                    self.profile.gift_shop_user = None;
+                    self.profile.gift_shop_selected = None;
+                    self.profile.gift_shop_resale_gift_id = None;
+                    self.profile.gift_shop_resale_selected = None;
+                    self.profile.gift_shop_note = rune::TextEdit::new("");
+                    self.toast("Коллекционный подарок отправлен!".into());
+                } else if let Some(stars) = new_star_price {
+                    self.toast(format!("Цена выросла до ★ {stars}. Обновите список."));
+                    self.reload_resale_marketplace(false);
+                } else if let Some(gc) = new_gram_cent_price {
+                    self.toast(format!(
+                        "Цена выросла до {:.2} GRAM. Обновите список.",
+                        gc as f64 / 100.0
+                    ));
+                    self.reload_resale_marketplace(false);
+                } else {
+                    self.toast("Не удалось купить подарок.".into());
+                }
             }
             TdEvent::ChatActiveStoriesUpdated(info) => {
                 if info.story_count == 0 {

@@ -692,7 +692,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
     } else {
         (None, None, Vec::new())
     };
-    let (sticker_file_id, sticker_path, sticker_is_tgs) =
+    let (sticker_file_id, sticker_path, sticker_is_tgs, sticker_set_id) =
         if matches!(media_kind.as_deref(), Some("sticker") | Some("gift")) {
             let content = msg.get("content");
             let st = content
@@ -718,13 +718,20 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
                 .and_then(|f| f.get("@type"))
                 .and_then(|v| v.as_str())
                 == Some("stickerFormatTgs");
+            let set_id = st
+                .and_then(|s| s.get("set_id"))
+                .and_then(|v| {
+                    v.as_i64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                })
+                .filter(|&id| id != 0);
             let (fid, path, _) = st
                 .and_then(|s| s.get("sticker"))
                 .map(extract_td_file)
                 .unwrap_or((None, None, None));
-            (fid, path, is_tgs)
+            (fid, path, is_tgs, set_id)
         } else {
-            (None, None, false)
+            (None, None, false, None)
         };
     let gift_info = match msg.get("content").and_then(|c| c.get("@type")).and_then(|t| t.as_str()) {
         Some("messageGiftedStars") => {
@@ -1036,6 +1043,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         sticker_file_id,
         sticker_path,
         sticker_is_tgs,
+        sticker_set_id,
         view_count,
         forward_count,
         reply_count,

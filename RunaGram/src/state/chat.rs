@@ -18,6 +18,17 @@ impl State {
         self.profile.rating_modal_open = false;
         self.profile.playlist_open = false;
         self.profile.gram_card_open = false;
+        let me_prem = self
+            .settings
+            .me
+            .as_ref()
+            .is_some_and(|me| self.profile.user_is_premium.contains(&me.id));
+        if !me_prem
+            && !self.chat.sponsored_messages.contains_key(&chat_id)
+            && let Some(td) = &self.td
+        {
+            td.get_chat_sponsored_messages(chat_id);
+        }
         for (_, p) in self.media.inline_videos.drain() {
             p.pause();
         }
@@ -453,6 +464,7 @@ impl State {
                 sticker_file_id: None,
                 sticker_path: None,
                 sticker_is_tgs: false,
+            sticker_set_id: None,
                 view_count: 0,
                 forward_count: 0,
                 reply_count: 0,
@@ -578,6 +590,7 @@ impl State {
                 sticker_file_id: None,
                 sticker_path: None,
                 sticker_is_tgs: false,
+            sticker_set_id: None,
                 view_count: 0,
                 forward_count: 0,
                 reply_count: 0,
@@ -702,6 +715,7 @@ impl State {
             sticker_file_id: None,
             sticker_path: None,
             sticker_is_tgs: false,
+            sticker_set_id: None,
             view_count: 0,
             forward_count: 0,
             reply_count: 0,
@@ -1177,10 +1191,154 @@ impl State {
         self.profile.gift_shop_user = Some(user_id);
         self.profile.gift_shop_note = TextEdit::new("");
         self.profile.gift_shop_anon = false;
-        if self.profile.available_gifts.is_empty()
+        self.profile.gift_shop_tab = 0;
+        self.profile.gift_shop_selected = None;
+        self.profile.gift_shop_premium_selected = None;
+        self.profile.gift_shop_resale_gift_id = None;
+        self.profile.gift_shop_resale_items.clear();
+        self.profile.gift_shop_resale_total = 0;
+        self.profile.gift_shop_resale_offset.clear();
+        self.profile.gift_shop_resale_loading = false;
+        self.profile.gift_shop_resale_order = 0;
+        self.profile.gift_shop_resale_currency = 0;
+        self.profile.gift_shop_resale_query = TextEdit::new("");
+        self.profile.gift_shop_resale_selected = None;
+        if let Some(td) = &self.td {
+            if self.profile.available_gifts.is_empty() {
+                td.get_available_gifts();
+            }
+            if self.profile.premium_gift_options.is_empty() {
+                td.get_premium_gift_payment_options();
+            }
+        }
+    }
+
+    pub fn open_sticker_set_modal(&mut self, set_id: i64) {
+        self.chat.sticker_set_modal_id = Some(set_id);
+        self.chat.sticker_preview = None;
+        self.chat.sticker_set_modal_pack = self
+            .chat
+            .sticker_packs
+            .iter()
+            .find(|p| p.id == set_id)
+            .cloned();
+        if let Some(td) = &self.td {
+            td.get_sticker_set(set_id);
+        }
+    }
+
+    pub fn open_premium_showcase(&mut self) {
+        self.profile.premium_showcase_open = true;
+        self.profile.premium_showcase_idx = 0;
+        if self.profile.premium_promos.is_empty()
             && let Some(td) = &self.td
         {
-            td.get_available_gifts();
+            td.get_premium_state();
+        } else {
+            self.sync_premium_showcase_player();
+        }
+    }
+
+    pub fn close_premium_showcase(&mut self) {
+        self.profile.premium_showcase_open = false;
+        if let Some((_, p)) = self.profile.premium_showcase_player.take() {
+            p.pause();
+        }
+    }
+
+    pub fn step_premium_showcase(&mut self, delta: isize) {
+        let len = self.profile.premium_promos.len();
+        if len == 0 {
+            return;
+        }
+        let cur = self.profile.premium_showcase_idx as isize;
+        let next = (cur + delta).rem_euclid(len as isize) as usize;
+        self.profile.premium_showcase_idx = next;
+        self.sync_premium_showcase_player();
+    }
+
+    pub fn sync_premium_showcase_player(&mut self) {
+        if !self.profile.premium_showcase_open {
+            return;
+        }
+        let idx = self.profile.premium_showcase_idx;
+        let Some(item) = self.profile.premium_promos.get(idx) else {
+            return;
+        };
+        let fid = item.video_file_id.unwrap_or(0);
+        let path = item.video_path.clone();
+        if let Some(p) = &path {
+            if self
+                .profile
+                .premium_showcase_player
+                .as_ref()
+                .is_some_and(|(cur_fid, _)| *cur_fid == fid && fid != 0)
+            {
+                return;
+            }
+            if let Some((_, old)) = self.profile.premium_showcase_player.take() {
+                old.pause();
+            }
+            let player = rune::Player::file(p);
+            player.set_muted(true);
+            player.set_looping(true);
+            if let Some(w) = self.td_waker.clone() {
+                player.set_waker(w);
+            }
+            player.play();
+            self.profile.premium_showcase_player = Some((fid, player));
+        } else if fid != 0 {
+            if let Some((_, old)) = self.profile.premium_showcase_player.take() {
+                old.pause();
+            }
+            self.request_file(fid, 28);
+        }
+    }
+
+    pub fn open_resale_marketplace(&mut self, gift_id: i64) {
+        self.profile.gift_shop_selected = None;
+        self.profile.gift_shop_premium_selected = None;
+        self.profile.gift_shop_resale_gift_id = Some(gift_id);
+        self.profile.gift_shop_resale_items.clear();
+        self.profile.gift_shop_resale_total = 0;
+        self.profile.gift_shop_resale_offset.clear();
+        self.profile.gift_shop_resale_loading = true;
+        self.profile.gift_shop_resale_selected = None;
+        self.profile.gift_shop_resale_query = TextEdit::new("");
+        if let Some(td) = &self.td {
+            td.search_gifts_for_resale(
+                gift_id,
+                "",
+                self.profile.gift_shop_resale_order,
+                self.profile.gift_shop_resale_currency,
+                "",
+                30,
+            );
+        }
+    }
+
+    pub fn reload_resale_marketplace(&mut self, append: bool) {
+        let Some(gift_id) = self.profile.gift_shop_resale_gift_id else {
+            return;
+        };
+        let offset = if append {
+            self.profile.gift_shop_resale_offset.clone()
+        } else {
+            self.profile.gift_shop_resale_items.clear();
+            self.profile.gift_shop_resale_offset.clear();
+            String::new()
+        };
+        let query = self.profile.gift_shop_resale_query.text.clone();
+        self.profile.gift_shop_resale_loading = true;
+        if let Some(td) = &self.td {
+            td.search_gifts_for_resale(
+                gift_id,
+                &query,
+                self.profile.gift_shop_resale_order,
+                self.profile.gift_shop_resale_currency,
+                &offset,
+                30,
+            );
         }
     }
 }
