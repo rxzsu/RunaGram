@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RUNE_COMMIT: "347052ecd4466d5331358e427f3d615321d97fb1"
+  RUNE_COMMIT: "1e8b886a0770d29dbcf9d014a9925afad739d33f"
   TDLIB_REPO: "rxzsu/tdjson-builds"
   CARGO_TERM_COLOR: always
 
@@ -128,6 +128,8 @@ jobs:
       - name: Build release binary
         env:
           RUSTFLAGS: "-Awarnings"
+          RUNAGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          RUNAGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: cargo build --manifest-path RunaGram/Cargo.toml --release --quiet
 
       - name: Download latest prebuilt TDLib (with SHA256 check)
@@ -154,7 +156,7 @@ jobs:
         id: pkg
         shell: pwsh
         run: |
-          $tag = if ("${{ github.ref }}" -like "refs/tags/v*") { "${{ github.ref_name }}" } else { "v0.1.0-dev" }
+          $tag = if ("${{ github.ref }}" -like "refs/tags/v*") { "${{ github.ref_name }}" } else { "v0.2.0-dev" }
           $ver = $tag.TrimStart('v')
           $stage = Join-Path $env:RUNNER_TEMP "RunaGram-stage"
           if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }

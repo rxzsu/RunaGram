@@ -38,6 +38,24 @@ impl TdClient {
                 return Some((cfg, path));
             }
         }
+        // Fallback: compile-time API credentials injected by release CI (never hardcoded in repo).
+        if let (Some(id_str), Some(hash)) = (
+            option_env!("RUNAGRAM_API_ID"),
+            option_env!("RUNAGRAM_API_HASH"),
+        ) && let Ok(api_id) = id_str.trim().parse::<i32>()
+            && api_id > 0
+            && !hash.trim().is_empty()
+        {
+            let root = crate::paths::user_data_root();
+            let cfg = TdConfig {
+                api_id,
+                api_hash: hash.trim().to_string(),
+                use_test_dc: false,
+                database_directory: root.join("tdlib_data").to_string_lossy().to_string(),
+                files_directory: root.join("tdlib_files").to_string_lossy().to_string(),
+            };
+            return Some((cfg, root.join("tdlib.config.json")));
+        }
         None
     }
 

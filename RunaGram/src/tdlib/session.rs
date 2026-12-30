@@ -86,7 +86,7 @@ fn handle_message(
                                 "system_language_code": "ru",
                                 "device_model": "RunaGram",
                                 "system_version": "Windows",
-                                "application_version": "0.1.0"
+                                "application_version": env!("CARGO_PKG_VERSION")
                             });
                             if let Ok(s) = CString::new(params.to_string()) {
                                 unsafe { send_fn(route.client_id, s.as_ptr()) };
@@ -94,7 +94,10 @@ fn handle_message(
                         } else {
                             emit(
                                 route,
-                                TdEvent::Error("Не найден tdlib.config.json".to_string()),
+                                TdEvent::Error(
+                                    "Не найден tdlib.config.json — поместите его рядом с runagram.exe или в %APPDATA%\\RunaGram\\"
+                                        .to_string(),
+                                ),
                             );
                         }
                     }

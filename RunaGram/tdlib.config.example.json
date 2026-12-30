@@ -1,0 +1,7 @@
+{
+  "api_id": 12345678,
+  "api_hash": "your_api_hash_from_my_telegram_org",
+  "use_test_dc": false,
+  "database_directory": "tdlib_data",
+  "files_directory": "tdlib_files"
+}
