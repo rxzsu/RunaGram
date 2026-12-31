@@ -562,10 +562,15 @@ fn main() {
         if audio_wake {
             tx.wake_after(std::time::Duration::from_millis(200));
         }
-        let (vrec_changed, vrec_wake) = s.poll_voice_recording();
+        let (vrec_changed, vrec_wake) = s.poll_voice_recording(tx);
         changed |= vrec_changed;
         if vrec_wake {
             tx.wake_after(std::time::Duration::from_millis(150));
+        }
+        let (pe_changed, pe_wake) = s.poll_photo_editor();
+        changed |= pe_changed;
+        if pe_wake {
+            tx.wake_after(std::time::Duration::from_millis(33));
         }
         // Keep the display awake while media plays or a voice note records.
         s.sync_keep_awake();

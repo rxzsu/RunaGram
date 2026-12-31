@@ -2567,7 +2567,7 @@ fn recording_composer(
         .press_scale(0.92)
         .motion(motion::SNAPPY)
         .center()
-        .on_press(|s: &mut State, tx: &mut Tx| s.stop_voice_recording(tx))
+        .on_press(|s: &mut State, _tx: &mut Tx| s.stop_voice_recording())
         .child(
             el().size(18.0, 18.0).shape(Shape::new().stroke_svg(
                 "M3.5 9.5 L7.5 13.5 L14.5 5.0",

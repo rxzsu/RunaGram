@@ -175,7 +175,7 @@ impl State {
         }
     }
 
-    pub fn stop_voice_recording(&mut self, tx: &mut Tx) {
+    pub fn stop_voice_recording(&mut self) {
         let Some(rec) = self.chat.voice_rec.take() else {
             return;
         };
@@ -194,7 +194,6 @@ impl State {
                     return;
                 }
                 let secs = duration.round().max(1.0) as i32;
-                let (bars, waveform_b64) = build_voice_waveform(&path);
                 let reply_id = self.chat.reply_to.take().map(|(id, _)| id);
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -203,74 +202,30 @@ impl State {
                 let temp_id = self.chat.next_temp_id;
                 self.chat.next_temp_id -= 1;
                 let topic_id = self.active_topic_for(chat_id);
-                self.chat.messages.entry(chat_id).or_default().push(ChatMessage {
-                    id: temp_id,
-                    topic_id: topic_id.unwrap_or(0),
-                    thread_id: 0,
-                    chat_id,
-                    sender_user_id: None,
-                    sender_chat_id: None,
-                    text: String::new(),
-                    date: now,
-                    edit_date: 0,
-                    is_outgoing: true,
-                    photo_file_id: None,
-                    photo_path: None,
-                    video_file_id: None,
-                    video_path: None,
-                    media_kind: Some("voice".into()),
-                    file_name: None,
-                    file_size: std::fs::metadata(&path).ok().map(|m| m.len() as i64),
-                    duration: Some(secs),
-                    reply_to_message_id: reply_id,
-                    reactions: Vec::new(),
-                    entities: Vec::new(),
-                    link_preview: None,
-                    voice_file_id: None,
-                    voice_path: Some(path.clone()),
-                    waveform: bars,
-                    sticker_file_id: None,
-                    sticker_path: None,
-                    sticker_is_tgs: false,
-                    sticker_set_id: None,
-                    view_count: 0,
-                    forward_count: 0,
-                    reply_count: 0,
-                    recent_replier_ids: Vec::new(),
-                    author_signature: String::new(),
-                    media_album_id: 0,
-                    gift_info: None,
-            ton_transfer: None,
-            poll: None,
-                    forward_origin: None,
-                    reply_markup: Vec::new(),
-                    reply_keyboard: Vec::new(),
-                    rich_tables: Vec::new(),
-                    has_spoiler: false,
-                    self_destruct_seconds: 0,
-                    via_bot_user_id: 0,
-                    is_content_opened: true,
+                let file_size = std::fs::metadata(&path).ok().map(|m| m.len() as i64);
+                // Decoding the recorded file for its waveform can take hundreds of ms on a long
+                // note; do it on a worker thread and finish the send from `poll_voice_recording`.
+                let (wave_tx, wave_rx) = std::sync::mpsc::channel();
+                let waker = self.td_waker.clone();
+                let wave_path = path.clone();
+                std::thread::spawn(move || {
+                    let res = build_voice_waveform(&wave_path);
+                    let _ = wave_tx.send(res);
+                    if let Some(w) = waker {
+                        w();
+                    }
                 });
-                if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
-                    chat.last_message = "Голосовое сообщение".into();
-                    chat.last_message_id = temp_id;
-                    chat.last_message_date = now;
-                    chat.last_message_outgoing = true;
-                }
-                if let Some(td) = &self.td {
-                    td.send_voice_note(
-                        chat_id,
-                        &path.to_string_lossy(),
-                        secs,
-                        &waveform_b64,
-                        reply_id,
-                        self.chat.silent_send,
-                        topic_id,
-                    );
-                }
-                self.chat.voice_error.clear();
-                tx.scroll_to_bottom("messages");
-                tx.launch_rising("composer-input", format!("msg-{temp_id}"), 18.0);
+                self.chat.pending_voice_send = Some(super::PendingVoiceSend {
+                    rx: wave_rx,
+                    chat_id,
+                    path,
+                    secs,
+                    reply_id,
+                    topic_id,
+                    temp_id,
+                    now,
+                    file_size,
+                });
             }
             Err(err) => {
                 let _ = std::fs::remove_file(&rec.path);
@@ -279,8 +234,115 @@ impl State {
         }
     }
 
+    /// Completes a pending voice-note send once its waveform has been built off-thread.
+    fn poll_pending_voice_send(&mut self, tx: &mut Tx) -> (bool, bool) {
+        let Some(pending) = self.chat.pending_voice_send.as_ref() else {
+            return (false, false);
+        };
+        let wave = match pending.rx.try_recv() {
+            Ok(w) => w,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return (false, false),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.chat.pending_voice_send = None;
+                return (true, false);
+            }
+        };
+        let Some(PendingVoiceSend {
+            chat_id,
+            path,
+            secs,
+            reply_id,
+            topic_id,
+            temp_id,
+            now,
+            file_size,
+            ..
+        }) = self.chat.pending_voice_send.take()
+        else {
+            return (false, false);
+        };
+        let (bars, waveform_b64) = wave;
+        self.chat.messages.entry(chat_id).or_default().push(ChatMessage {
+            id: temp_id,
+            topic_id: topic_id.unwrap_or(0),
+            thread_id: 0,
+            chat_id,
+            sender_user_id: None,
+            sender_chat_id: None,
+            text: String::new(),
+            date: now,
+            edit_date: 0,
+            is_outgoing: true,
+            photo_file_id: None,
+            photo_path: None,
+            video_file_id: None,
+            video_path: None,
+            media_kind: Some("voice".into()),
+            file_name: None,
+            file_size,
+            duration: Some(secs),
+            reply_to_message_id: reply_id,
+            reactions: Vec::new(),
+            entities: Vec::new(),
+            link_preview: None,
+            voice_file_id: None,
+            voice_path: Some(path.clone()),
+            waveform: bars,
+            sticker_file_id: None,
+            sticker_path: None,
+            sticker_is_tgs: false,
+            sticker_set_id: None,
+            view_count: 0,
+            forward_count: 0,
+            reply_count: 0,
+            recent_replier_ids: Vec::new(),
+            author_signature: String::new(),
+            media_album_id: 0,
+            gift_info: None,
+            ton_transfer: None,
+            poll: None,
+            forward_origin: None,
+            reply_markup: Vec::new(),
+            reply_keyboard: Vec::new(),
+            rich_tables: Vec::new(),
+            has_spoiler: false,
+            self_destruct_seconds: 0,
+            via_bot_user_id: 0,
+            is_content_opened: true,
+        });
+        if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
+            chat.last_message = "Голосовое сообщение".into();
+            chat.last_message_id = temp_id;
+            chat.last_message_date = now;
+            chat.last_message_outgoing = true;
+        }
+        if let Some(td) = &self.td {
+            td.send_voice_note(
+                chat_id,
+                &path.to_string_lossy(),
+                secs,
+                &waveform_b64,
+                reply_id,
+                self.chat.silent_send,
+                topic_id,
+            );
+        }
+        self.chat.voice_error.clear();
+        tx.scroll_to_bottom("messages");
+        tx.launch_rising("composer-input", format!("msg-{temp_id}"), 18.0);
+        (true, false)
+    }
+
     /// Updates elapsed timer and recorder health while recording; returns `(changed, wake)`.
-    pub fn poll_voice_recording(&mut self) -> (bool, bool) {
+    pub fn poll_voice_recording(&mut self, tx: &mut Tx) -> (bool, bool) {
+        if self.chat.pending_voice_send.is_some() {
+            let (sent, wake) = self.poll_pending_voice_send(tx);
+            // While a new recording is already running, keep updating its timer instead of
+            // returning early; the recording poll below reports `changed` on its own.
+            if self.chat.voice_rec.is_none() {
+                return (sent, wake);
+            }
+        }
         let state = match self.chat.voice_rec.as_ref() {
             Some(rec) => rec.recorder.state(),
             None => return (false, false),

@@ -40,7 +40,7 @@ pub use self::premium::premium_showcase_modal;
 pub use self::sticker_set::sticker_set_modal;
 pub use self::chat_peek::chat_peek_modal;
 pub use self::collectible::collectible_modal;
-pub use self::photo_editor::{PhotoEditorState, photo_editor_modal};
+pub use self::photo_editor::{PhotoEditorState, bake_edited_png, photo_editor_modal};
 pub use self::instant_view::instant_view_modal;
 pub use self::reactions_modal::reactions_modal;
 pub use self::avatar_viewer::avatar_viewer_modal;

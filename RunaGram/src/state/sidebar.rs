@@ -307,23 +307,24 @@ impl State {
             self.sidebar.cache_saved_at = Some(now);
             if let Some(account_id) = self.accounts.get(self.active).map(|a| a.id) {
                 let mut chats: Vec<ChatSummary> = self.sidebar.chats.values().cloned().collect();
-                chats.sort_by(|a, b| {
-                    b.is_pinned
-                        .cmp(&a.is_pinned)
-                        .then_with(|| b.order.cmp(&a.order))
-                        .then_with(|| b.last_message_date.cmp(&a.last_message_date))
-                });
-                chats.truncate(CHAT_CACHE_LIMIT);
-                if let Ok(data) = serde_json::to_string(&chats) {
-                    let path = chat_cache_path(account_id);
-                    // Serialize above, write in the background so a slow disk never stalls the UI.
-                    let _ = std::thread::spawn(move || {
+                let path = chat_cache_path(account_id);
+                // Sort, serialize and write in the background so a big chat list or a slow disk
+                // never stalls the UI thread.
+                let _ = std::thread::spawn(move || {
+                    chats.sort_by(|a, b| {
+                        b.is_pinned
+                            .cmp(&a.is_pinned)
+                            .then_with(|| b.order.cmp(&a.order))
+                            .then_with(|| b.last_message_date.cmp(&a.last_message_date))
+                    });
+                    chats.truncate(CHAT_CACHE_LIMIT);
+                    if let Ok(data) = serde_json::to_string(&chats) {
                         if let Some(dir) = path.parent() {
                             let _ = std::fs::create_dir_all(dir);
                         }
                         let _ = std::fs::write(&path, data);
-                    });
-                }
+                    }
+                });
             }
         }
         let wake = self.sidebar.cache_loaded_at.is_some() || self.sidebar.cache_dirty;

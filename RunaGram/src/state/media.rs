@@ -31,6 +31,30 @@ fn open_clip_player(
     Some(player)
 }
 
+/// Creates a muted, looping video player (demuxer + decoder + audio sink) on a worker thread
+/// and returns the receiver that yields the finished player; `poll_video` installs it.
+pub(super) fn spawn_muted_video_player(
+    path: &std::path::Path,
+    waker: Option<rune::Waker>,
+) -> std::sync::mpsc::Receiver<rune::Player> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let p = path.to_path_buf();
+    std::thread::spawn(move || {
+        let player = rune::Player::file(&p);
+        player.set_muted(true);
+        player.set_looping(true);
+        if let Some(w) = waker.clone() {
+            player.set_waker(w);
+        }
+        player.play();
+        let _ = tx.send(player);
+        if let Some(w) = waker {
+            w();
+        }
+    });
+    rx
+}
+
 fn clip_time_secs(p: &rune::AudioClipPlayer) -> f64 {
     p.frame_position() as f64 / p.sample_rate().max(1) as f64
 }
@@ -423,22 +447,7 @@ impl State {
         // Creating the player opens the demuxer and starts decoding; do it off the UI thread
         // and install the finished player from `poll_video`.
         self.media.inline_video_pending.insert(msg_id);
-        let (tx, rx) = std::sync::mpsc::channel();
-        let waker = self.td_waker.clone();
-        let path = path.to_path_buf();
-        std::thread::spawn(move || {
-            let p = rune::Player::file(&path);
-            p.set_muted(true);
-            p.set_looping(true);
-            if let Some(w) = waker.clone() {
-                p.set_waker(w);
-            }
-            p.play();
-            let _ = tx.send(p);
-            if let Some(w) = waker {
-                w();
-            }
-        });
+        let rx = spawn_muted_video_player(path, self.td_waker.clone());
         self.media.inline_video_rx.push((msg_id, rx));
     }
 
@@ -648,6 +657,61 @@ impl State {
             1.0
         };
         p.set_rate(next);
+    }
+
+    /// Starts baking the photo-editor result (decode, rotate/flip, brush strokes, PNG encode)
+    /// on a worker thread; `poll_photo_editor` sends/saves the result once ready.
+    pub fn start_photo_editor_send(&mut self) {
+        if self.media.photo_editor_bake.is_some() {
+            return;
+        }
+        let Some(ed) = self.media.photo_editor.clone() else {
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let waker = self.td_waker.clone();
+        std::thread::spawn(move || {
+            let res = crate::overlays::bake_edited_png(&ed);
+            let _ = tx.send(res);
+            if let Some(w) = waker {
+                w();
+            }
+        });
+        self.media.photo_editor_bake = Some(rx);
+    }
+
+    pub fn poll_photo_editor(&mut self) -> (bool, bool) {
+        let Some(rx) = self.media.photo_editor_bake.as_ref() else {
+            return (false, false);
+        };
+        match rx.try_recv() {
+            Ok(res) => {
+                self.media.photo_editor_bake = None;
+                match res {
+                    Ok(out_path) => {
+                        if let (Some(td), Some(cid)) = (&self.td, self.chat.selected_chat) {
+                            let tid = self
+                                .is_forum_chat(cid)
+                                .then_some(self.forum.active_topic)
+                                .flatten();
+                            td.send_file_message(cid, tid, &out_path.to_string_lossy(), "");
+                            self.toast("Отредактированное фото отправлено!".into());
+                        } else {
+                            self.toast(format!("Сохранено: {}", out_path.display()));
+                        }
+                        self.media.photo_editor = None;
+                        self.media.lightbox_path = None;
+                    }
+                    Err(e) => self.toast(e),
+                }
+                (true, false)
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => (false, false),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.media.photo_editor_bake = None;
+                (true, false)
+            }
+        }
     }
 
     pub fn close_video(&mut self) {
@@ -861,6 +925,65 @@ impl State {
                         installed = true;
                     }
                 }
+            }
+        }
+        // Chat-peek, avatar-viewer and premium-showcase players created on worker threads.
+        if let Some((mid, rx)) = self.sidebar.peek_video_rx.take() {
+            match rx.try_recv() {
+                Ok(p) => {
+                    if self.sidebar.peek_chat_id.is_some() {
+                        if let Some((_, old)) = self.sidebar.peek_video_player.take() {
+                            old.pause();
+                        }
+                        self.sidebar.peek_video_player = Some((mid, p));
+                        installed = true;
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.sidebar.peek_video_rx = Some((mid, rx));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+            }
+        }
+        if let Some(av) = self.profile.avatar_viewer.as_mut()
+            && let Some((path, rx)) = av.video_rx.take()
+        {
+            match rx.try_recv() {
+                Ok(p) => {
+                    if let Some((_, old)) = av.video_player.take() {
+                        old.pause();
+                    }
+                    av.video_player = Some((path, p));
+                    installed = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    av.video_rx = Some((path, rx));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+            }
+        }
+        if let Some((fid, rx)) = self.profile.premium_video_rx.take() {
+            match rx.try_recv() {
+                Ok(p) => {
+                    if self.profile.premium_showcase_open
+                        && self
+                            .profile
+                            .premium_promos
+                            .get(self.profile.premium_showcase_idx)
+                            .and_then(|it| it.video_file_id)
+                            == Some(fid)
+                    {
+                        if let Some((_, old)) = self.profile.premium_showcase_player.take() {
+                            old.pause();
+                        }
+                        self.profile.premium_showcase_player = Some((fid, p));
+                        installed = true;
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.profile.premium_video_rx = Some((fid, rx));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
             }
         }
         let Some(v) = self.video_overlay.as_ref() else {

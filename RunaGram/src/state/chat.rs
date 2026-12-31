@@ -1354,6 +1354,7 @@ impl State {
 
     pub fn open_chat_peek(&mut self, chat_id: i64) {
         self.sidebar.peek_chat_id = Some(chat_id);
+        self.sidebar.peek_video_rx = None;
         if let Some((_, p)) = self.sidebar.peek_video_player.take() {
             p.pause();
         }
@@ -1368,6 +1369,7 @@ impl State {
 
     pub fn close_chat_peek(&mut self) {
         self.sidebar.peek_chat_id = None;
+        self.sidebar.peek_video_rx = None;
         if let Some((_, p)) = self.sidebar.peek_video_player.take() {
             p.pause();
         }
@@ -1393,20 +1395,20 @@ impl State {
                     .peek_video_player
                     .as_ref()
                     .is_some_and(|(cur_mid, _)| *cur_mid == mid)
+                    || self
+                        .sidebar
+                        .peek_video_rx
+                        .as_ref()
+                        .is_some_and(|(cur_mid, _)| *cur_mid == mid)
                 {
                     return;
                 }
                 if let Some((_, old)) = self.sidebar.peek_video_player.take() {
                     old.pause();
                 }
-                let p = rune::Player::file(path);
-                p.set_muted(true);
-                p.set_looping(true);
-                if let Some(w) = self.td_waker.clone() {
-                    p.set_waker(w);
-                }
-                p.play();
-                self.sidebar.peek_video_player = Some((mid, p));
+                // Open the peek player off the UI thread; `poll_video` installs it.
+                let rx = super::media::spawn_muted_video_player(path, self.td_waker.clone());
+                self.sidebar.peek_video_rx = Some((mid, rx));
             } else if let Some(fid) = m.video_file_id {
                 self.request_file(fid, 20);
             }
@@ -1505,6 +1507,7 @@ impl State {
             user_id,
             index: 0,
             video_player: None,
+            video_rx: None,
         });
         if let Some(uid) = user_id
             && let Some(td) = &self.td
@@ -1571,22 +1574,19 @@ impl State {
                 if v.video_player
                     .as_ref()
                     .is_some_and(|(cur_p, _)| cur_p == &p)
+                    || v.video_rx.as_ref().is_some_and(|(cur_p, _)| cur_p == &p)
                 {
                     return;
                 }
                 if let Some((_, old)) = v.video_player.take() {
                     old.pause();
                 }
-                let player = rune::Player::file(&p);
-                player.set_muted(true);
-                player.set_looping(true);
-                if let Some(w) = self.td_waker.clone() {
-                    player.set_waker(w);
-                }
-                player.play();
-                v.video_player = Some((p, player));
+                // Open the avatar video player off the UI thread; `poll_video` installs it.
+                let rx = super::media::spawn_muted_video_player(&p, self.td_waker.clone());
+                v.video_rx = Some((p, rx));
             }
             None => {
+                v.video_rx = None;
                 if let Some((_, old)) = v.video_player.take() {
                     old.pause();
                 }
@@ -1610,21 +1610,22 @@ impl State {
                 .premium_showcase_player
                 .as_ref()
                 .is_some_and(|(cur_fid, _)| *cur_fid == fid && fid != 0)
+                || self
+                    .profile
+                    .premium_video_rx
+                    .as_ref()
+                    .is_some_and(|(cur_fid, _)| *cur_fid == fid && fid != 0)
             {
                 return;
             }
             if let Some((_, old)) = self.profile.premium_showcase_player.take() {
                 old.pause();
             }
-            let player = rune::Player::file(p);
-            player.set_muted(true);
-            player.set_looping(true);
-            if let Some(w) = self.td_waker.clone() {
-                player.set_waker(w);
-            }
-            player.play();
-            self.profile.premium_showcase_player = Some((fid, player));
+            // Open the showcase video player off the UI thread; `poll_video` installs it.
+            let rx = super::media::spawn_muted_video_player(p, self.td_waker.clone());
+            self.profile.premium_video_rx = Some((fid, rx));
         } else if fid != 0 {
+            self.profile.premium_video_rx = None;
             if let Some((_, old)) = self.profile.premium_showcase_player.take() {
                 old.pause();
             }

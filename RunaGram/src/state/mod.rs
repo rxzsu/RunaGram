@@ -145,6 +145,7 @@ pub struct SidebarState {
     pub chat_drag: Option<ChatDrag>,
     pub peek_chat_id: Option<i64>,
     pub peek_video_player: Option<(i64, rune::Player)>,
+    pub peek_video_rx: Option<(i64, mpsc::Receiver<rune::Player>)>,
     pub show_archive: bool,
     pub archive_loaded: bool,
     pub chat_context_menu: Option<(i64, f32, f32)>,
@@ -227,6 +228,7 @@ pub struct ChatState {
     pub scroll_btn_opacity: Live<f32>,
     pub scroll_btn_scale: Live<f32>,
     pub voice_rec: Option<VoiceRecording>,
+    pub pending_voice_send: Option<PendingVoiceSend>,
     pub voice_error: String,
     pub scheduled_messages: HashMap<i64, Vec<ChatMessage>>,
     pub scheduled_open: bool,
@@ -237,6 +239,19 @@ pub struct ChatState {
 }
 
 /// Active microphone recording for a voice note.
+/// Voice note whose waveform is being built on a worker thread after recording stopped.
+pub struct PendingVoiceSend {
+    pub rx: mpsc::Receiver<(Vec<u8>, String)>,
+    pub chat_id: i64,
+    pub path: PathBuf,
+    pub secs: i32,
+    pub reply_id: Option<i64>,
+    pub topic_id: Option<i32>,
+    pub temp_id: i64,
+    pub now: i64,
+    pub file_size: Option<i64>,
+}
+
 pub struct VoiceRecording {
     pub recorder: rune::Recorder,
     pub chat_id: i64,
@@ -313,6 +328,7 @@ impl Default for ChatState {
             scroll_btn_opacity: Live::new(0.0),
             scroll_btn_scale: Live::new(0.75),
             voice_rec: None,
+            pending_voice_send: None,
             voice_error: String::new(),
             scheduled_messages: HashMap::new(),
             scheduled_open: false,
@@ -363,6 +379,8 @@ pub struct AvatarViewerState {
     pub user_id: Option<i64>,
     pub index: usize,
     pub video_player: Option<(PathBuf, rune::Player)>,
+    /// Avatar video player being created off the UI thread (path, rx).
+    pub video_rx: Option<(PathBuf, mpsc::Receiver<rune::Player>)>,
 }
 
 #[derive(Default)]
@@ -384,6 +402,7 @@ pub struct ProfileState {
     pub premium_showcase_open: bool,
     pub premium_showcase_idx: usize,
     pub premium_showcase_player: Option<(i32, rune::Player)>,
+    pub premium_video_rx: Option<(i32, mpsc::Receiver<rune::Player>)>,
     pub can_post_story_err: Option<(bool, String)>,
     pub collectible_modal: Option<crate::tdlib::CollectibleModalData>,
     pub collectible_spin_start: Option<std::time::Instant>,
@@ -449,6 +468,8 @@ pub struct MediaState {
     pub emoji_anims: EmojiAnimStore,
     pub emoji_atlas: crate::emoji_atlas::EmojiAtlas,
     pub photo_editor: Option<crate::overlays::PhotoEditorState>,
+    /// Photo-editor bake (decode/transform/PNG encode) running on a worker thread.
+    pub photo_editor_bake: Option<mpsc::Receiver<Result<PathBuf, String>>>,
     pub animated_emoji_files: HashMap<String, i32>,
     pub animated_emoji_paths: HashMap<String, PathBuf>,
     pub animated_emoji_requested: HashSet<String>,

@@ -147,7 +147,7 @@ fn transform_rgba(
     (out, dw, dh)
 }
 
-fn bake_edited_png(ed: &PhotoEditorState) -> Result<PathBuf, String> {
+pub fn bake_edited_png(ed: &PhotoEditorState) -> Result<PathBuf, String> {
     let bytes = std::fs::read(&ed.path).map_err(|e| format!("Не удалось прочитать фото: {e}"))?;
     let (raw_w, raw_h, raw_rgba) =
         rune::raster_rgba_contain(&bytes, 1280, 1280, rune::ImageLimits::default())
@@ -465,25 +465,7 @@ pub fn photo_editor_modal(s: &State, t: Theme) -> El {
                 .press_scale(0.97)
                 .motion(motion::SNAPPY)
                 .center()
-                .on_press(|s: &mut State| {
-                    let Some(ed) = s.media.photo_editor.clone() else {
-                        return;
-                    };
-                    match bake_edited_png(&ed) {
-                        Ok(out_path) => {
-                            if let (Some(td), Some(cid)) = (&s.td, s.chat.selected_chat) {
-                                let tid = s.is_forum_chat(cid).then_some(s.forum.active_topic).flatten();
-                                td.send_file_message(cid, tid, &out_path.to_string_lossy(), "");
-                                s.toast("Отредактированное фото отправлено!".into());
-                            } else {
-                                s.toast(format!("Сохранено: {}", out_path.display()));
-                            }
-                            s.media.photo_editor = None;
-                            s.media.lightbox_path = None;
-                        }
-                        Err(e) => s.toast(e),
-                    }
-                })
+                .on_press(|s: &mut State| s.start_photo_editor_send())
                 .child(
                     text("Отправить в чат")
                         .font(TextStyle::new(13.0, 700.0))
