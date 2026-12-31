@@ -2287,6 +2287,15 @@ impl TdClient {
         }));
     }
 
+    pub fn toggle_supergroup_has_hidden_members(&self, supergroup_id: i64, value: bool) {
+        self.send_json(json!({
+            "@type": "toggleSupergroupHasHiddenMembers",
+            "@extra": format!("sg_toggle:{supergroup_id}"),
+            "supergroup_id": supergroup_id,
+            "has_hidden_members": value
+        }));
+    }
+
     pub fn toggle_supergroup_is_forum(&self, supergroup_id: i64, value: bool) {
         self.send_json(json!({
             "@type": "toggleSupergroupIsForum",
@@ -2350,6 +2359,77 @@ impl TdClient {
             "only_gift_codes": false,
             "offset": offset,
             "limit": limit.clamp(1, 100)
+        }));
+    }
+
+    pub fn delete_chat_messages_by_sender(
+        &self,
+        chat_id: i64,
+        sender_user_id: Option<i64>,
+        sender_chat_id: Option<i64>,
+    ) {
+        let sender = if let Some(uid) = sender_user_id {
+            json!({ "@type": "messageSenderUser", "user_id": uid })
+        } else {
+            json!({ "@type": "messageSenderChat", "chat_id": sender_chat_id.unwrap_or(0) })
+        };
+        self.send_json(json!({
+            "@type": "deleteChatMessagesBySender",
+            "@extra": format!("mod_clear:{chat_id}"),
+            "chat_id": chat_id,
+            "sender_id": sender
+        }));
+    }
+
+    pub fn delete_chat_messages_by_date(
+        &self,
+        chat_id: i64,
+        min_date: i32,
+        max_date: i32,
+        revoke: bool,
+    ) {
+        self.send_json(json!({
+            "@type": "deleteChatMessagesByDate",
+            "@extra": format!("mod_clear:{chat_id}"),
+            "chat_id": chat_id,
+            "min_date": min_date,
+            "max_date": max_date,
+            "revoke": revoke
+        }));
+    }
+
+    pub fn set_chat_available_reactions(&self, chat_id: i64, mode: u8) {
+        let available = match mode {
+            0 => json!({
+                "@type": "chatAvailableReactionsAll",
+                "max_reaction_count": 11
+            }),
+            1 => {
+                const PRESET: [&str; 24] = [
+                    "👍", "❤️", "🔥", "🥰", "👏", "😁", "🤔", "🤯", "😱", "😢", "🎉", "🤩",
+                    "🙏", "👌", "🤡", "😍", "💯", "🤣", "⚡", "😎", "😘", "🕊", "👾", "🍾",
+                ];
+                let reactions: Vec<Value> = PRESET
+                    .iter()
+                    .map(|e| json!({ "@type": "reactionTypeEmoji", "emoji": e }))
+                    .collect();
+                json!({
+                    "@type": "chatAvailableReactionsSome",
+                    "reactions": reactions,
+                    "max_reaction_count": 11
+                })
+            }
+            _ => json!({
+                "@type": "chatAvailableReactionsSome",
+                "reactions": [],
+                "max_reaction_count": 11
+            }),
+        };
+        self.send_json(json!({
+            "@type": "setChatAvailableReactions",
+            "@extra": format!("chat_reactions:{chat_id}"),
+            "chat_id": chat_id,
+            "available_reactions": available
         }));
     }
 

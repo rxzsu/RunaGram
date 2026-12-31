@@ -494,6 +494,15 @@ pub(super) fn chat_extra_sections(
                             t,
                         ));
                     }
+                    if gi_now.is_some_and(|g| g.can_hide_members || g.has_hidden_members) {
+                        rows.push(group_switch(
+                            &format!("sgset-hidden-{chat_id}"),
+                            "Скрывать список участников",
+                            gi_now.is_some_and(|g| g.has_hidden_members),
+                            move |s: &mut State| s.toggle_group_setting(chat_id, 5),
+                            t,
+                        ));
+                    }
                     out.push(card_with_title(
                         &format!("sgset-card-{chat_id}"),
                         if is_channel_now {
@@ -502,6 +511,46 @@ pub(super) fn chat_extra_sections(
                             "Настройки супергруппы"
                         },
                         rows,
+                    ));
+                }
+                // Доступные реакции в чате
+                {
+                    let cur = s
+                        .sidebar
+                        .chats
+                        .get(&chat_id)
+                        .map(|c| c.reactions_mode)
+                        .unwrap_or(0);
+                    let mut r = row().w_full().px(12.0).py(6.0).gap(6.0).center_y();
+                    for (mode, lbl) in [(0u8, "Все"), (1u8, "Набор"), (2u8, "Выкл")] {
+                        let active = cur == mode;
+                        r = r.child(
+                            el().key(format!("chat-rx-{mode}-{chat_id}"))
+                                .role("button")
+                                .label(format!("Реакции: {lbl}"))
+                                .h(30.0)
+                                .px(12.0)
+                                .radius(9.0)
+                                .fill(if active {
+                                    tg_blue().alpha(0.28)
+                                } else {
+                                    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A)
+                                })
+                                .center()
+                                .on_press(move |s: &mut State| {
+                                    s.set_chat_reactions_mode(chat_id, mode)
+                                })
+                                .child(
+                                    text(lbl)
+                                        .font(TextStyle::new(11.5, 500.0))
+                                        .color(if active { tg_blue() } else { t.text }),
+                                ),
+                        );
+                    }
+                    out.push(card_with_title(
+                        &format!("chat-reactions-card-{chat_id}"),
+                        "Реакции в чате",
+                        vec![r],
                     ));
                 }
                 // Обсуждение канала
@@ -1107,7 +1156,16 @@ pub(super) fn chat_extra_sections(
                 .cloned()
                 .unwrap_or_default();
             let rows: Vec<El> = if members.is_empty() {
-                vec![text("Загрузка участников…")
+                let hidden = s
+                    .profile
+                    .group_full_profiles
+                    .get(&chat_id)
+                    .is_some_and(|g| g.has_hidden_members);
+                vec![text(if hidden {
+                    "Список участников скрыт администраторами"
+                } else {
+                    "Загрузка участников…"
+                })
                     .key("members-loading")
                     .font(type_::LABEL)
                     .color(t.text_secondary)

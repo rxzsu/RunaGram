@@ -316,7 +316,7 @@ impl State {
                     .into(),
                 );
             }
-            _ => {
+            4 => {
                 let new = !meta.as_ref().is_some_and(|m| m.is_forum);
                 td.toggle_supergroup_is_forum(sgid, new);
                 if let Some(m) = self.profile.group_meta.get_mut(&chat_id) {
@@ -331,6 +331,21 @@ impl State {
                         "Режим форума включён"
                     } else {
                         "Режим форума выключен"
+                    }
+                    .into(),
+                );
+            }
+            _ => {
+                let new = !gi.as_ref().is_some_and(|g| g.has_hidden_members);
+                td.toggle_supergroup_has_hidden_members(sgid, new);
+                if let Some(g) = self.profile.group_full_profiles.get_mut(&chat_id) {
+                    g.has_hidden_members = new;
+                }
+                self.toast(
+                    if new {
+                        "Список участников скрыт"
+                    } else {
+                        "Список участников открыт"
                     }
                     .into(),
                 );
@@ -387,6 +402,42 @@ impl State {
     pub fn load_chat_boosts(&mut self, chat_id: i64) {
         if let Some(td) = &self.td {
             td.get_chat_boosts(chat_id, "", 50);
+        }
+    }
+
+    pub fn delete_user_messages(&mut self, chat_id: i64, sender_user_id: i64, sender_chat_id: i64) {
+        if let Some(td) = &self.td {
+            if sender_user_id != 0 {
+                td.delete_chat_messages_by_sender(chat_id, Some(sender_user_id), None);
+            } else if sender_chat_id != 0 {
+                td.delete_chat_messages_by_sender(chat_id, None, Some(sender_chat_id));
+            }
+            self.toast("Удаление сообщений автора…".into());
+        }
+    }
+
+    pub fn delete_messages_by_date(&mut self, chat_id: i64, min_date: i32, max_date: i32) {
+        if let Some(td) = &self.td {
+            td.delete_chat_messages_by_date(chat_id, min_date, max_date, true);
+            self.toast("Удаление сообщений за период…".into());
+        }
+    }
+
+    pub fn set_chat_reactions_mode(&mut self, chat_id: i64, mode: u8) {
+        if let Some(td) = &self.td {
+            td.set_chat_available_reactions(chat_id, mode);
+            if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                c.reactions_mode = mode;
+                self.sidebar.cache_dirty = true;
+            }
+            self.toast(
+                match mode {
+                    0 => "Разрешены все реакции",
+                    1 => "Стандартный набор реакций",
+                    _ => "Реакции отключены",
+                }
+                .into(),
+            );
         }
     }
 }

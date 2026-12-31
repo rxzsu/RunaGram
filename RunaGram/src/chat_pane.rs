@@ -94,7 +94,14 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
     let header_title_row = row().gap(6.0).center_y().child(
         text(title.clone()).font(type_::LABEL).color(t.text).truncate(),
     );
-    let header_meta = if let Some((sub, accent)) = status_info {
+    let channel_username = s
+        .profile
+        .group_meta
+        .get(&chat_id)
+        .filter(|m| m.is_channel && !m.username.is_empty())
+        .map(|m| m.username.clone());
+    let mut header_meta_col = col().gap(1.0).child(header_title_row);
+    if let Some((sub, accent)) = status_info {
         let sub_el = if is_typing_header {
             let clean = sub.trim_end_matches(['…', '.']).to_string();
             row()
@@ -108,13 +115,26 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 .color(if accent { tg_blue() } else { t.text_secondary })
                 .truncate()
         };
-        col()
-            .gap(1.0)
-            .child(header_title_row)
-            .child(sub_el)
-    } else {
-        col().child(header_title_row)
-    };
+        header_meta_col = header_meta_col.child(sub_el);
+    }
+    if let Some(un) = channel_username {
+        let url = format!("https://t.me/{un}");
+        header_meta_col = header_meta_col.child(
+            el().key("header-channel-username")
+                .role("button")
+                .label(format!("Открыть @{un}"))
+                .on_press(move |_s: &mut State, tx: &mut Tx| {
+                    let _ = tx.open_url(&url);
+                })
+                .child(
+                    text(format!("@{un}"))
+                        .font(type_::LABEL)
+                        .color(tg_blue())
+                        .truncate(),
+                ),
+        );
+    }
+    let header_meta = header_meta_col;
 
     let glass_bar = BackdropBlur::new(22.0)
         .saturate(1.75)

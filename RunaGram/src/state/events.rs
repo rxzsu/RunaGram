@@ -1599,6 +1599,12 @@ impl State {
                 self.profile.chat_boost_total.insert(chat_id, total_count);
                 self.profile.chat_boosts.insert(chat_id, items);
             }
+            TdEvent::ChatReactionsMode { chat_id, mode } => {
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    c.reactions_mode = mode;
+                    self.sidebar.cache_dirty = true;
+                }
+            }
             TdEvent::MessageReadDate {
                 chat_id,
                 message_id: _,

@@ -2,6 +2,28 @@ use super::*;
 
 pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
     match val.get("@type").and_then(|v| v.as_str()) {
+        Some("updateChatAvailableReactions") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0 {
+                let mode = match val
+                    .get("available_reactions")
+                    .and_then(|a| a.get("@type"))
+                    .and_then(|v| v.as_str())
+                {
+                    Some("chatAvailableReactionsAll") => 0,
+                    Some("chatAvailableReactionsSome") => {
+                        let n = val
+                            .get("available_reactions")
+                            .and_then(|a| a.get("reactions"))
+                            .and_then(|r| r.as_array())
+                            .map_or(0, |arr| arr.len());
+                        if n == 0 { 2 } else { 1 }
+                    }
+                    _ => 0,
+                };
+                events.push(TdEvent::ChatReactionsMode { chat_id, mode });
+            }
+        }
         Some("updateChatNotificationSettings") => {
             let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
             if chat_id != 0 {
@@ -212,8 +234,25 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .map(extract_draft_text)
                     .unwrap_or_default();
 
+                let reactions_mode = match chat
+                    .get("available_reactions")
+                    .and_then(|a| a.get("@type"))
+                    .and_then(|v| v.as_str())
+                {
+                    Some("chatAvailableReactionsAll") => 0,
+                    Some("chatAvailableReactionsSome") => {
+                        let n = chat
+                            .get("available_reactions")
+                            .and_then(|a| a.get("reactions"))
+                            .and_then(|r| r.as_array())
+                            .map_or(0, |arr| arr.len());
+                        if n == 0 { 2 } else { 1 }
+                    }
+                    _ => 0,
+                };
                 if id != 0 {
                     events.push(TdEvent::ChatUpdate(ChatSummary {
+                        reactions_mode,
                         is_channel,
                         is_forum,
                         permissions,

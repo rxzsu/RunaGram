@@ -161,6 +161,8 @@ pub struct GroupFullProfile {
     pub is_all_history_available: bool,
     pub has_aggressive_anti_spam_enabled: bool,
     pub can_toggle_aggressive_anti_spam: bool,
+    pub has_hidden_members: bool,
+    pub can_hide_members: bool,
 }
 
 /// One booster of a channel/supergroup (`chatBoost`).
@@ -268,6 +270,9 @@ pub struct ChatSummary {
     pub has_scheduled_messages: bool,
     #[serde(default = "default_accent_color_id")]
     pub accent_color_id: i32,
+    /// Reactions available in the chat: 0 = all, 1 = specific set, 2 = disabled.
+    #[serde(default)]
+    pub reactions_mode: u8,
 }
 
 fn default_accent_color_id() -> i32 {
@@ -1434,6 +1439,10 @@ pub enum TdEvent {
         chat_id: i64,
         total_count: i32,
         items: Vec<ChatBoostItem>,
+    },
+    ChatReactionsMode {
+        chat_id: i64,
+        mode: u8,
     },
     /// Result of `getMessageReadDate` for an outgoing message (human-readable status).
     MessageReadDate {

@@ -184,6 +184,49 @@ pub fn message_context_menu(s: &State, t: Theme) -> El {
             ));
         }
     }
+    if msg_id > 0 {
+        let sg = s
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .is_some_and(|c| c.supergroup_id.is_some());
+        if sg && (msg.sender_user_id.is_some() || msg.sender_chat_id.is_some()) {
+            let suid = msg.sender_user_id.unwrap_or(0);
+            let scid = msg.sender_chat_id.unwrap_or(0);
+            menu = menu.child(menu_item(
+                "ctx-del-sender".into(),
+                "Удалить сообщения автора",
+                Color::srgb_u8(0xF0, 0x7A, 0x72),
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                    s.delete_user_messages(chat_id, suid, scid);
+                }),
+            ));
+        }
+        let basic_or_private = s
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .is_some_and(|c| c.supergroup_id.is_none());
+        if basic_or_private && msg.date > 0 {
+            let d = msg.date as i32;
+            menu = menu.child(menu_item(
+                "ctx-del-before".into(),
+                "Удалить сообщения до этого",
+                Color::srgb_u8(0xF0, 0x7A, 0x72),
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                    s.delete_messages_by_date(chat_id, 0, d);
+                }),
+            ));
+            menu = menu.child(menu_item(
+                "ctx-del-after".into(),
+                "Удалить сообщения после этого",
+                Color::srgb_u8(0xF0, 0x7A, 0x72),
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                    s.delete_messages_by_date(chat_id, d + 1, i32::MAX);
+                }),
+            ));
+        }
+    }
     menu = menu.child(menu_item(
         "ctx-forward".into(),
         "Переслать",

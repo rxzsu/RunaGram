@@ -130,6 +130,42 @@ pub fn comments_modal(s: &State, t: Theme) -> El {
                 .child(text("💬").font(TextStyle::new(13.0, 500.0)).color(Color::WHITE))
         });
 
+    // Which sender the next comment will be posted as (shown in the input placeholder).
+    let sender_label = {
+        let cur = s.profile.comment_sender_current.clone();
+        let me_id = s.settings.me.as_ref().map(|m| m.id).unwrap_or(0);
+        s.profile
+            .comment_senders
+            .iter()
+            .enumerate()
+            .find(|(i, snd)| match &cur {
+                Some((k, id)) => &snd.kind == k && snd.id == *id,
+                None => *i == 0,
+            })
+            .map(|(_, snd)| {
+                if snd.kind == "chat" {
+                    s.sidebar
+                        .chats
+                        .get(&snd.id)
+                        .map(|c| c.title.clone())
+                        .unwrap_or_else(|| "Канал".into())
+                } else if snd.id == me_id {
+                    "Я".to_string()
+                } else {
+                    s.profile
+                        .user_names
+                        .get(&snd.id)
+                        .cloned()
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| format!("Пользователь {}", snd.id))
+                }
+            })
+    };
+    let comment_placeholder = match &sender_label {
+        Some(lbl) if lbl != "Я" => format!("Комментарий от имени «{lbl}»…"),
+        _ => "Написать комментарий…".to_string(),
+    };
+
     // Sender selector: write as yourself or as the channel / anonymous admin.
     let sender_bar = if s.profile.comment_senders.len() > 1 {
         let me_id = s.settings.me.as_ref().map(|m| m.id).unwrap_or(0);
@@ -266,7 +302,7 @@ pub fn comments_modal(s: &State, t: Theme) -> El {
                         .selection_style(crate::state::selection_style())
                         .key("comment-input")
                         .label("Комментарий")
-                        .placeholder("Написать комментарий…", t.text_secondary)
+                        .placeholder(comment_placeholder, t.text_secondary)
                         .color(t.text)
                         .grow(1.0)
                         .shrink()

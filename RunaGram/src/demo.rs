@@ -869,6 +869,7 @@ fn demo_chats(s: &mut State) {
             draft_text: String::new(),
             has_scheduled_messages: false,
             accent_color_id: 5,
+            reactions_mode: 0,
             id: 1,
             user_id: Some(100),
             supergroup_id: None,
@@ -900,6 +901,7 @@ fn demo_chats(s: &mut State) {
             draft_text: String::new(),
             has_scheduled_messages: false,
             accent_color_id: 6,
+            reactions_mode: 0,
             id: 2,
             user_id: None,
             supergroup_id: Some(200),
@@ -931,6 +933,7 @@ fn demo_chats(s: &mut State) {
             draft_text: String::new(),
             has_scheduled_messages: false,
             accent_color_id: 3,
+            reactions_mode: 0,
             id: 3,
             user_id: None,
             supergroup_id: Some(300),
@@ -971,6 +974,8 @@ fn demo_chats(s: &mut State) {
             is_all_history_available: true,
             has_aggressive_anti_spam_enabled: false,
             can_toggle_aggressive_anti_spam: true,
+            has_hidden_members: false,
+            can_hide_members: true,
         },
 
     );
@@ -990,6 +995,8 @@ fn demo_chats(s: &mut State) {
             is_all_history_available: true,
             has_aggressive_anti_spam_enabled: false,
             can_toggle_aggressive_anti_spam: true,
+            has_hidden_members: false,
+            can_hide_members: true,
         },
     );
     s.profile.group_meta.insert(
