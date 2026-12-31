@@ -2,6 +2,10 @@
   <img src="RunaGram/logo.png" alt="RunaGram" width="120" height="120" />
   <h1>RunaGram</h1>
   <p>Нативный GPU-рендеримый Telegram-клиент на <strong>Rust</strong>, <strong>Rune</strong> и <strong>TDLib</strong>.</p>
+  <p>
+    <a href="https://github.com/rxzsu/RunaGram/actions/workflows/ci.yml"><img src="https://github.com/rxzsu/RunaGram/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <a href="https://github.com/rxzsu/RunaGram/releases"><img src="https://img.shields.io/github/v/release/rxzsu/RunaGram" alt="Release" /></a>
+  </p>
 </div>
 
 ## Возможности
@@ -162,7 +166,7 @@ RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 - [ ] **Чек-листы** — `не начато` *(`inputMessageChecklist`)*
 - [ ] **Новое из Layer 238** — `не начато` *(Passkeys, суммаризация/AI-тон сообщений, бот-форумы, `audio_search_bot_username`)*
 - [ ] **Релиз 1.0 (#9)** — `не начато` *(версия `1.0.0` в `Cargo.toml` и UI, changelog; сейчас `0.2.4`)*
-- [ ] **Автотесты и headless-сценарии (#8)** — `in progress` *(28 unit-тестов в 8 модулях (`wallet_sign`, `media`, `updater`, `state/voice`, `state/settings`, `tdlib/session`, `log`, `emoji_atlas`); `--script`-сценариев в CI нет)*
+- [ ] **Автотесты и headless-сценарии (#8)** — `in progress` *(28 unit-тестов в 8 модулях (`wallet_sign`, `media`, `updater`, `state/voice`, `state/settings`, `tdlib/session`, `log`, `emoji_atlas`) гоняются в CI (`cargo test --locked`), clippy `--all-targets`; `--script`-сценариев в CI нет)*
 
 Pre-release
 

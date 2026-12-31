@@ -43,12 +43,35 @@ jobs:
       - name: Clippy on RunaGram (vendor warnings silenced, ours strict)
         env:
           RUSTFLAGS: "-Awarnings"
-        run: cargo clippy --locked --no-deps --manifest-path RunaGram/Cargo.toml -- -D warnings
+        run: cargo clippy --locked --all-targets --no-deps --manifest-path RunaGram/Cargo.toml -- -D warnings
+
+      - name: Build debug binary (no secrets)
+        env:
+          RUSTFLAGS: "-Awarnings"
+        run: cargo build --locked --manifest-path RunaGram/Cargo.toml --quiet
+
+      - name: Unit tests
+        env:
+          RUSTFLAGS: "-Awarnings"
+        run: cargo test --locked --manifest-path RunaGram/Cargo.toml --quiet
 
       - name: Check without optional features (no miniapps)
         env:
           RUSTFLAGS: "-Awarnings"
         run: cargo check --locked --no-default-features --manifest-path RunaGram/Cargo.toml --quiet
+
+      - name: Failure summary
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### CI failed"
+            echo ""
+            echo "- Job: \`${{ github.job }}\`"
+            echo "- Ref: \`${{ github.ref }}\`"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   release:
     name: Release Windows x64
@@ -214,3 +237,16 @@ jobs:
             gh release create $env:TAG --generate-notes --title "RunaGram $env:TAG"
           }
           gh release upload $env:TAG $env:ASSET runagram.exe update-manifest.json SHA256SUMS --clobber
+
+      - name: Failure summary
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### Release failed"
+            echo ""
+            echo "- Job: \`${{ github.job }}\`"
+            echo "- Ref: \`${{ github.ref }}\`"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          } >> "$GITHUB_STEP_SUMMARY"
