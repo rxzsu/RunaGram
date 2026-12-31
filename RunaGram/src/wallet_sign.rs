@@ -530,6 +530,251 @@ pub fn build_wallet_tg_transfer_boc(
     Ok(base64::engine::general_purpose::STANDARD.encode(boc))
 }
 
+pub const DEFAULT_SUBWALLET_ID: u32 = 0x7FFF_7F11;
+
+/// Decodes a standard serialized TON Bag-of-Cells (magic `0xB5EE9C72`) and returns its root cell.
+fn deserialize_boc_root(boc: &[u8]) -> Result<Cell, &'static str> {
+    if boc.len() < 5 {
+        return Err("BOC слишком короткий");
+    }
+    let magic = u32::from_be_bytes([boc[0], boc[1], boc[2], boc[3]]);
+    if magic != 0xB5EE_9C72 {
+        return Err("Неподдерживаемый формат BOC");
+    }
+    let flags = boc[4];
+    let has_idx = (flags & 0x80) != 0;
+    let has_crc32c = (flags & 0x40) != 0;
+    let size = (flags & 0x07) as usize;
+    if size == 0 || size > 4 {
+        return Err("Некорректный размер индекса BOC");
+    }
+    if boc.len() < 6 {
+        return Err("BOC обрезан");
+    }
+    let off_bytes = boc[5] as usize;
+    if off_bytes == 0 || off_bytes > 8 {
+        return Err("Некорректный off_bytes в BOC");
+    }
+    let read_be = |slice: &[u8]| -> usize {
+        let mut v = 0usize;
+        for &b in slice {
+            v = (v << 8) | (b as usize);
+        }
+        v
+    };
+    let mut pos = 6;
+    if pos + size * 3 + off_bytes > boc.len() {
+        return Err("Заголовок BOC обрезан");
+    }
+    let cell_count = read_be(&boc[pos..pos + size]);
+    pos += size;
+    let root_count = read_be(&boc[pos..pos + size]);
+    pos += size;
+    let _absent = read_be(&boc[pos..pos + size]);
+    pos += size;
+    let tot_cells_size = read_be(&boc[pos..pos + off_bytes]);
+    pos += off_bytes;
+    if cell_count == 0 || root_count == 0 {
+        return Err("BOC не содержит ячеек");
+    }
+    let root_idx = if pos + root_count * size <= boc.len() {
+        read_be(&boc[pos..pos + size])
+    } else {
+        return Err("Список корней BOC обрезан");
+    };
+    pos += root_count * size;
+    if has_idx {
+        pos += cell_count * off_bytes;
+    }
+    let data_end = pos + tot_cells_size;
+    if data_end > boc.len() {
+        return Err("Данные ячеек BOC обрезаны");
+    }
+    if has_crc32c && data_end + 4 > boc.len() {
+        return Err("CRC32c BOC отсутствует");
+    }
+    let cells_data = &boc[pos..data_end];
+    let mut cursor = 0usize;
+    let mut raw_cells: Vec<(Vec<u8>, usize, Vec<usize>)> = Vec::with_capacity(cell_count);
+    for _ in 0..cell_count {
+        if cursor + 2 > cells_data.len() {
+            return Err("Дескриптор ячейки BOC обрезан");
+        }
+        let d1 = cells_data[cursor];
+        let d2 = cells_data[cursor + 1];
+        cursor += 2;
+        if (d1 & 0x08) != 0 {
+            return Err("Exotic-ячейки BOC не поддерживаются");
+        }
+        let refs_cnt = (d1 & 0x07) as usize;
+        let data_len = ((d2 >> 1) + (d2 & 1)) as usize;
+        if cursor + data_len + refs_cnt * size > cells_data.len() {
+            return Err("Тело ячейки BOC обрезано");
+        }
+        let mut bytes = cells_data[cursor..cursor + data_len].to_vec();
+        cursor += data_len;
+        let bit_len = if (d2 & 1) == 0 {
+            data_len * 8
+        } else if let Some(&last) = bytes.last() {
+            let mut trailing = 0usize;
+            for i in 0..8 {
+                if (last & (1 << i)) != 0 {
+                    trailing = i + 1;
+                    break;
+                }
+            }
+            if trailing == 0 {
+                return Err("Некорректный completion tag в BOC");
+            }
+            let bits = data_len * 8 - trailing;
+            // Clear completion tag bit so Cell matches CellBuilder packing.
+            let clear_bit = 1u8 << (trailing - 1);
+            if let Some(l) = bytes.last_mut() {
+                *l &= !clear_bit;
+            }
+            bits
+        } else {
+            0
+        };
+        let mut refs = Vec::with_capacity(refs_cnt);
+        for _ in 0..refs_cnt {
+            refs.push(read_be(&cells_data[cursor..cursor + size]));
+            cursor += size;
+        }
+        raw_cells.push((bytes, bit_len, refs));
+    }
+
+    // Build Cell tree bottom-up from topological order.
+    let mut built: Vec<Option<Cell>> = vec![None; cell_count];
+    for i in (0..cell_count).rev() {
+        let (bits, bit_len, ref_ids) = &raw_cells[i];
+        let mut refs = Vec::with_capacity(ref_ids.len());
+        for &rid in ref_ids {
+            if rid >= cell_count {
+                return Err("Неверный индекс ссылки в BOC");
+            }
+            let c = built[rid]
+                .clone()
+                .ok_or("Нарушен топологический порядок BOC")?;
+            refs.push(c);
+        }
+        built[i] = Some(Cell {
+            bits: bits.clone(),
+            bit_len: *bit_len,
+            refs,
+        });
+    }
+    built
+        .get(root_idx)
+        .and_then(|c| c.clone())
+        .ok_or("Корневая ячейка BOC не найдена")
+}
+
+/// Builds and signs a `WalletTg` external-in message BOC (`ext_in_msg_info` wrapping
+/// `SignedRequest<SendOneMessageRequestE>`) with an arbitrary Base64-encoded BOC payload
+/// (used for on-chain Fragment / fixed-price NFT gift purchases via `sendTonWalletTransaction`).
+#[allow(clippy::too_many_arguments)]
+pub fn build_wallet_tg_raw_message_boc(
+    phrase: &str,
+    from_addr: &str,
+    to_addr: &str,
+    amount_nanograms: i64,
+    payload_b64: &str,
+    send_mode: u8,
+    seqno: u32,
+    subwallet_id: u32,
+    valid_until: u32,
+) -> Result<String, &'static str> {
+    if amount_nanograms <= 0 {
+        return Err("Сумма должна быть больше 0");
+    }
+    let signing_key = derive_wallet_tg_signing_key(phrase)?;
+    let (wc, dest_hash, bounceable) = decode_ton_address(to_addr)?;
+
+    let body_cell = if payload_b64.trim().is_empty() {
+        None
+    } else {
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(payload_b64.trim())
+            .map_err(|_| "Некорректный Base64 payload")?;
+        if raw.starts_with(&[0xB5, 0xEE, 0x9C, 0x72]) {
+            Some(deserialize_boc_root(&raw)?)
+        } else if raw.len() <= 127 {
+            let mut b = CellBuilder::new();
+            b.store_bytes(&raw);
+            Some(b.build())
+        } else {
+            return Err("Payload превышает размер одной ячейки и не является BOC");
+        }
+    };
+
+    let mut msg = CellBuilder::new();
+    msg.store_bit(false) // int_msg_info$0
+        .store_bit(true) // ihr_disabled
+        .store_bit(bounceable) // bounce
+        .store_bit(false) // bounced
+        .store_uint(0, 2) // src: addr_none$00
+        .store_uint(0b10, 2) // dest: addr_std$10
+        .store_bit(false) // anycast: nothing$0
+        .store_int(wc as i64, 8)
+        .store_bytes(&dest_hash)
+        .store_coins(amount_nanograms as u128)
+        .store_bit(false) // extra currencies: empty dict
+        .store_coins(0) // ihr_fee
+        .store_coins(0) // fwd_fee
+        .store_uint(0, 64) // created_lt
+        .store_uint(0, 32) // created_at
+        .store_bit(false); // init: nothing$0
+
+    if let Some(body) = body_cell {
+        msg.store_bit(true).store_ref(body);
+    } else {
+        msg.store_bit(false);
+    }
+    let internal_msg_cell = msg.build();
+
+    let mut req = CellBuilder::new();
+    req.store_uint(OP_SEND_ONE_MESSAGE_E as u128, 32)
+        .store_uint(subwallet_id as u128, 32)
+        .store_uint(valid_until as u128, 32)
+        .store_uint(seqno as u128, 32)
+        .store_uint(send_mode as u128, 8)
+        .store_ref(internal_msg_cell.clone());
+    let req_hash = req.build().repr_hash();
+    let signature = signing_key.sign(&req_hash);
+
+    let mut signed = CellBuilder::new();
+    signed
+        .store_bytes(&signature.to_bytes())
+        .store_uint(OP_SEND_ONE_MESSAGE_E as u128, 32)
+        .store_uint(subwallet_id as u128, 32)
+        .store_uint(valid_until as u128, 32)
+        .store_uint(seqno as u128, 32)
+        .store_uint(send_mode as u128, 8)
+        .store_ref(internal_msg_cell);
+    let signed_cell = signed.build();
+
+    let root = if let Ok((src_wc, src_hash, _)) = decode_ton_address(from_addr) {
+        let mut ext = CellBuilder::new();
+        ext.store_uint(0b10, 2)
+            .store_uint(0, 2)
+            .store_uint(0b10, 2)
+            .store_bit(false)
+            .store_int(src_wc as i64, 8)
+            .store_bytes(&src_hash)
+            .store_coins(0)
+            .store_bit(false)
+            .store_bit(true)
+            .store_ref(signed_cell);
+        ext.build()
+    } else {
+        signed_cell
+    };
+
+    let boc = serialize_boc(&root);
+    Ok(base64::engine::general_purpose::STANDARD.encode(boc))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -591,5 +836,40 @@ mod tests {
         let j = r#"{"ok":true,"result":{"stack":[["num","0x11"]],"exit_code":0}}"#;
         assert_eq!(parse_toncenter_seqno(j), Some(17));
         assert_eq!(parse_toncenter_seqno(r#"{"ok":false}"#), None);
+    }
+
+    #[test]
+    fn boc_roundtrip_and_raw_message_signing() {
+        let mut child = CellBuilder::new();
+        child.store_uint(0xDEAD_BEEF, 32).store_bytes(b"nft");
+        let child_cell = child.build();
+        let mut root = CellBuilder::new();
+        root.store_uint(0x1234, 16).store_ref(child_cell);
+        let root_cell = root.build();
+        let expected_hash = root_cell.repr_hash();
+
+        let boc = serialize_boc(&root_cell);
+        let decoded = deserialize_boc_root(&boc).expect("deserialize_boc_root");
+        assert_eq!(decoded.repr_hash(), expected_hash);
+
+        let payload_b64 = base64::engine::general_purpose::STANDARD.encode(&boc);
+        let phrase = std::iter::repeat_n("apple", 12).collect::<Vec<_>>().join(" ");
+        let addr = "UQBNpaEG3m2qLtpqARd7KGfdA0crnRPKgLN2yyP8aP53EGEI";
+        let signed = build_wallet_tg_raw_message_boc(
+            &phrase,
+            addr,
+            addr,
+            100_000_000,
+            &payload_b64,
+            DEFAULT_SEND_MODE,
+            1,
+            WALLET_TG_MAINNET_SUBWALLET_ID,
+            1_800_000_000,
+        )
+        .expect("build_wallet_tg_raw_message_boc");
+        let signed_bytes = base64::engine::general_purpose::STANDARD
+            .decode(signed)
+            .expect("valid base64");
+        assert!(signed_bytes.starts_with(&[0xB5, 0xEE, 0x9C, 0x72]));
     }
 }

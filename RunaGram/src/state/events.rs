@@ -1548,6 +1548,9 @@ impl State {
                     self.chat.sponsored_messages.remove(&chat_id);
                 }
             }
+            TdEvent::StorageStatisticsLoaded { size, count } => {
+                self.settings.storage_stats = Some((size, count));
+            }
             TdEvent::PremiumGiftPaymentFormReady {
                 form_id,
                 user_id,
@@ -1572,18 +1575,78 @@ impl State {
                 is_fragment,
                 address,
                 gram_amount,
-                message_count,
+                payload_b64,
+                messages,
             } => {
-                if is_fragment {
-                    let g = gram_amount as f64 / 1_000_000_000.0;
-                    self.toast(format!(
-                        "Ончейн-счёт Fragment получен ({g:.2} GRAM, {}). Подпись payload через WalletTg — следующий шаг.",
-                        if address.len() > 12 { &address[..12] } else { &address }
-                    ));
+                let phrase = self.settings.wallet_seed_phrase.clone();
+                if phrase.trim().is_empty() {
+                    self.toast(
+                        "Сначала разблокируйте кошелёк (seed-фраза) в Настройки → Кошелёк."
+                            .into(),
+                    );
+                    return;
+                }
+                let from_addr = self
+                    .settings
+                    .wallet_state
+                    .as_ref()
+                    .map(|w| w.address.clone())
+                    .unwrap_or_default();
+                let seqno = self
+                    .settings
+                    .wallet_seqno
+                    .text
+                    .trim()
+                    .parse::<u32>()
+                    .unwrap_or(0);
+                let valid_until = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as u32 + 120)
+                    .unwrap_or(0);
+
+                let target = if is_fragment {
+                    Some((
+                        address,
+                        gram_amount,
+                        crate::wallet_sign::DEFAULT_SEND_MODE,
+                        payload_b64,
+                    ))
+                } else if messages.len() == 1 {
+                    messages.into_iter().next()
                 } else {
                     self.toast(format!(
-                        "Ончейн-счёт fixed-price получен ({message_count} сообщ.). Пакетная подпись TON — следующий шаг."
+                        "Fixed-price счёт содержит {} сообщений — пакетная подпись пока не поддерживается.",
+                        messages.len()
                     ));
+                    None
+                };
+
+                if let Some((to_addr, amt, mode, body_b64)) = target {
+                    match crate::wallet_sign::build_wallet_tg_raw_message_boc(
+                        &phrase,
+                        &from_addr,
+                        &to_addr,
+                        amt,
+                        &body_b64,
+                        mode,
+                        seqno,
+                        crate::wallet_sign::DEFAULT_SUBWALLET_ID,
+                        valid_until,
+                    ) {
+                        Ok(signed_b64) => {
+                            if let Some(td) = &self.td {
+                                td.send_ton_wallet_transaction(&signed_b64, "");
+                            }
+                            self.profile.gift_shop_user = None;
+                            self.profile.gift_shop_selected = None;
+                            self.profile.gift_shop_resale_gift_id = None;
+                            self.profile.gift_shop_resale_selected = None;
+                            self.toast("Ончейн-покупка NFT подписана и отправлена в TON!".into());
+                        }
+                        Err(e) => {
+                            self.toast(format!("Ошибка подписи ончейн-транзакции: {e}"));
+                        }
+                    }
                 }
             }
             TdEvent::ResaleGiftsLoaded {

@@ -2163,6 +2163,19 @@ impl TdClient {
         }));
     }
 
+    pub fn send_ton_wallet_transaction(
+        &self,
+        regular_transaction_data_b64: &str,
+        gasless_transaction_data_b64: &str,
+    ) {
+        self.send_json(json!({
+            "@type": "sendTonWalletTransaction",
+            "@extra": "ton_send_tx",
+            "regular_transaction_data": regular_transaction_data_b64,
+            "gasless_transaction_data": gasless_transaction_data_b64
+        }));
+    }
+
     pub fn get_premium_gift_payment_options(&self) {
         self.send_json(json!({
             "@type": "getPremiumGiftPaymentOptions",
@@ -2174,6 +2187,30 @@ impl TdClient {
         self.send_json(json!({
             "@type": "getPremiumState",
             "@extra": "premium_state"
+        }));
+    }
+
+    pub fn get_storage_statistics(&self, chat_limit: i32) {
+        self.send_json(json!({
+            "@type": "getStorageStatistics",
+            "@extra": "storage_stats",
+            "chat_limit": chat_limit
+        }));
+    }
+
+    pub fn optimize_storage(&self) {
+        self.send_json(json!({
+            "@type": "optimizeStorage",
+            "@extra": "storage_optimize",
+            "size": 0,
+            "ttl": 0,
+            "count": 0,
+            "immunity_delay": 0,
+            "file_types": [],
+            "chat_ids": [],
+            "exclude_chat_ids": [],
+            "return_deleted_file_statistics": false,
+            "chat_limit": 0
         }));
     }
 

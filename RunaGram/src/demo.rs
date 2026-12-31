@@ -26,6 +26,8 @@ pub const SCENES: &[(&str, SceneFn)] = &[
     ("channel-profile", channel_profile_scene),
     ("group-edit", group_edit_scene),
     ("about", about_scene),
+    ("about-update", about_update_scene),
+    ("about-progress", about_progress_scene),
     ("voice-recording", voice_recording_scene),
     ("offline", offline_scene),
     ("proxy-down", proxy_down_scene),
@@ -331,6 +333,40 @@ fn settings_scene(s: &mut State) {
 fn about_scene(s: &mut State) {
     demo_chats(s);
     s.open_settings(SettingsTab::About);
+}
+
+fn about_update_scene(s: &mut State) {
+    demo_chats(s);
+    s.open_settings(SettingsTab::About);
+    let manifest = crate::updater::UpdateManifest {
+        version: "0.2.2".into(),
+        tag: "v0.2.2".into(),
+        exe_url: "https://github.com/rxzsu/RunaGram/releases/download/v0.2.2/runagram.exe".into(),
+        exe_sha256: "0".repeat(64),
+        exe_size: 18_874_368,
+        tdlib_sha256: "0".repeat(64),
+        setup_url: String::new(),
+        setup_sha256: String::new(),
+        chunk_size: crate::updater::DEFAULT_CHUNK_SIZE,
+        chunks: vec![],
+    };
+    s.settings.updater.status = "Доступно обновление v0.2.2".into();
+    s.settings.updater.plan = Some(crate::updater::UpdatePlan {
+        manifest,
+        need_full_setup: false,
+        changed_chunks: 9,
+        total_chunks: 72,
+        download_bytes: 2_359_296,
+        full_bytes: 18_874_368,
+    });
+}
+
+fn about_progress_scene(s: &mut State) {
+    about_update_scene(s);
+    s.settings.updater.downloading = true;
+    s.settings.updater.status = "Дельта-загрузка изменённых блоков…".into();
+    s.settings.updater.progress_done = 1_572_864;
+    s.settings.updater.progress_total = 2_359_296;
 }
 
 fn notifications_scene(s: &mut State) {

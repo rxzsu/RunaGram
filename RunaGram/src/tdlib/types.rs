@@ -1319,6 +1319,10 @@ pub enum TdEvent {
         chat_id: i64,
         first: Option<SponsoredMsg>,
     },
+    StorageStatisticsLoaded {
+        size: i64,
+        count: i32,
+    },
     PremiumGiftPaymentFormReady {
         form_id: i64,
         user_id: i64,
@@ -1330,7 +1334,8 @@ pub enum TdEvent {
         is_fragment: bool,
         address: String,
         gram_amount: i64,
-        message_count: usize,
+        payload_b64: String,
+        messages: Vec<(String, i64, u8, String)>,
     },
     ResaleGiftsLoaded {
         gift_id: i64,

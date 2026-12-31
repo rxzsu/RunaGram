@@ -68,9 +68,77 @@ pub(super) fn data_detail(s: &State, t: Theme) -> El {
             ),
         ]));
     }
+    let cache_summary = match s.settings.storage_stats {
+        Some((bytes, count)) => format!(
+            "{} · {} файлов",
+            crate::format::format_size(bytes),
+            count
+        ),
+        None => "Нажмите «Посчитать»".into(),
+    };
     out = out
-        .child(section_label("Хранилище", t))
+        .child(section_label("Кэш и хранилище", t))
         .child(list_card(vec![
+            row()
+                .w_full()
+                .h(46.0)
+                .px(14.0)
+                .center_y()
+                .justify_between()
+                .child(
+                    col()
+                        .gap(1.0)
+                        .child(text("Кэш TDLib").font(BODY_13).color(t.text))
+                        .child(text(cache_summary).font(SMALL_12).color(t.text_secondary)),
+                )
+                .child(
+                    row()
+                        .gap(6.0)
+                        .child(
+                            el().key("storage-stats-btn")
+                                .role("button")
+                                .label("Посчитать кэш")
+                                .h(28.0)
+                                .px(10.0)
+                                .radius(14.0)
+                                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0D))
+                                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                                .center()
+                                .on_press(|s: &mut State| {
+                                    if let Some(td) = &s.td {
+                                        td.get_storage_statistics(0);
+                                    }
+                                })
+                                .child(
+                                    text("Посчитать")
+                                        .font(TextStyle::new(11.5, 600.0))
+                                        .color(t.text),
+                                ),
+                        )
+                        .child(
+                            el().key("storage-clear-btn")
+                                .role("button")
+                                .label("Очистить кэш")
+                                .h(28.0)
+                                .px(10.0)
+                                .radius(14.0)
+                                .fill(Color::srgba_u8(0xE5, 0x53, 0x53, 0x1E))
+                                .hover(Color::srgba_u8(0xE5, 0x53, 0x53, 0x30))
+                                .center()
+                                .on_press(|s: &mut State| {
+                                    if let Some(td) = &s.td {
+                                        td.optimize_storage();
+                                        td.get_storage_statistics(0);
+                                    }
+                                    s.toast("Кэш TDLib очищается…".into());
+                                })
+                                .child(
+                                    text("Очистить")
+                                        .font(TextStyle::new(11.5, 600.0))
+                                        .color(Color::srgb_u8(0xF0, 0x7A, 0x7A)),
+                                ),
+                        ),
+                ),
             switch_row(
                 "opt-storage-optimizer",
                 "Оптимизация хранилища",

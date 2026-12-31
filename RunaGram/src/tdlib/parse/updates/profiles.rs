@@ -671,6 +671,11 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 events.push(TdEvent::SponsoredMessagesLoaded { chat_id, first });
             }
         }
+        Some("storageStatistics") => {
+            let size = val.get("size").and_then(|v| v.as_i64()).unwrap_or(0);
+            let count = val.get("count").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            events.push(TdEvent::StorageStatisticsLoaded { size, count });
+        }
         Some("paymentForm") => {
             let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
             if let Some(rest) = extra.strip_prefix("premium_gift_form:") {
@@ -702,6 +707,11 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            let payload_b64 = val
+                .get("payload")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let gram_amount = val
                 .get("gram_amount")
                 .and_then(|v| {
@@ -713,7 +723,8 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 is_fragment: true,
                 address,
                 gram_amount,
-                message_count: 1,
+                payload_b64,
+                messages: vec![],
             });
         }
         Some("giftOnChainSaleTransactionFixedPrice") => {
@@ -722,15 +733,45 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            let message_count = val
+            let messages = val
                 .get("messages")
                 .and_then(|v| v.as_array())
-                .map_or(0, Vec::len);
+                .map(|arr| {
+                    arr.iter()
+                        .map(|m| {
+                            let dest = m
+                                .get("destination_address")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let amt = m
+                                .get("gram_amount")
+                                .and_then(|v| {
+                                    v.as_i64()
+                                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                                })
+                                .unwrap_or(0);
+                            let mode = m
+                                .get("send_mode")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(crate::wallet_sign::DEFAULT_SEND_MODE as i64)
+                                as u8;
+                            let body = m
+                                .get("body")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            (dest, amt, mode, body)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             events.push(TdEvent::OnChainGiftTxReady {
                 is_fragment: false,
                 address,
                 gram_amount: 0,
-                message_count,
+                payload_b64: String::new(),
+                messages,
             });
         }
         Some("updateChatActiveStories") | Some("chatActiveStories") => {

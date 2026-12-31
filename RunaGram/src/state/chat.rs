@@ -1216,6 +1216,89 @@ impl State {
         }
     }
 
+    pub fn check_for_updates(&mut self) {
+        if self.settings.updater.checking || self.settings.updater.downloading {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.settings.updater_rx = Some(rx);
+        self.settings.updater.checking = true;
+        self.settings.updater.error = None;
+        self.settings.updater.status = "Проверка обновлений…".into();
+        crate::updater::spawn_check(tx, self.td_waker.clone());
+    }
+
+    pub fn start_update_download(&mut self) {
+        if self.settings.updater.downloading {
+            return;
+        }
+        let Some(plan) = self.settings.updater.plan.clone() else {
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.settings.updater_rx = Some(rx);
+        self.settings.updater.downloading = true;
+        self.settings.updater.error = None;
+        self.settings.updater.progress_done = 0;
+        self.settings.updater.progress_total = plan.download_bytes.max(1);
+        self.settings.updater.status = "Подготовка загрузки…".into();
+        crate::updater::spawn_download(plan, tx, self.td_waker.clone());
+    }
+
+    pub fn poll_updater(&mut self) -> bool {
+        let mut events = Vec::new();
+        if let Some(rx) = &self.settings.updater_rx {
+            while let Ok(ev) = rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        if events.is_empty() {
+            return false;
+        }
+        for ev in events {
+            match ev {
+                crate::updater::UpdaterEvent::UpToDate(ver) => {
+                    self.settings.updater.checking = false;
+                    self.settings.updater.plan = None;
+                    self.settings.updater.status = format!("У вас последняя версия (v{ver})");
+                }
+                crate::updater::UpdaterEvent::UpdateAvailable(plan) => {
+                    self.settings.updater.checking = false;
+                    self.settings.updater.status =
+                        format!("Доступно обновление v{}", plan.manifest.version);
+                    self.settings.updater.plan = Some(plan);
+                }
+                crate::updater::UpdaterEvent::Progress {
+                    stage,
+                    done_bytes,
+                    total_bytes,
+                } => {
+                    self.settings.updater.status = stage;
+                    self.settings.updater.progress_done = done_bytes;
+                    self.settings.updater.progress_total = total_bytes.max(1);
+                }
+                crate::updater::UpdaterEvent::ReadyToRestart {
+                    version,
+                    staged_exe,
+                    setup_installer,
+                } => {
+                    self.settings.updater.downloading = false;
+                    self.settings.updater.ready_version = Some(version.clone());
+                    self.settings.updater.staged_exe = staged_exe;
+                    self.settings.updater.setup_installer = setup_installer;
+                    self.settings.updater.status =
+                        format!("v{version} готова к установке (SHA-256 проверен)");
+                }
+                crate::updater::UpdaterEvent::Error(e) => {
+                    self.settings.updater.checking = false;
+                    self.settings.updater.downloading = false;
+                    self.settings.updater.error = Some(e);
+                }
+            }
+        }
+        true
+    }
+
     pub fn open_chat_peek(&mut self, chat_id: i64) {
         self.sidebar.peek_chat_id = Some(chat_id);
         if let Some((_, p)) = self.sidebar.peek_video_player.take() {

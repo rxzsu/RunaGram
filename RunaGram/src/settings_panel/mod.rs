@@ -160,6 +160,6 @@ fn detail_content(s: &State, tab: SettingsTab, t: Theme) -> El {
         SettingsTab::Data => data_detail(s, t),
         SettingsTab::Stars => stars_detail(s, t),
         SettingsTab::Proxy => proxy_detail(s, t),
-        SettingsTab::About | SettingsTab::Root => about_detail(t),
+        SettingsTab::About | SettingsTab::Root => about_detail(s, t),
     }
 }

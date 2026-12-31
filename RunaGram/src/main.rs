@@ -23,6 +23,7 @@ mod sidebar;
 mod state;
 mod tdlib;
 mod title_bar;
+mod updater;
 mod wallet_sign;
 
 use rune::tok::{self, type_};
@@ -446,6 +447,7 @@ fn last_taskbar_state() -> &'static std::sync::Mutex<Option<rune::Taskbar>> {
 }
 
 fn main() {
+    updater::cleanup_old_binary();
     let _ = rune_notify::register(&rune_notify::Identity::new("rxzsu.RunaGram", "RunaGram"));
     crate::log::td(format!("rune webm_available={}", rune::webm_available()));
     rune_notify::on_click(|click| {
@@ -462,6 +464,9 @@ fn main() {
     let mut spec = AppSpec::new("RunaGram", (1120.0, 720.0), State::default, view);
     spec.scenes = demo::SCENES;
     spec.setup = Some(|s: &mut State, waker| {
+        if std::env::args().any(|a| a == "--snap") {
+            return;
+        }
         s.start_tdlib(waker);
     });
     spec.poll = Some(|s: &mut State, _, tx: &mut Tx| {
@@ -472,6 +477,7 @@ fn main() {
             changed = true;
         }
         changed |= s.drain_events();
+        changed |= s.poll_updater();
         if let Ok(mut q) = pending_notif_clicks().lock()
             && let Some(cid) = q.pop_front()
         {

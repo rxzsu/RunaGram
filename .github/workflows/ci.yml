@@ -180,9 +180,48 @@ jobs:
 
           $hash = (Get-FileHash -Path $outExe -Algorithm SHA256).Hash.ToLower()
           "$hash  $outExe" | Set-Content -Path "SHA256SUMS" -Encoding ascii
-          $exeMB = [math]::Round((Get-Item "$stage/runagram.exe").Length / 1MB, 2)
+          $exePath = "$stage/runagram.exe"
+          Copy-Item $exePath -Destination "runagram.exe" -Force
+          $exeHash = (Get-FileHash -Path "runagram.exe" -Algorithm SHA256).Hash.ToLower()
+          $exeSize = (Get-Item "runagram.exe").Length
+          $tdPath = "$stage/libtdjson.dll"
+          $tdHash = if (Test-Path $tdPath) { (Get-FileHash -Path $tdPath -Algorithm SHA256).Hash.ToLower() } else { "" }
+
+          # Build 256 KiB chunk SHA-256 manifest for in-app delta updates.
+          $chunkSize = 262144
+          $chunks = New-Object System.Collections.Generic.List[object]
+          $fs = [System.IO.File]::OpenRead((Resolve-Path "runagram.exe").Path)
+          $sha = [System.Security.Cryptography.SHA256]::Create()
+          try {
+            $buf = New-Object byte[] $chunkSize
+            $offset = [int64]0
+            while (($read = $fs.Read($buf, 0, $chunkSize)) -gt 0) {
+              $h = [System.BitConverter]::ToString($sha.ComputeHash($buf, 0, $read)).Replace("-", "").ToLower()
+              $chunks.Add([ordered]@{ offset = $offset; size = [int64]$read; sha256 = $h })
+              $offset += $read
+            }
+          } finally {
+            $fs.Dispose()
+            $sha.Dispose()
+          }
+          $baseUrl = "https://github.com/rxzsu/RunaGram/releases/download/$tag"
+          $manifest = [ordered]@{
+            version = $ver
+            tag = $tag
+            exe_url = "$baseUrl/runagram.exe"
+            exe_sha256 = $exeHash
+            exe_size = $exeSize
+            tdlib_sha256 = $tdHash
+            setup_url = "$baseUrl/$outExe"
+            setup_sha256 = $hash
+            chunk_size = $chunkSize
+            chunks = $chunks
+          }
+          $manifest | ConvertTo-Json -Depth 4 -Compress | Set-Content -Path "update-manifest.json" -Encoding utf8
+
+          $exeMB = [math]::Round($exeSize / 1MB, 2)
           $setupMB = [math]::Round((Get-Item $outExe).Length / 1MB, 2)
-          Write-Host "Built $outExe ($setupMB MB), runagram.exe ($exeMB MB), sha256=$hash"
+          Write-Host "Built $outExe ($setupMB MB), runagram.exe ($exeMB MB, $($chunks.Count) chunks), sha256=$hash"
           "TAG=$tag" | Add-Content -Path $env:GITHUB_ENV
           "ASSET=$outExe" | Add-Content -Path $env:GITHUB_ENV
 
@@ -192,6 +231,8 @@ jobs:
           name: RunaGram-windows-x64
           path: |
             ${{ env.ASSET }}
+            runagram.exe
+            update-manifest.json
             SHA256SUMS
           retention-days: 14
 
@@ -205,4 +246,4 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             gh release create $env:TAG --generate-notes --title "RunaGram $env:TAG"
           }
-          gh release upload $env:TAG $env:ASSET SHA256SUMS --clobber
+          gh release upload $env:TAG $env:ASSET runagram.exe update-manifest.json SHA256SUMS --clobber
