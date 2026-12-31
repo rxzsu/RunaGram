@@ -162,6 +162,14 @@ pub fn message_context_menu(s: &State, t: Theme) -> El {
                     }
                 }),
             ));
+            menu = menu.child(menu_item(
+                "ctx-read-date".into(),
+                "Статус прочтения",
+                t.text,
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                    s.request_message_read_date(chat_id, msg_id);
+                }),
+            ));
         }
         if !msg.reactions.is_empty() {
             menu = menu.child(menu_item(

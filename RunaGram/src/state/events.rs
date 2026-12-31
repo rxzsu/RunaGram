@@ -1496,6 +1496,39 @@ impl State {
             TdEvent::SavedTagsLoaded(tags) => {
                 self.chat.saved_tags = tags;
             }
+            TdEvent::SavedSearchResults { tag, messages } => {
+                // Only apply results for the currently selected tag filter.
+                let current = self.chat.saved_tag_filter.clone().unwrap_or_default();
+                if current == tag
+                    && let Some(cid) = self.chat.selected_chat
+                {
+                    self.chat.messages.insert(cid, messages);
+                    self.chat.history_exhausted.insert(cid);
+                }
+            }
+            TdEvent::MessageReadDate {
+                chat_id,
+                message_id: _,
+                text,
+            } => {
+                if self.chat.selected_chat == Some(chat_id) {
+                    self.chat.read_date_text = Some(text);
+                }
+            }
+            TdEvent::MessageLinkInfo {
+                chat_id,
+                message_id,
+            } => {
+                self.select_chat(chat_id);
+                if message_id > 0 {
+                    self.chat.pending_jump = Some((chat_id, message_id));
+                    if !self.chat.messages.contains_key(&chat_id)
+                        && let Some(td) = &self.td
+                    {
+                        td.get_chat_history(chat_id, 0, 20);
+                    }
+                }
+            }
             TdEvent::AvailableGiftsLoaded(mut gifts) => {
                 let mut dl = Vec::new();
                 for g in &mut gifts {

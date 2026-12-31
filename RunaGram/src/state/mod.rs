@@ -70,6 +70,33 @@ pub fn selection_style() -> rune::SelectionStyle {
         .radius(4.0)
 }
 
+/// Returns true for public/private t.me message links (`t.me/user/123`, `t.me/c/123/456`),
+/// which are resolved through TDLib (`getMessageLinkInfo`) and opened inside the app.
+pub fn is_message_link(url: &str) -> bool {
+    let u = url.trim();
+    let rest = u
+        .strip_prefix("https://")
+        .or_else(|| u.strip_prefix("http://"))
+        .unwrap_or(u);
+    let rest = rest.strip_prefix("www.").unwrap_or(rest);
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    if !matches!(host, "t.me" | "telegram.me" | "telegram.dog") {
+        return false;
+    }
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    match segs.as_slice() {
+        [user, id]
+            if !user.starts_with('+')
+                && !matches!(*user, "joinchat" | "s" | "addstickers" | "addemoji" | "proxy") =>
+        {
+            id.parse::<i64>().is_ok()
+        }
+        ["c", _chat, id] => id.parse::<i64>().is_ok(),
+        _ => false,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ChatFilter {
     #[default]
@@ -236,9 +263,71 @@ pub struct ChatState {
     pub last_draft_sent: HashMap<i64, String>,
     pub pending_load_older: Arc<std::sync::atomic::AtomicI64>,
     pub saved_tags: Vec<crate::tdlib::SavedTagItem>,
+    pub saved_tag_filter: Option<String>,
+    pub attach_menu_open: bool,
+    pub location_draft: Option<LocationDraft>,
+    pub contact_draft: Option<ContactDraft>,
+    pub poll_draft: Option<PollDraft>,
+    pub checklist_draft: Option<ChecklistDraft>,
+    pub read_date_text: Option<String>,
+    pub invite_edit: Option<InviteEditDraft>,
+    /// Jump target requested by a t.me link: (chat_id, message_id), executed from poll once loaded.
+    pub pending_jump: Option<(i64, i64)>,
 }
 
 /// Active microphone recording for a voice note.
+/// Composer attachment drafts (location / contact / poll / checklist) and invite-link editing.
+pub struct LocationDraft {
+    pub lat: TextEdit,
+    pub lon: TextEdit,
+}
+
+pub struct ContactDraft {
+    pub phone: TextEdit,
+    pub first: TextEdit,
+    pub last: TextEdit,
+}
+
+pub struct PollDraft {
+    pub question: TextEdit,
+    pub options: Vec<TextEdit>,
+    pub anonymous: bool,
+    pub multiple: bool,
+}
+
+impl PollDraft {
+    pub fn new() -> Self {
+        Self {
+            question: TextEdit::new(""),
+            options: vec![TextEdit::new(""), TextEdit::new("")],
+            anonymous: true,
+            multiple: false,
+        }
+    }
+}
+
+pub struct ChecklistDraft {
+    pub title: TextEdit,
+    pub tasks: Vec<TextEdit>,
+}
+
+impl ChecklistDraft {
+    pub fn new() -> Self {
+        Self {
+            title: TextEdit::new(""),
+            tasks: vec![TextEdit::new(""), TextEdit::new(""), TextEdit::new("")],
+        }
+    }
+}
+
+pub struct InviteEditDraft {
+    pub chat_id: i64,
+    pub link: String,
+    pub name: TextEdit,
+    pub limit: TextEdit,
+    pub creates_join_request: bool,
+}
+
 /// Voice note whose waveform is being built on a worker thread after recording stopped.
 pub struct PendingVoiceSend {
     pub rx: mpsc::Receiver<(Vec<u8>, String)>,
@@ -336,6 +425,15 @@ impl Default for ChatState {
             last_draft_sent: HashMap::new(),
             pending_load_older: Arc::new(std::sync::atomic::AtomicI64::new(0)),
             saved_tags: Vec::new(),
+            saved_tag_filter: None,
+            attach_menu_open: false,
+            location_draft: None,
+            contact_draft: None,
+            poll_draft: None,
+            checklist_draft: None,
+            read_date_text: None,
+            invite_edit: None,
+            pending_jump: None,
         }
     }
 }

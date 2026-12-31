@@ -301,6 +301,7 @@ impl State {
             gift_info: None,
             ton_transfer: None,
             poll: None,
+            extra: None,
             forward_origin: None,
             reply_markup: Vec::new(),
             reply_keyboard: Vec::new(),

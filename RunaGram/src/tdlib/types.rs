@@ -812,6 +812,8 @@ pub struct ChatMessage {
     pub gift_info: Option<GiftMessageInfo>,
     pub ton_transfer: Option<TonTransferInfo>,
     pub poll: Option<PollInfo>,
+    /// Structured content for location / contact / dice / checklist messages.
+    pub extra: Option<MessageExtra>,
     pub forward_origin: Option<ForwardOrigin>,
     pub reply_markup: Vec<Vec<InlineKeyboardButtonData>>,
     pub reply_keyboard: Vec<Vec<String>>,
@@ -820,6 +822,37 @@ pub struct ChatMessage {
     pub self_destruct_seconds: i32,
     pub via_bot_user_id: i64,
     pub is_content_opened: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChecklistTaskItem {
+    pub text: String,
+    pub done: bool,
+}
+
+/// Structured payload for message kinds that are rendered as cards instead of plain text.
+#[derive(Debug, Clone)]
+pub enum MessageExtra {
+    Location {
+        latitude: f64,
+        longitude: f64,
+        title: String,
+        address: String,
+    },
+    Contact {
+        phone_number: String,
+        first_name: String,
+        last_name: String,
+        user_id: i64,
+    },
+    Dice {
+        emoji: String,
+        value: i32,
+    },
+    Checklist {
+        title: String,
+        tasks: Vec<ChecklistTaskItem>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -1346,6 +1379,22 @@ pub enum TdEvent {
         text: String,
     },
     SavedTagsLoaded(Vec<SavedTagItem>),
+    /// Result of `searchSavedMessages` filtered by a Saved Messages tag emoji ("" = all).
+    SavedSearchResults {
+        tag: String,
+        messages: Vec<ChatMessage>,
+    },
+    /// Result of `getMessageReadDate` for an outgoing message (human-readable status).
+    MessageReadDate {
+        chat_id: i64,
+        message_id: i64,
+        text: String,
+    },
+    /// Result of `getMessageLinkInfo` for a t.me link: jump target inside the app.
+    MessageLinkInfo {
+        chat_id: i64,
+        message_id: i64,
+    },
     AvailableGiftsLoaded(Vec<AvailableGiftItem>),
     PremiumGiftOptionsLoaded(Vec<PremiumGiftOption>),
     PremiumStateLoaded {

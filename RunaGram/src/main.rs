@@ -217,6 +217,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.media.photo_editor.is_some() {
         body_stack = body_stack.child(overlays::photo_editor_modal(s, t));
     }
+    body_stack = body_stack
+        .child(overlays::location_modal(s, t))
+        .child(overlays::contact_send_modal(s, t))
+        .child(overlays::poll_modal(s, t))
+        .child(overlays::checklist_modal(s, t))
+        .child(overlays::read_date_modal(s, t))
+        .child(overlays::invite_edit_modal(s, t));
     if let Some(toast) = overlays::status_toast_pill(s) {
         body_stack = body_stack.child(toast);
     }
@@ -520,6 +527,22 @@ fn main() {
             changed = true;
         }
         changed |= s.drain_events();
+        if let Some((cid, mid)) = s.chat.pending_jump {
+            let selected = s.chat.selected_chat == Some(cid);
+            let ready = selected
+                && s.chat
+                    .messages
+                    .get(&cid)
+                    .is_some_and(|list| list.iter().any(|m| m.id == mid));
+            if ready {
+                s.chat.pending_jump = None;
+                s.jump_to_message(mid, tx);
+                changed = true;
+            } else if !selected {
+                s.select_chat(cid);
+                changed = true;
+            }
+        }
         changed |= s.poll_updater();
         if let Ok(mut q) = pending_notif_clicks().lock()
             && let Some(cid) = q.pop_front()

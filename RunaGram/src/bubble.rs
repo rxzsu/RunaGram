@@ -190,6 +190,183 @@ pub fn message_bubble_block(
         }
         return wrap;
     }
+    if let Some(extra) = &msg.extra {
+        use crate::tdlib::MessageExtra;
+        let align = if msg.is_outgoing {
+            row().w_full().justify_end()
+        } else {
+            row().w_full().justify_start()
+        };
+        let card = match extra {
+            MessageExtra::Location {
+                latitude,
+                longitude,
+                title,
+                address,
+            } => {
+                let map_url = format!("https://maps.google.com/?q={latitude},{longitude}");
+                let coords = format!("{latitude:.5}, {longitude:.5}");
+                let mut c = col().w_full().gap(4.0).child(
+                    text(if title.is_empty() {
+                        "Геолокация".to_string()
+                    } else {
+                        title.clone()
+                    })
+                    .font(TextStyle::new(13.5, 600.0))
+                    .color(Color::WHITE)
+                    .wrap(),
+                );
+                if !address.is_empty() {
+                    c = c.child(
+                        text(address.clone())
+                            .font(TextStyle::new(11.5, 400.0))
+                            .color(t.text_secondary)
+                            .wrap(),
+                    );
+                }
+                c.child(
+                    text(coords)
+                        .font(TextStyle::new(11.0, 400.0))
+                        .color(t.text_secondary),
+                )
+                .child(
+                    el().key(format!("loc-open-{render_key}"))
+                        .role("button")
+                        .label("Открыть на карте")
+                        .h(30.0)
+                        .px(12.0)
+                        .radius(8.0)
+                        .fill(tg_blue().alpha(0.24))
+                        .hover(tg_blue().alpha(0.36))
+                        .center()
+                        .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
+                            let _ = tx.open_url(&map_url);
+                        })
+                        .child(
+                            text("Открыть на карте")
+                                .font(TextStyle::new(11.5, 600.0))
+                                .color(tg_blue()),
+                        ),
+                )
+            }
+            MessageExtra::Contact {
+                phone_number,
+                first_name,
+                last_name,
+                user_id,
+            } => {
+                let full = format!("{first_name} {last_name}").trim().to_string();
+                let uid = *user_id;
+                let mut c = col().w_full().gap(4.0).child(
+                    text(if full.is_empty() {
+                        "Контакт".to_string()
+                    } else {
+                        full
+                    })
+                    .font(TextStyle::new(13.5, 600.0))
+                    .color(Color::WHITE)
+                    .wrap(),
+                );
+                if !phone_number.is_empty() {
+                    c = c.child(
+                        text(phone_number.clone())
+                            .font(TextStyle::new(12.0, 400.0))
+                            .color(t.text_secondary),
+                    );
+                }
+                if uid != 0 {
+                    c = c.child(
+                        el().key(format!("contact-open-{render_key}"))
+                            .role("button")
+                            .label("Написать контакту")
+                            .h(30.0)
+                            .px(12.0)
+                            .radius(8.0)
+                            .fill(tg_blue().alpha(0.24))
+                            .hover(tg_blue().alpha(0.36))
+                            .center()
+                            .on_press(move |s: &mut State| {
+                                if let Some(td) = &s.td {
+                                    td.create_private_chat(uid);
+                                }
+                            })
+                            .child(
+                                text("Написать")
+                                    .font(TextStyle::new(11.5, 600.0))
+                                    .color(tg_blue()),
+                            ),
+                    );
+                }
+                c
+            }
+            MessageExtra::Dice { emoji, value } => col().w_full().gap(2.0).items_center().child(
+                text(emoji.clone())
+                    .font(TextStyle::new(56.0, 400.0))
+                    .color(Color::WHITE),
+            )
+            .child(
+                text(if *value > 0 {
+                    format!("Значение: {value}")
+                } else {
+                    "Бросаем…".to_string()
+                })
+                .font(TextStyle::new(11.5, 500.0))
+                .color(t.text_secondary),
+            ),
+            MessageExtra::Checklist { title, tasks } => {
+                let done = tasks.iter().filter(|x| x.done).count();
+                let mut c = col().w_full().gap(6.0).child(
+                    text(title.clone())
+                        .font(TextStyle::new(13.5, 600.0))
+                        .color(Color::WHITE)
+                        .wrap(),
+                )
+                .child(
+                    text(format!("Выполнено {done} из {}", tasks.len()))
+                        .font(TextStyle::new(11.0, 400.0))
+                        .color(t.text_secondary),
+                );
+                for (ti, task) in tasks.iter().enumerate() {
+                    c = c.child(
+                        row()
+                            .key(format!("chk-{render_key}-{ti}"))
+                            .w_full()
+                            .gap(6.0)
+                            .child(
+                                text(if task.done { "☑" } else { "☐" })
+                                    .font(TextStyle::new(13.0, 500.0))
+                                    .color(if task.done {
+                                        tg_blue()
+                                    } else {
+                                        t.text_secondary
+                                    }),
+                            )
+                            .child(
+                                text(task.text.clone())
+                                    .font(TextStyle::new(12.5, 400.0))
+                                    .color(if task.done {
+                                        t.text_secondary
+                                    } else {
+                                        t.text
+                                    })
+                                    .wrap(),
+                            ),
+                    );
+                }
+                c
+            }
+        };
+        return align.key(format!("msg-{render_key}")).py(4.0).child(
+            col().w(268.0)
+                .padding(12.0)
+                .gap(8.0)
+                .radius(14.0)
+                .continuous_corners()
+                .fill(Color::srgba_u8(0x18, 0x1D, 0x26, 0xF0))
+                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                .child(card),
+        );
+    }
     if let Some(poll) = &msg.poll {
         let is_closed = poll.is_closed;
         let mut opts_col = col().w_full().gap(6.0);
@@ -1729,6 +1906,8 @@ pub fn message_bubble_block(
                             {
                                 td.get_web_page_instant_view(url);
                                 s.toast("Загрузка Instant View…".into());
+                            } else if crate::state::is_message_link(url) {
+                                s.open_message_link(url);
                             } else {
                                 let _ = tx.open_url(url);
                             }
@@ -2044,6 +2223,8 @@ pub fn message_bubble_block(
                     if has_iv && let Some(td) = &s.td {
                         td.get_web_page_instant_view(&open_url);
                         s.toast("Загрузка Instant View…".into());
+                    } else if crate::state::is_message_link(&open_url) {
+                        s.open_message_link(&open_url);
                     } else {
                         let _ = tx.open_url(&open_url);
                     }
@@ -2360,7 +2541,11 @@ pub fn message_bubble_block(
                         .motion(motion::SNAPPY)
                         .on_press(move |s: &mut State, tx: &mut rune::Tx| match &action {
                             InlineButtonAction::Url(u) => {
+                                if crate::state::is_message_link(u) {
+                                s.open_message_link(u);
+                            } else {
                                 let _ = tx.open_url(u);
+                            }
                             }
                             InlineButtonAction::WebApp(u) => {
                                 crate::miniapp::open(u);
@@ -2974,7 +3159,11 @@ pub fn album_bubble_block(
                 }
                 r = r.on_link(|s: &mut State, id: &str, tx: &mut rune::Tx| {
                     if let Some(url) = id.strip_prefix("url:") {
-                        let _ = tx.open_url(url);
+                        if crate::state::is_message_link(url) {
+                            s.open_message_link(url);
+                        } else {
+                            let _ = tx.open_url(url);
+                        }
                     } else if let Some(clean) = id.strip_prefix("mention:") {
                         s.open_profile_by_username(clean);
                     } else if let Some(uid) = id

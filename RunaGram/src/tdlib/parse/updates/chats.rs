@@ -737,6 +737,16 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     message_ids,
                     messages,
                 });
+            } else if let Some(tag) = extra.strip_prefix("saved_search:") {
+                let messages: Vec<ChatMessage> = val
+                    .get("messages")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(parse_message).collect())
+                    .unwrap_or_default();
+                events.push(TdEvent::SavedSearchResults {
+                    tag: tag.to_string(),
+                    messages,
+                });
             } else if let Some(rest) = extra.strip_prefix("ptab:") {
                 let mut parts = rest.splitn(2, ':');
                 if let (Some(cid_s), Some(tab_s)) = (parts.next(), parts.next())
@@ -955,6 +965,62 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         .and_then(|v| v.as_i64())
                         .map(|v| v as i32),
                 });
+            }
+        }
+        Some("messageReadDateRead")
+        | Some("messageReadDateUnread")
+        | Some("messageReadDateTooOld")
+        | Some("messageReadDateUserPrivacyRestricted")
+        | Some("messageReadDateMyPrivacyRestricted") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(rest) = extra.strip_prefix("readdate:") {
+                let mut parts = rest.splitn(2, ':');
+                let parsed = parts
+                    .next()
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .zip(parts.next().and_then(|s| s.parse::<i64>().ok()));
+                if let Some((chat_id, message_id)) = parsed {
+                    let ty = val.get("@type").and_then(|v| v.as_str()).unwrap_or("");
+                    let text = match ty {
+                        "messageReadDateRead" => {
+                            let ts = val.get("read_date").and_then(|v| v.as_i64()).unwrap_or(0);
+                            format!("Прочитано: {}", crate::format::format_date_time(ts))
+                        }
+                        "messageReadDateUnread" => "Ещё не прочитано".to_string(),
+                        "messageReadDateTooOld" => {
+                            "Слишком старое сообщение — статус прочтения недоступен".to_string()
+                        }
+                        "messageReadDateUserPrivacyRestricted" => {
+                            "Собеседник скрыл статус прочтения".to_string()
+                        }
+                        "messageReadDateMyPrivacyRestricted" => {
+                            "Вы скрыли статус прочтения в настройках приватности".to_string()
+                        }
+                        _ => "Статус прочтения недоступен".to_string(),
+                    };
+                    events.push(TdEvent::MessageReadDate {
+                        chat_id,
+                        message_id,
+                        text,
+                    });
+                }
+            }
+        }
+        Some("messageLinkInfo") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            if extra == "linkinfo" {
+                let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+                let message_id = val
+                    .get("message")
+                    .and_then(|m| m.get("id"))
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                if chat_id != 0 {
+                    events.push(TdEvent::MessageLinkInfo {
+                        chat_id,
+                        message_id,
+                    });
+                }
             }
         }
         _ => return false,

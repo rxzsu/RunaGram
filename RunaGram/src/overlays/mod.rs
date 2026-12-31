@@ -30,6 +30,7 @@ mod photo_editor;
 mod instant_view;
 mod reactions_modal;
 mod avatar_viewer;
+mod forms;
 
 pub use self::context_menu::{message_context_menu, chat_context_menu, forward_modal};
 pub use self::contacts::contacts_modal;
@@ -44,6 +45,10 @@ pub use self::photo_editor::{PhotoEditorState, bake_edited_png, photo_editor_mod
 pub use self::instant_view::instant_view_modal;
 pub use self::reactions_modal::reactions_modal;
 pub use self::avatar_viewer::avatar_viewer_modal;
+pub use self::forms::{
+    attach_menu, checklist_modal, contact_send_modal, invite_edit_modal, location_modal,
+    poll_modal, read_date_modal,
+};
 pub use self::lightbox::{photo_lightbox};
 pub use self::gift::{gift_modal};
 pub use self::accounts::{account_switcher};

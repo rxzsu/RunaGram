@@ -1982,6 +1982,232 @@ impl TdClient {
         self.send_json(req);
     }
 
+    pub fn send_poll_message(
+        &self,
+        chat_id: i64,
+        topic_id: Option<i32>,
+        question: &str,
+        options: &[String],
+        anonymous: bool,
+        allows_multiple_answers: bool,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+    ) {
+        let opts: Vec<Value> = options
+            .iter()
+            .filter(|o| !o.trim().is_empty())
+            .map(|o| {
+                json!({
+                    "@type": "inputPollOption",
+                    "text": {
+                        "@type": "formattedText",
+                        "text": o.trim(),
+                        "entities": []
+                    },
+                    "media": null
+                })
+            })
+            .collect();
+        let mut req = json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "input_message_content": {
+                "@type": "inputMessagePoll",
+                "question": {
+                    "@type": "formattedText",
+                    "text": question.trim(),
+                    "entities": []
+                },
+                "options": opts,
+                "description": {
+                    "@type": "formattedText",
+                    "text": "",
+                    "entities": []
+                },
+                "media": null,
+                "is_anonymous": anonymous,
+                "allows_multiple_answers": allows_multiple_answers,
+                "allows_revoting": false,
+                "members_only": false,
+                "country_codes": [],
+                "shuffle_options": false,
+                "hide_results_until_closes": false,
+                "type": {
+                    "@type": "inputPollTypeRegular",
+                    "allow_adding_options": false
+                },
+                "open_period": 0,
+                "close_date": 0,
+                "is_closed": false
+            }
+        });
+        if disable_notification {
+            req["options"] = json!({
+                "@type": "messageSendOptions",
+                "disable_notification": true
+            });
+        }
+        if let Some(reply_id) = reply_to_message_id {
+            req["reply_to"] = json!({
+                "@type": "inputMessageReplyToMessage",
+                "message_id": reply_id
+            });
+        }
+        if let Some(tid) = topic_id {
+            req["topic_id"] = json!({
+                "@type": "messageTopicForum",
+                "forum_topic_id": tid
+            });
+        }
+        self.send_json(req);
+    }
+
+    pub fn send_checklist_message(
+        &self,
+        chat_id: i64,
+        topic_id: Option<i32>,
+        title: &str,
+        tasks: &[String],
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+    ) {
+        let task_objs: Vec<Value> = tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !s.trim().is_empty())
+            .map(|(i, s)| {
+                json!({
+                    "@type": "inputChecklistTask",
+                    "id": (i + 1) as i32,
+                    "text": {
+                        "@type": "formattedText",
+                        "text": s.trim(),
+                        "entities": []
+                    }
+                })
+            })
+            .collect();
+        let mut req = json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "input_message_content": {
+                "@type": "inputMessageChecklist",
+                "checklist": {
+                    "@type": "inputChecklist",
+                    "title": {
+                        "@type": "formattedText",
+                        "text": title.trim(),
+                        "entities": []
+                    },
+                    "tasks": task_objs,
+                    "others_can_add_tasks": false,
+                    "others_can_mark_tasks_as_done": false
+                }
+            }
+        });
+        if disable_notification {
+            req["options"] = json!({
+                "@type": "messageSendOptions",
+                "disable_notification": true
+            });
+        }
+        if let Some(reply_id) = reply_to_message_id {
+            req["reply_to"] = json!({
+                "@type": "inputMessageReplyToMessage",
+                "message_id": reply_id
+            });
+        }
+        if let Some(tid) = topic_id {
+            req["topic_id"] = json!({
+                "@type": "messageTopicForum",
+                "forum_topic_id": tid
+            });
+        }
+        self.send_json(req);
+    }
+
+    pub fn set_chat_photo(&self, chat_id: i64, path: &str) {
+        self.send_json(json!({
+            "@type": "setChatPhoto",
+            "@extra": format!("chat_photo:{chat_id}"),
+            "chat_id": chat_id,
+            "photo": {
+                "@type": "inputChatPhotoStatic",
+                "photo": {
+                    "@type": "inputFileLocal",
+                    "path": path
+                }
+            }
+        }));
+    }
+
+    pub fn delete_chat_photo(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "deleteChatPhoto",
+            "@extra": format!("chat_photo:{chat_id}"),
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn edit_chat_invite_link(
+        &self,
+        chat_id: i64,
+        invite_link: &str,
+        name: &str,
+        expiration_date: i32,
+        member_limit: i32,
+        creates_join_request: bool,
+    ) {
+        self.send_json(json!({
+            "@type": "editChatInviteLink",
+            "@extra": format!("inv_list:{chat_id}"),
+            "chat_id": chat_id,
+            "invite_link": invite_link,
+            "name": name,
+            "expiration_date": expiration_date,
+            "member_limit": member_limit,
+            "creates_join_request": creates_join_request
+        }));
+    }
+
+    pub fn search_saved_messages(&self, tag_emoji: Option<&str>, query: &str) {
+        let tag = match tag_emoji {
+            Some(emoji) if !emoji.is_empty() => json!({
+                "@type": "reactionTypeEmoji",
+                "emoji": emoji
+            }),
+            _ => Value::Null,
+        };
+        let tag_key = tag_emoji.unwrap_or("");
+        self.send_json(json!({
+            "@type": "searchSavedMessages",
+            "@extra": format!("saved_search:{tag_key}"),
+            "saved_messages_topic_id": 0,
+            "tag": tag,
+            "query": query,
+            "from_message_id": 0,
+            "offset": 0,
+            "limit": 50
+        }));
+    }
+
+    pub fn get_message_read_date(&self, chat_id: i64, message_id: i64) {
+        self.send_json(json!({
+            "@type": "getMessageReadDate",
+            "@extra": format!("readdate:{chat_id}:{message_id}"),
+            "chat_id": chat_id,
+            "message_id": message_id
+        }));
+    }
+
+    pub fn get_message_link_info(&self, url: &str) {
+        self.send_json(json!({
+            "@type": "getMessageLinkInfo",
+            "@extra": "linkinfo",
+            "url": url
+        }));
+    }
+
     pub fn get_saved_messages_tags(&self, saved_messages_topic_id: i64) {
         self.send_json(json!({
             "@type": "getSavedMessagesTags",

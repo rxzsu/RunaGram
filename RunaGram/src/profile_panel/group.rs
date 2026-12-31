@@ -253,6 +253,62 @@ pub(super) fn chat_extra_sections(
                         .radius(10.0)
                         .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
                         .child(
+                            row()
+                                .w_full()
+                                .gap(8.0)
+                                .child(
+                                    el().key(format!("group-photo-set-{chat_id}"))
+                                        .role("button")
+                                        .label("Изменить фото чата")
+                                        .grow(1.0)
+                                        .h(34.0)
+                                        .radius(9.0)
+                                        .fill(tg_blue().alpha(0.24))
+                                        .hover(tg_blue().alpha(0.38))
+                                        .center()
+                                        .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
+                                            let options = rune::FileDialogOptions {
+                                                title: "Новое фото чата".into(),
+                                                ..Default::default()
+                                            };
+                                            tx.open_files(
+                                                options,
+                                                move |s: &mut State, result, _tx: &mut rune::Tx| {
+                                                    if let Ok(Some(paths)) = result
+                                                        && let Some(p) = paths.first()
+                                                    {
+                                                        s.set_chat_photo_from_path(chat_id, p);
+                                                    }
+                                                },
+                                            );
+                                        })
+                                        .child(
+                                            text("Изменить фото")
+                                                .font(TextStyle::new(11.5, 600.0))
+                                                .color(tg_blue()),
+                                        ),
+                                )
+                                .child(
+                                    el().key(format!("group-photo-del-{chat_id}"))
+                                        .role("button")
+                                        .label("Удалить фото чата")
+                                        .grow(1.0)
+                                        .h(34.0)
+                                        .radius(9.0)
+                                        .fill(Color::srgba_u8(0xF0, 0x7A, 0x72, 0x1E))
+                                        .hover(Color::srgba_u8(0xF0, 0x7A, 0x72, 0x33))
+                                        .center()
+                                        .on_press(move |s: &mut State| {
+                                            s.delete_chat_photo_action(chat_id);
+                                        })
+                                        .child(
+                                            text("Удалить фото")
+                                                .font(TextStyle::new(11.5, 600.0))
+                                                .color(Color::srgb_u8(0xF0, 0x7A, 0x72)),
+                                        ),
+                                ),
+                        )
+                        .child(
                             text("Название")
                                 .font(type_::LABEL)
                                 .color(t.text_secondary),
@@ -441,6 +497,9 @@ pub(super) fn chat_extra_sections(
                     for (li, lnk) in links.iter().take(6).enumerate() {
                         let copy_url = lnk.invite_link.clone();
                         let rev_url = lnk.invite_link.clone();
+                        let edit_url = lnk.invite_link.clone();
+                        let edit_name = lnk.name.clone();
+                        let edit_join_req = lnk.creates_join_request;
                         let label = if lnk.name.is_empty() {
                             lnk.invite_link.clone()
                         } else {
@@ -485,6 +544,30 @@ pub(super) fn chat_extra_sections(
                                             s.toast("Ссылка скопирована".into());
                                         })
                                         .child(text("Копия").font(TextStyle::new(10.5, 600.0)).color(tg_blue())),
+                                )
+                                .child(
+                                    el().key(format!("inv-edit-{li}"))
+                                        .role("button")
+                                        .label("Изменить ссылку")
+                                        .px(7.0)
+                                        .h(24.0)
+                                        .radius(6.0)
+                                        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+                                        .center()
+                                        .on_press(move |s: &mut State| {
+                                            s.chat.invite_edit = Some(crate::state::InviteEditDraft {
+                                                chat_id,
+                                                link: edit_url.clone(),
+                                                name: rune::TextEdit::new(&edit_name),
+                                                limit: rune::TextEdit::new(""),
+                                                creates_join_request: edit_join_req,
+                                            });
+                                        })
+                                        .child(
+                                            text("✎")
+                                                .font(TextStyle::new(11.5, 600.0))
+                                                .color(t.text_secondary),
+                                        ),
                                 )
                                 .child(
                                     el().key(format!("inv-rev-{li}"))

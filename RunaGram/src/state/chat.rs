@@ -482,6 +482,7 @@ impl State {
                 gift_info: None,
                 ton_transfer: None,
                 poll: None,
+                extra: None,
                 forward_origin: None,
                 reply_markup: Vec::new(),
                 reply_keyboard: Vec::new(),
@@ -610,6 +611,7 @@ impl State {
                 gift_info: None,
                 ton_transfer: None,
                 poll: None,
+                extra: None,
                 forward_origin: None,
                 reply_markup: Vec::new(),
                 reply_keyboard: Vec::new(),
@@ -737,6 +739,7 @@ impl State {
             gift_info: None,
             ton_transfer: None,
                 poll: None,
+                extra: None,
             forward_origin: None,
             reply_markup: Vec::new(),
             reply_keyboard: Vec::new(),
@@ -1677,6 +1680,185 @@ impl State {
                 &offset,
                 30,
             );
+        }
+    }
+
+    // ---- Composer attachment drafts (location / contact / poll / checklist) ----
+
+    pub fn send_dice_emoji(&mut self, emoji: &str) {
+        self.chat.attach_menu_open = false;
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        let topic = self.active_topic_for(chat_id);
+        if let Some(td) = &self.td {
+            td.send_dice_message(chat_id, topic, emoji);
+        }
+    }
+
+    pub fn send_location_draft(&mut self) {
+        let Some(d) = self.chat.location_draft.as_ref() else {
+            return;
+        };
+        let lat = d.lat.text.trim().replace(',', ".").parse::<f64>();
+        let lon = d.lon.text.trim().replace(',', ".").parse::<f64>();
+        let (Ok(lat), Ok(lon)) = (lat, lon) else {
+            self.toast("Введите широту и долготу числами".into());
+            return;
+        };
+        if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+            self.toast("Широта: -90…90, долгота: -180…180".into());
+            return;
+        }
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        let topic = self.active_topic_for(chat_id);
+        if let Some(td) = &self.td {
+            td.send_location_message(chat_id, topic, lat, lon);
+        }
+        self.chat.location_draft = None;
+        self.chat.attach_menu_open = false;
+    }
+
+    pub fn send_contact_draft(&mut self) {
+        let Some(d) = self.chat.contact_draft.as_ref() else {
+            return;
+        };
+        let phone = d.phone.text.trim().to_string();
+        let first = d.first.text.trim().to_string();
+        let last = d.last.text.trim().to_string();
+        if phone.is_empty() || first.is_empty() {
+            self.toast("Укажите телефон и имя".into());
+            return;
+        }
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        let topic = self.active_topic_for(chat_id);
+        if let Some(td) = &self.td {
+            td.send_contact_message(chat_id, topic, &phone, &first, &last, 0);
+        }
+        self.chat.contact_draft = None;
+        self.chat.attach_menu_open = false;
+    }
+
+    pub fn send_poll_draft(&mut self) {
+        let Some(d) = self.chat.poll_draft.as_ref() else {
+            return;
+        };
+        let question = d.question.text.trim().to_string();
+        let options: Vec<String> = d
+            .options
+            .iter()
+            .map(|o| o.text.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if question.is_empty() {
+            self.toast("Введите вопрос опроса".into());
+            return;
+        }
+        if options.len() < 2 {
+            self.toast("Нужно минимум два варианта ответа".into());
+            return;
+        }
+        let anonymous = d.anonymous;
+        let multiple = d.multiple;
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        let topic = self.active_topic_for(chat_id);
+        let reply = self.chat.reply_to.take().map(|(id, _)| id);
+        let silent = self.chat.silent_send;
+        if let Some(td) = &self.td {
+            td.send_poll_message(
+                chat_id, topic, &question, &options, anonymous, multiple, reply, silent,
+            );
+        }
+        self.chat.poll_draft = None;
+        self.chat.attach_menu_open = false;
+    }
+
+    pub fn send_checklist_draft(&mut self) {
+        let Some(d) = self.chat.checklist_draft.as_ref() else {
+            return;
+        };
+        let title = d.title.text.trim().to_string();
+        let tasks: Vec<String> = d
+            .tasks
+            .iter()
+            .map(|x| x.text.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if title.is_empty() || tasks.is_empty() {
+            self.toast("Нужны название и хотя бы один пункт".into());
+            return;
+        }
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        let topic = self.active_topic_for(chat_id);
+        let reply = self.chat.reply_to.take().map(|(id, _)| id);
+        let silent = self.chat.silent_send;
+        if let Some(td) = &self.td {
+            td.send_checklist_message(chat_id, topic, &title, &tasks, reply, silent);
+        }
+        self.chat.checklist_draft = None;
+        self.chat.attach_menu_open = false;
+    }
+
+    // ---- Chat photo / invite link edit ----
+
+    pub fn set_chat_photo_from_path(&mut self, chat_id: i64, path: &std::path::Path) {
+        if let Some(td) = &self.td {
+            td.set_chat_photo(chat_id, &path.to_string_lossy());
+            self.toast("Фото чата обновляется…".into());
+        }
+    }
+
+    pub fn delete_chat_photo_action(&mut self, chat_id: i64) {
+        if let Some(td) = &self.td {
+            td.delete_chat_photo(chat_id);
+            self.toast("Фото чата удаляется…".into());
+        }
+    }
+
+    pub fn save_invite_edit(&mut self) {
+        let Some(d) = self.chat.invite_edit.as_ref() else {
+            return;
+        };
+        let name = d.name.text.trim().to_string();
+        let limit = d.limit.text.trim().parse::<i32>().unwrap_or(0).max(0);
+        let chat_id = d.chat_id;
+        let link = d.link.clone();
+        let creates = d.creates_join_request;
+        if let Some(td) = &self.td {
+            td.edit_chat_invite_link(chat_id, &link, &name, 0, limit, creates);
+            self.toast("Ссылка обновлена".into());
+        }
+        self.chat.invite_edit = None;
+    }
+
+    // ---- Saved Messages tags / read date / t.me links ----
+
+    pub fn set_saved_tag_filter(&mut self, tag: Option<String>) {
+        self.chat.saved_tag_filter = tag.clone();
+        if let Some(td) = &self.td {
+            td.search_saved_messages(tag.as_deref(), "");
+        }
+    }
+
+    pub fn request_message_read_date(&mut self, chat_id: i64, message_id: i64) {
+        if let Some(td) = &self.td {
+            td.get_message_read_date(chat_id, message_id);
+        }
+    }
+
+    pub fn open_message_link(&mut self, url: &str) {
+        if let Some(td) = &self.td {
+            td.get_message_link_info(url);
+        } else {
+            self.toast("Нет подключения к TDLib".into());
         }
     }
 }

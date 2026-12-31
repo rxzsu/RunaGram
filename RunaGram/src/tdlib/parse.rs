@@ -46,6 +46,14 @@ pub(super) fn extract_message_preview(msg: &Value) -> String {
             let gram = (amount as f64) / 1_000_000_000.0;
             format!("◆ {:.2} GRAM", gram).replace('.', ",")
         }
+        Some("messageChecklist") => msg
+            .get("content")
+            .and_then(|c| c.get("list"))
+            .and_then(|l| l.get("title"))
+            .and_then(|t| t.get("text"))
+            .and_then(|v| v.as_str())
+            .map(|s| format!("Чек-лист: {s}"))
+            .unwrap_or_else(|| "Чек-лист".to_string()),
         Some("messagePoll") => {
             let q = msg
                 .get("content")
@@ -440,6 +448,14 @@ pub(super) fn extract_message_media(
                 duration,
             )
         }
+        Some("messageLocation") | Some("messageVenue") => {
+            (None, None, Some("location".to_string()), None, None, None)
+        }
+        Some("messageContact") => (None, None, Some("contact".to_string()), None, None, None),
+        Some("messageDice") => (None, None, Some("dice".to_string()), None, None, None),
+        Some("messageChecklist") => {
+            (None, None, Some("checklist".to_string()), None, None, None)
+        }
         Some(
             "messageChatSetMessageAutoDeleteTime"
             | "messagePinMessage"
@@ -650,6 +666,101 @@ pub(super) fn extract_reactions(interaction_info: &Value) -> Vec<ReactionInfo> {
         });
     }
     out
+}
+
+/// Extracts structured payload (location / contact / dice / checklist) from message content.
+pub(super) fn parse_message_extra(msg: &Value) -> Option<MessageExtra> {
+    let content = msg.get("content")?;
+    match content.get("@type").and_then(|v| v.as_str())? {
+        "messageLocation" => {
+            let loc = content.get("location")?;
+            Some(MessageExtra::Location {
+                latitude: loc.get("latitude").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                longitude: loc.get("longitude").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                title: String::new(),
+                address: String::new(),
+            })
+        }
+        "messageVenue" => {
+            let venue = content.get("venue")?;
+            let loc = venue.get("location")?;
+            Some(MessageExtra::Location {
+                latitude: loc.get("latitude").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                longitude: loc.get("longitude").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                title: venue
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                address: venue
+                    .get("address")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+            })
+        }
+        "messageContact" => {
+            let c = content.get("contact")?;
+            Some(MessageExtra::Contact {
+                phone_number: c
+                    .get("phone_number")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                first_name: c
+                    .get("first_name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                last_name: c
+                    .get("last_name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                user_id: c.get("user_id").and_then(|v| v.as_i64()).unwrap_or(0),
+            })
+        }
+        "messageDice" => Some(MessageExtra::Dice {
+            emoji: content
+                .get("emoji")
+                .and_then(|v| v.as_str())
+                .unwrap_or("🎲")
+                .to_string(),
+            value: content.get("value").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+        }),
+        "messageChecklist" => {
+            let list = content.get("list")?;
+            let title = list
+                .get("title")
+                .and_then(|t| t.get("text"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let tasks = list
+                .get("tasks")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .map(|task| ChecklistTaskItem {
+                            text: task
+                                .get("text")
+                                .and_then(|t| t.get("text"))
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            done: task
+                                .get("completion_date")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0)
+                                > 0,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(MessageExtra::Checklist { title, tasks })
+        }
+        _ => None,
+    }
 }
 
 pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
@@ -1070,7 +1181,9 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
             _ => true,
         }
     };
+    let extra = parse_message_extra(msg);
     Some(ChatMessage {
+        extra,
         video_file_id,
         video_path,
         id,

@@ -4,7 +4,7 @@ use crate::sidebar::with_online_dot;
 use crate::state::{State, tg_blue};
 use rune::tok::{Theme, motion, type_};
 use rune::{
-    BackdropBlur, Color, El, FileDialogOptions, GrowthSpec, LineCap, ScrollPos, ScrollSpec, Shape,
+    BackdropBlur, Color, El, GrowthSpec, LineCap, ScrollPos, ScrollSpec, Shape,
     SurfaceFit, TextEdit, Transition, Tx, auto_grow, col, el, row, text, text_input,
 };
 
@@ -468,7 +468,11 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                     .center()
                     .on_press(move |s: &mut State, tx: &mut rune::Tx| match &action {
                         crate::tdlib::InlineButtonAction::Url(u) => {
-                            let _ = tx.open_url(u);
+                            if crate::state::is_message_link(u) {
+                                s.open_message_link(u);
+                            } else {
+                                let _ = tx.open_url(u);
+                            }
                         }
                         crate::tdlib::InlineButtonAction::WebApp(u) => {
                             crate::miniapp::open(u);
@@ -753,6 +757,74 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .pb(76.0)
         .px(16.0)
         .growth(GrowthSpec::default());
+
+    // Saved Messages: tag filter chips above the message list.
+    let is_saved_chat = s
+        .settings
+        .me
+        .as_ref()
+        .is_some_and(|me| {
+            me.id == chat_id
+                || s.sidebar
+                    .chats
+                    .get(&chat_id)
+                    .is_some_and(|c| c.user_id == Some(me.id))
+        });
+    if is_saved_chat && !s.chat.saved_tags.is_empty() {
+        let current = s.chat.saved_tag_filter.clone().unwrap_or_default();
+        let mut chips = row().key("saved-tags-bar").w_full().gap(6.0).py(4.0);
+        let all_active = current.is_empty();
+        chips = chips.child(
+            el().key("saved-tag-all")
+                .role("button")
+                .label("Все сообщения")
+                .h(28.0)
+                .px(10.0)
+                .radius(9.0)
+                .fill(if all_active {
+                    tg_blue().alpha(0.28)
+                } else {
+                    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A)
+                })
+                .center()
+                .on_press(|s: &mut State| s.set_saved_tag_filter(None))
+                .child(
+                    text("Все")
+                        .font(rune::TextStyle::new(11.5, 500.0))
+                        .color(if all_active { tg_blue() } else { t.text }),
+                ),
+        );
+        for (ti, tag) in s.chat.saved_tags.iter().enumerate() {
+            let emoji = tag.emoji.clone();
+            let active = !current.is_empty() && current == tag.emoji;
+            let lbl = if tag.label.is_empty() {
+                format!("{} {}", tag.emoji, tag.count)
+            } else {
+                format!("{} {} · {}", tag.emoji, tag.label, tag.count)
+            };
+            chips = chips.child(
+                el().key(format!("saved-tag-{ti}"))
+                    .role("button")
+                    .label(lbl.clone())
+                    .h(28.0)
+                    .px(10.0)
+                    .radius(9.0)
+                    .fill(if active {
+                        tg_blue().alpha(0.28)
+                    } else {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A)
+                    })
+                    .center()
+                    .on_press(move |s: &mut State| s.set_saved_tag_filter(Some(emoji.clone())))
+                    .child(
+                        text(lbl)
+                            .font(rune::TextStyle::new(11.5, 500.0))
+                            .color(if active { tg_blue() } else { t.text }),
+                    ),
+            );
+        }
+        msg_col = msg_col.child(chips);
+    }
 
     if let Some(ab) = s.chat.action_bars.get(&chat_id)
         && (ab.registration_year > 0 || !ab.country_code.is_empty())
@@ -1063,18 +1135,8 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .motion(motion::SNAPPY)
         .center()
         .child(text("+").font(type_::TITLE).color(t.text_secondary))
-        .on_press(|_s: &mut State, tx: &mut Tx| {
-            let options = FileDialogOptions {
-                title: "Отправить фото или файл".into(),
-                ..Default::default()
-            };
-            tx.open_files(options, |s: &mut State, result, tx: &mut Tx| {
-                if let Ok(Some(paths)) = result
-                    && !paths.is_empty()
-                {
-                    s.send_attached_files(paths, tx);
-                }
-            });
+        .on_press(|s: &mut State| {
+            s.chat.attach_menu_open = !s.chat.attach_menu_open;
         });
     let emoji_btn = el()
         .key("emoji-btn")
@@ -2236,8 +2298,11 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
 
     let mut bottom_overlay = bottom_overlay
         .child(compose_banner)
-        .child(voice_err_banner)
-        .child(composer);
+        .child(voice_err_banner);
+    if s.chat.attach_menu_open {
+        bottom_overlay = bottom_overlay.child(crate::overlays::attach_menu(s, t));
+    }
+    let mut bottom_overlay = bottom_overlay.child(composer);
 
     if let Some(last_kb) = bot_kb_opt {
         if kb_hidden {
