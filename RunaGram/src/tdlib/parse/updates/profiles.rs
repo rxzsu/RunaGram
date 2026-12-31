@@ -1718,6 +1718,18 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         can_get_members,
                         can_get_statistics,
                         can_get_revenue_statistics,
+                        is_all_history_available: val
+                            .get("is_all_history_available")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false),
+                        has_aggressive_anti_spam_enabled: val
+                            .get("has_aggressive_anti_spam_enabled")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false),
+                        can_toggle_aggressive_anti_spam: val
+                            .get("can_toggle_aggressive_anti_spam")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false),
                     },
                 });
             }
@@ -1755,6 +1767,9 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         can_get_members: true,
                         can_get_statistics: false,
                         can_get_revenue_statistics: false,
+                        is_all_history_available: false,
+                        has_aggressive_anti_spam_enabled: false,
+                        can_toggle_aggressive_anti_spam: false,
                     },
                 });
                 let members: Vec<GroupMemberItem> = member_arr

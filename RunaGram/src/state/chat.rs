@@ -679,6 +679,9 @@ impl State {
     pub fn open_channel_comments(&mut self, chat_id: i64, post_message_id: i64) {
         self.chat.comments_thread = Some((chat_id, post_message_id, 0, Vec::new()));
         self.chat.comment_input = TextEdit::new("");
+        self.profile.comment_sender_current = None;
+        self.profile.comment_senders.clear();
+        self.profile.comment_sender_chat = 0;
         if let Some(td) = &self.td {
             td.get_message_thread(chat_id, post_message_id);
         }

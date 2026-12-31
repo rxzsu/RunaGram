@@ -344,6 +344,17 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
         }
         Some("ok") => {
             let extra = val.get("@extra").and_then(|v| v.as_str());
+            if let Some(rest) = extra.and_then(|e| e.strip_prefix("uname_set:"))
+                && let Some((sg_s, username)) = rest.split_once(':')
+                && let Ok(supergroup_id) = sg_s.parse::<i64>()
+            {
+                events.push(TdEvent::UsernameSet {
+                    supergroup_id,
+                    username: username.to_string(),
+                    ok: true,
+                    message: "Имя пользователя сохранено".to_string(),
+                });
+            }
             if let Some(msg) = extra.and_then(proxy_action_message) {
                 events.push(TdEvent::ProxyActionResult {
                     ok: true,
@@ -415,6 +426,30 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 crate::log::td(format!(
                     "error: {raw_msg} (code={code}, extra={extra:?})"
                 ));
+                if let Some(rest) = extra.and_then(|e| e.strip_prefix("uname_check:"))
+                    && let Some((cid_s, username)) = rest.split_once(':')
+                    && let Ok(chat_id) = cid_s.parse::<i64>()
+                {
+                    events.push(TdEvent::UsernameChecked {
+                        chat_id,
+                        username: username.to_string(),
+                        ok: false,
+                        message: msg.clone(),
+                    });
+                    return true;
+                }
+                if let Some(rest) = extra.and_then(|e| e.strip_prefix("uname_set:"))
+                    && let Some((sg_s, username)) = rest.split_once(':')
+                    && let Ok(supergroup_id) = sg_s.parse::<i64>()
+                {
+                    events.push(TdEvent::UsernameSet {
+                        supergroup_id,
+                        username: username.to_string(),
+                        ok: false,
+                        message: msg.clone(),
+                    });
+                    return true;
+                }
                 if extra.is_some_and(|e| e.starts_with("saved_search:")) {
                     let friendly = if raw_msg.to_lowercase().contains("premium") {
                         "Теги Избранного доступны только с Telegram Premium".to_string()

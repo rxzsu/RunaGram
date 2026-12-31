@@ -130,6 +130,75 @@ pub fn comments_modal(s: &State, t: Theme) -> El {
                 .child(text("💬").font(TextStyle::new(13.0, 500.0)).color(Color::WHITE))
         });
 
+    // Sender selector: write as yourself or as the channel / anonymous admin.
+    let sender_bar = if s.profile.comment_senders.len() > 1 {
+        let me_id = s.settings.me.as_ref().map(|m| m.id).unwrap_or(0);
+        let cur = s.profile.comment_sender_current.clone();
+        let mut bar = row()
+            .w_full()
+            .px(12.0)
+            .py(6.0)
+            .gap(6.0)
+            .center_y()
+            .fill(Color::srgba_u8(0x16, 0x19, 0x20, 0xF0))
+            .border_sides([0.0, 0.0, 1.0, 0.0], Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+            .child(
+                text("От имени:")
+                    .font(TextStyle::new(11.0, 400.0))
+                    .color(t.text_secondary),
+            );
+        for (si, snd) in s.profile.comment_senders.iter().enumerate() {
+            let kind = snd.kind.clone();
+            let id = snd.id;
+            let label = if kind == "chat" {
+                s.sidebar
+                    .chats
+                    .get(&id)
+                    .map(|c| c.title.clone())
+                    .unwrap_or_else(|| "Канал".into())
+            } else if id == me_id {
+                "Я".to_string()
+            } else {
+                s.profile
+                    .user_names
+                    .get(&id)
+                    .cloned()
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| format!("Пользователь {id}"))
+            };
+            let active = match &cur {
+                Some((k, i)) => k == &kind && *i == id,
+                None => si == 0,
+            };
+            let chat_for_sender = *thread_chat_id;
+            bar = bar.child(
+                el().key(format!("comment-sender-{si}"))
+                    .role("button")
+                    .label(format!("Отправитель: {label}"))
+                    .h(26.0)
+                    .px(10.0)
+                    .radius(8.0)
+                    .fill(if active {
+                        tg_blue().alpha(0.28)
+                    } else {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A)
+                    })
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        s.choose_comment_sender(chat_for_sender, &kind, id)
+                    })
+                    .child(
+                        text(label)
+                            .font(TextStyle::new(11.0, 500.0))
+                            .color(if active { tg_blue() } else { t.text }),
+                    ),
+            );
+        }
+        bar
+    } else {
+        el().size(0.0, 0.0)
+    };
+
     let card = col()
         .key("comments-modal-card")
         .w(600.0)
@@ -173,6 +242,7 @@ pub fn comments_modal(s: &State, t: Theme) -> El {
                         .color(t.text),
                 ),
         )
+        .child(sender_bar)
         .child(
             col()
                 .w_full()

@@ -5,8 +5,8 @@ use crate::state::{
     ChecklistDraft, ContactDraft, LocationDraft, PollDraft, Screen, SettingsTab, State,
 };
 use crate::tdlib::{
-    ChatFolderInfo, ChatMessage, ChatSummary, ChecklistTaskItem, GiftItem, MeProfile,
-    MessageExtra, ProfileTab, ReactionInfo,
+    ChatBoostItem, ChatFolderInfo, ChatMessage, ChatSummary, ChecklistTaskItem,
+    CommentSenderItem, GiftItem, MeProfile, MessageExtra, ProfileTab, ReactionInfo,
 };
 use rune::TextEdit;
 
@@ -45,6 +45,7 @@ pub const SCENES: &[(&str, SceneFn)] = &[
     ("location-modal", location_modal_scene),
     ("contact-modal", contact_modal_scene),
     ("new-cards", new_cards_scene),
+    ("channel-settings", channel_settings_scene),
 ];
 
 fn offline_scene(s: &mut State) {
@@ -599,6 +600,51 @@ fn appearance_scene(s: &mut State) {
     ];
 }
 
+fn channel_settings_scene(s: &mut State) {
+    demo_chats(s);
+    s.chat.selected_chat = Some(3);
+    s.profile.open = true;
+    s.profile.group_edit_open = true;
+    if let Some(m) = s.profile.group_meta.get_mut(&3) {
+        m.status = "creator".into();
+        m.can_change_info = true;
+        m.sign_messages = true;
+    }
+    if let Some(g) = s.profile.group_full_profiles.get_mut(&3) {
+        g.is_all_history_available = true;
+        g.can_toggle_aggressive_anti_spam = true;
+        g.linked_chat_id = Some(2);
+    }
+    s.profile.chat_boosts.insert(
+        3,
+        vec![
+            ChatBoostItem {
+                user_id: 100,
+                count: 2,
+                source: "premium".into(),
+                expiration_date: 0,
+            },
+            ChatBoostItem {
+                user_id: 101,
+                count: 1,
+                source: "gift".into(),
+                expiration_date: 0,
+            },
+        ],
+    );
+    s.profile.chat_boost_total.insert(3, 3);
+    s.profile.comment_senders = vec![
+        CommentSenderItem {
+            kind: "user".into(),
+            id: 1,
+        },
+        CommentSenderItem {
+            kind: "chat".into(),
+            id: 3,
+        },
+    ];
+}
+
 fn attach_menu_scene(s: &mut State) {
     demo_chats(s);
     s.chat.attach_menu_open = true;
@@ -922,6 +968,9 @@ fn demo_chats(s: &mut State) {
             can_get_members: true,
             can_get_statistics: false,
             can_get_revenue_statistics: false,
+            is_all_history_available: true,
+            has_aggressive_anti_spam_enabled: false,
+            can_toggle_aggressive_anti_spam: true,
         },
 
     );
@@ -938,6 +987,9 @@ fn demo_chats(s: &mut State) {
             can_get_members: false,
             can_get_statistics: true,
             can_get_revenue_statistics: true,
+            is_all_history_available: true,
+            has_aggressive_anti_spam_enabled: false,
+            can_toggle_aggressive_anti_spam: true,
         },
     );
     s.profile.group_meta.insert(
@@ -948,6 +1000,10 @@ fn demo_chats(s: &mut State) {
             status: "creator".into(),
             can_change_info: true,
             username: "runagram_dev".into(),
+                sign_messages: true,
+                show_message_sender: true,
+                join_by_request: false,
+                join_to_send_messages: false,
         },
     );
     s.profile.group_meta.insert(
@@ -958,6 +1014,10 @@ fn demo_chats(s: &mut State) {
             status: "member".into(),
             can_change_info: false,
             username: "rune_updates".into(),
+                sign_messages: true,
+                show_message_sender: true,
+                join_by_request: false,
+                join_to_send_messages: false,
         },
     );
     s.profile.group_members.insert(

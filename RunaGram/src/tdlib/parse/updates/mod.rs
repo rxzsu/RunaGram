@@ -270,6 +270,22 @@ fn parse_supergroup_meta(sg: &Value) -> Option<(i64, GroupMeta)> {
             status,
             can_change_info,
             username,
+            sign_messages: sg
+                .get("sign_messages")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            show_message_sender: sg
+                .get("show_message_sender")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            join_by_request: sg
+                .get("join_by_request")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            join_to_send_messages: sg
+                .get("join_to_send_messages")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
         },
     ))
 }

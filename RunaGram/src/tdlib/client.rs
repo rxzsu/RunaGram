@@ -2225,6 +2225,134 @@ impl TdClient {
         }));
     }
 
+    pub fn check_chat_username(&self, chat_id: i64, username: &str) {
+        self.send_json(json!({
+            "@type": "checkChatUsername",
+            "@extra": format!("uname_check:{chat_id}:{username}"),
+            "chat_id": chat_id,
+            "username": username
+        }));
+    }
+
+    pub fn set_supergroup_username(&self, supergroup_id: i64, username: &str) {
+        self.send_json(json!({
+            "@type": "setSupergroupUsername",
+            "@extra": format!("uname_set:{supergroup_id}:{username}"),
+            "supergroup_id": supergroup_id,
+            "username": username
+        }));
+    }
+
+    pub fn toggle_supergroup_sign_messages(
+        &self,
+        supergroup_id: i64,
+        sign_messages: bool,
+        show_message_sender: bool,
+    ) {
+        self.send_json(json!({
+            "@type": "toggleSupergroupSignMessages",
+            "@extra": format!("sg_toggle:{supergroup_id}"),
+            "supergroup_id": supergroup_id,
+            "sign_messages": sign_messages,
+            "show_message_sender": show_message_sender
+        }));
+    }
+
+    pub fn toggle_supergroup_is_all_history_available(&self, supergroup_id: i64, value: bool) {
+        self.send_json(json!({
+            "@type": "toggleSupergroupIsAllHistoryAvailable",
+            "@extra": format!("sg_toggle:{supergroup_id}"),
+            "supergroup_id": supergroup_id,
+            "is_all_history_available": value
+        }));
+    }
+
+    pub fn toggle_supergroup_join_by_request(&self, supergroup_id: i64, value: bool) {
+        self.send_json(json!({
+            "@type": "toggleSupergroupJoinByRequest",
+            "@extra": format!("sg_toggle:{supergroup_id}"),
+            "supergroup_id": supergroup_id,
+            "join_by_request": value,
+            "guard_bot_user_id": 0,
+            "apply_to_invite_links": false
+        }));
+    }
+
+    pub fn toggle_supergroup_aggressive_anti_spam(&self, supergroup_id: i64, value: bool) {
+        self.send_json(json!({
+            "@type": "toggleSupergroupHasAggressiveAntiSpamEnabled",
+            "@extra": format!("sg_toggle:{supergroup_id}"),
+            "supergroup_id": supergroup_id,
+            "has_aggressive_anti_spam_enabled": value
+        }));
+    }
+
+    pub fn toggle_supergroup_is_forum(&self, supergroup_id: i64, value: bool) {
+        self.send_json(json!({
+            "@type": "toggleSupergroupIsForum",
+            "@extra": format!("sg_toggle:{supergroup_id}"),
+            "supergroup_id": supergroup_id,
+            "is_forum": value,
+            "has_forum_tabs": false,
+            "has_forum_sidebar": false
+        }));
+    }
+
+    pub fn set_chat_discussion_group(&self, chat_id: i64, discussion_chat_id: i64) {
+        self.send_json(json!({
+            "@type": "setChatDiscussionGroup",
+            "@extra": format!("discussion:{chat_id}"),
+            "chat_id": chat_id,
+            "discussion_chat_id": discussion_chat_id
+        }));
+    }
+
+    pub fn get_suitable_discussion_chats(&self) {
+        self.send_json(json!({
+            "@type": "getSuitableDiscussionChats",
+            "@extra": "suitable_discussion"
+        }));
+    }
+
+    pub fn get_chat_available_message_senders(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "getChatAvailableMessageSenders",
+            "@extra": format!("senders:{chat_id}"),
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn set_chat_message_sender(&self, chat_id: i64, kind: &str, id: i64) {
+        let sender = if kind == "chat" {
+            json!({
+                "@type": "messageSenderChat",
+                "chat_id": id
+            })
+        } else {
+            json!({
+                "@type": "messageSenderUser",
+                "user_id": id
+            })
+        };
+        self.send_json(json!({
+            "@type": "setChatMessageSender",
+            "@extra": format!("sender_set:{chat_id}"),
+            "chat_id": chat_id,
+            "message_sender_id": sender
+        }));
+    }
+
+    pub fn get_chat_boosts(&self, chat_id: i64, offset: &str, limit: i32) {
+        self.send_json(json!({
+            "@type": "getChatBoosts",
+            "@extra": format!("boosts:{chat_id}"),
+            "chat_id": chat_id,
+            "only_gift_codes": false,
+            "offset": offset,
+            "limit": limit.clamp(1, 100)
+        }));
+    }
+
     pub fn get_saved_messages_tags(&self, saved_messages_topic_id: i64) {
         self.send_json(json!({
             "@type": "getSavedMessagesTags",

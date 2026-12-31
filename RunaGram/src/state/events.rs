@@ -1532,6 +1532,73 @@ impl State {
                 self.chat.saved_tag_filter = None;
                 self.toast(msg);
             }
+            TdEvent::UsernameChecked {
+                chat_id,
+                username,
+                ok,
+                message,
+            } => {
+                if ok {
+                    self.profile.group_username_status = "Сохранение…".into();
+                    if let Some(sgid) = self
+                        .sidebar
+                        .chats
+                        .get(&chat_id)
+                        .and_then(|c| c.supergroup_id)
+                        && let Some(td) = &self.td
+                    {
+                        td.set_supergroup_username(sgid, &username);
+                    }
+                } else {
+                    self.profile.group_username_status = format!("✕ {message}");
+                }
+            }
+            TdEvent::UsernameSet {
+                supergroup_id,
+                username,
+                ok,
+                message,
+            } => {
+                if ok {
+                    self.profile.group_username_status = "✓ Имя сохранено".into();
+                    let cids: Vec<i64> = self
+                        .sidebar
+                        .chats
+                        .iter()
+                        .filter(|(_, c)| c.supergroup_id == Some(supergroup_id))
+                        .map(|(&id, _)| id)
+                        .collect();
+                    for cid in cids {
+                        if let Some(m) = self.profile.group_meta.get_mut(&cid) {
+                            m.username = username.clone();
+                        }
+                    }
+                } else {
+                    self.profile.group_username_status = format!("✕ {message}");
+                    self.toast(format!("Имя не изменено: {message}"));
+                }
+            }
+            TdEvent::SuitableDiscussionChats(ids) => {
+                if ids.is_empty() {
+                    self.profile.discussion_picker = None;
+                    self.toast("Нет подходящих групп для обсуждения".into());
+                } else {
+                    self.profile.discussion_picker = Some(ids);
+                }
+            }
+            TdEvent::ChatMessageSenders { chat_id, senders } => {
+                if self.profile.comment_sender_chat == chat_id {
+                    self.profile.comment_senders = senders;
+                }
+            }
+            TdEvent::ChatBoostsLoaded {
+                chat_id,
+                total_count,
+                items,
+            } => {
+                self.profile.chat_boost_total.insert(chat_id, total_count);
+                self.profile.chat_boosts.insert(chat_id, items);
+            }
             TdEvent::MessageReadDate {
                 chat_id,
                 message_id: _,
@@ -2008,6 +2075,7 @@ impl State {
                         td.get_message_thread_history(chat_id, target_mid, 50);
                     }
                 }
+                self.load_comment_senders(chat_id);
             }
             TdEvent::TonWalletState(ws) => {
                 let addr = ws.address.clone();

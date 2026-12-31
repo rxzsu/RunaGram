@@ -836,6 +836,13 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .map(|arr| arr.iter().filter_map(|v| v.as_i64()).collect())
                     .unwrap_or_default();
                 events.push(TdEvent::PublicChatsFound { chat_ids });
+            } else if extra == Some("suitable_discussion") {
+                let chat_ids = val
+                    .get("chat_ids")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|v| v.as_i64()).collect())
+                    .unwrap_or_default();
+                events.push(TdEvent::SuitableDiscussionChats(chat_ids));
             } else if let Some(cid) = extra
                 .and_then(|s| s.strip_prefix("similar:"))
                 .and_then(|s| s.parse::<i64>().ok())
@@ -967,6 +974,139 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         .get("unread_mention_count")
                         .and_then(|v| v.as_i64())
                         .map(|v| v as i32),
+                });
+            }
+        }
+        Some("checkChatUsernameResultOk")
+        | Some("checkChatUsernameResultUsernameInvalid")
+        | Some("checkChatUsernameResultUsernameOccupied")
+        | Some("checkChatUsernameResultUsernamePurchasable")
+        | Some("checkChatUsernameResultPublicChatsTooMany")
+        | Some("checkChatUsernameResultPublicGroupsUnavailable") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(rest) = extra.strip_prefix("uname_check:")
+                && let Some((cid_s, username)) = rest.split_once(':')
+                && let Ok(chat_id) = cid_s.parse::<i64>()
+            {
+                let ty = val.get("@type").and_then(|v| v.as_str()).unwrap_or("");
+                let (ok, message) = match ty {
+                    "checkChatUsernameResultOk" => (true, "Имя свободно".to_string()),
+                    "checkChatUsernameResultUsernameInvalid" => {
+                        (false, "Недопустимое имя пользователя".to_string())
+                    }
+                    "checkChatUsernameResultUsernameOccupied" => {
+                        (false, "Имя уже занято".to_string())
+                    }
+                    "checkChatUsernameResultUsernamePurchasable" => {
+                        (false, "Имя можно купить на fragment.com".to_string())
+                    }
+                    "checkChatUsernameResultPublicChatsTooMany" => {
+                        (false, "Слишком много публичных чатов".to_string())
+                    }
+                    "checkChatUsernameResultPublicGroupsUnavailable" => {
+                        (false, "Публичные группы недоступны".to_string())
+                    }
+                    _ => (false, "Имя недоступно".to_string()),
+                };
+                events.push(TdEvent::UsernameChecked {
+                    chat_id,
+                    username: username.to_string(),
+                    ok,
+                    message,
+                });
+            }
+        }
+        Some("chatMessageSenders") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(cid_s) = extra.strip_prefix("senders:")
+                && let Ok(chat_id) = cid_s.parse::<i64>()
+            {
+                let mut senders = Vec::new();
+                if let Some(arr) = val.get("senders").and_then(|v| v.as_array()) {
+                    for item in arr {
+                        let Some(ms) = item.get("message_sender") else {
+                            continue;
+                        };
+                        match ms.get("@type").and_then(|v| v.as_str()) {
+                            Some("messageSenderUser") => {
+                                if let Some(uid) = ms.get("user_id").and_then(|v| v.as_i64()) {
+                                    senders.push(CommentSenderItem {
+                                        kind: "user".to_string(),
+                                        id: uid,
+                                    });
+                                }
+                            }
+                            Some("messageSenderChat") => {
+                                if let Some(cid) = ms.get("chat_id").and_then(|v| v.as_i64()) {
+                                    senders.push(CommentSenderItem {
+                                        kind: "chat".to_string(),
+                                        id: cid,
+                                    });
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                events.push(TdEvent::ChatMessageSenders { chat_id, senders });
+            }
+        }
+        Some("foundChatBoosts") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(cid_s) = extra.strip_prefix("boosts:")
+                && let Ok(chat_id) = cid_s.parse::<i64>()
+            {
+                let total_count = val
+                    .get("total_count")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0) as i32;
+                let mut items = Vec::new();
+                if let Some(arr) = val.get("boosts").and_then(|v| v.as_array()) {
+                    for b in arr {
+                        let source = b.get("source");
+                        let st = source
+                            .and_then(|s| s.get("@type"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        let (kind, user_id) = match st {
+                            "chatBoostSourcePremium" => (
+                                "premium",
+                                source
+                                    .and_then(|s| s.get("user_id"))
+                                    .and_then(|v| v.as_i64())
+                                    .unwrap_or(0),
+                            ),
+                            "chatBoostSourceGiftCode" => (
+                                "gift",
+                                source
+                                    .and_then(|s| s.get("user_id"))
+                                    .and_then(|v| v.as_i64())
+                                    .unwrap_or(0),
+                            ),
+                            "chatBoostSourceGiveaway" => (
+                                "giveaway",
+                                source
+                                    .and_then(|s| s.get("user_id"))
+                                    .and_then(|v| v.as_i64())
+                                    .unwrap_or(0),
+                            ),
+                            _ => ("premium", 0),
+                        };
+                        items.push(ChatBoostItem {
+                            user_id,
+                            count: b.get("count").and_then(|v| v.as_i64()).unwrap_or(1) as i32,
+                            source: kind.to_string(),
+                            expiration_date: b
+                                .get("expiration_date")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0),
+                        });
+                    }
+                }
+                events.push(TdEvent::ChatBoostsLoaded {
+                    chat_id,
+                    total_count,
+                    items,
                 });
             }
         }

@@ -309,6 +309,69 @@ pub(super) fn chat_extra_sections(
                                 ),
                         )
                         .child(
+                            text("Публичное имя @username")
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        )
+                        .child(
+                            row()
+                                .w_full()
+                                .gap(6.0)
+                                .center_y()
+                                .child(
+                                    el().grow(1.0).shrink().min_w(0.0).child(
+                                        text_input(&s.profile.group_username_input, type_::BODY)
+                                            .selection_style(crate::state::selection_style())
+                                            .key(format!("group-username-{chat_id}"))
+                                            .label("Публичное имя канала или группы")
+                                            .placeholder(
+                                                gm.and_then(|m| {
+                                                    (!m.username.is_empty())
+                                                        .then(|| format!("@{}", m.username))
+                                                })
+                                                .unwrap_or_else(|| "username".into()),
+                                                t.text_secondary,
+                                            )
+                                            .color(t.text)
+                                            .w_full()
+                                            .h(38.0)
+                                            .px(10.0)
+                                            .radius(9.0)
+                                            .fill(Color::srgb_u8(0x12, 0x14, 0x18))
+                                            .on_edit(|s: &mut State| {
+                                                &mut s.profile.group_username_input
+                                            }),
+                                    ),
+                                )
+                                .child(
+                                    el().key(format!("group-username-save-{chat_id}"))
+                                        .role("button")
+                                        .label("Сохранить имя пользователя")
+                                        .h(38.0)
+                                        .px(14.0)
+                                        .radius(9.0)
+                                        .fill(tg_blue())
+                                        .press_scale(0.98)
+                                        .motion(motion::SNAPPY)
+                                        .center()
+                                        .on_press(move |s: &mut State| {
+                                            s.save_group_username(chat_id)
+                                        })
+                                        .child(
+                                            text("Сохранить")
+                                                .font(type_::LABEL)
+                                                .color(Color::WHITE),
+                                        ),
+                                ),
+                        )
+                        .child(if s.profile.group_username_status.is_empty() {
+                            el().size(0.0, 0.0)
+                        } else {
+                            text(s.profile.group_username_status.clone())
+                                .font(type_::LABEL)
+                                .color(t.text_secondary)
+                        })
+                        .child(
                             text("Название")
                                 .font(type_::LABEL)
                                 .color(t.text_secondary),
@@ -372,6 +435,302 @@ pub(super) fn chat_extra_sections(
                                 ),
                         ),
                 );
+
+                let gi_now = s.profile.group_full_profiles.get(&chat_id);
+                let sgid_opt = s
+                    .sidebar
+                    .chats
+                    .get(&chat_id)
+                    .and_then(|c| c.supergroup_id);
+                let is_channel_now = gm.map(|m| m.is_channel).unwrap_or(false);
+                // Дополнительные настройки канала/супергруппы
+                if sgid_opt.is_some() {
+                    let mut rows: Vec<El> = Vec::new();
+                    if is_channel_now {
+                        rows.push(group_switch(
+                            &format!("sgset-sign-{chat_id}"),
+                            "Подпись сообщений",
+                            gm.is_some_and(|m| m.sign_messages),
+                            move |s: &mut State| s.toggle_group_setting(chat_id, 0),
+                            t,
+                        ));
+                    }
+                    rows.push(group_switch(
+                        &format!("sgset-history-{chat_id}"),
+                        "Вся история доступна новым участникам",
+                        gi_now.is_some_and(|g| g.is_all_history_available),
+                        move |s: &mut State| s.toggle_group_setting(chat_id, 1),
+                        t,
+                    ));
+                    if !is_channel_now {
+                        rows.push(group_switch(
+                            &format!("sgset-joinreq-{chat_id}"),
+                            "Вступление по заявке",
+                            gm.is_some_and(|m| m.join_by_request),
+                            move |s: &mut State| s.toggle_group_setting(chat_id, 2),
+                            t,
+                        ));
+                    }
+                    if !is_channel_now
+                        && gi_now.is_some_and(|g| {
+                            g.can_toggle_aggressive_anti_spam
+                                || g.has_aggressive_anti_spam_enabled
+                        })
+                    {
+                        rows.push(group_switch(
+                            &format!("sgset-antispam-{chat_id}"),
+                            "Агрессивный антиспам",
+                            gi_now.is_some_and(|g| g.has_aggressive_anti_spam_enabled),
+                            move |s: &mut State| s.toggle_group_setting(chat_id, 3),
+                            t,
+                        ));
+                    }
+                    if !is_channel_now {
+                        rows.push(group_switch(
+                            &format!("sgset-forum-{chat_id}"),
+                            "Режим форума (темы)",
+                            gm.is_some_and(|m| m.is_forum),
+                            move |s: &mut State| s.toggle_group_setting(chat_id, 4),
+                            t,
+                        ));
+                    }
+                    out.push(card_with_title(
+                        &format!("sgset-card-{chat_id}"),
+                        if is_channel_now {
+                            "Настройки канала"
+                        } else {
+                            "Настройки супергруппы"
+                        },
+                        rows,
+                    ));
+                }
+                // Обсуждение канала
+                if is_channel_now {
+                    let linked = gi_now.and_then(|g| g.linked_chat_id);
+                    let mut d_rows: Vec<El> = Vec::new();
+                    if let Some(lid) = linked {
+                        let lname = s
+                            .sidebar
+                            .chats
+                            .get(&lid)
+                            .map(|c| c.title.clone())
+                            .unwrap_or_else(|| format!("Чат {lid}"));
+                        d_rows.push(
+                            row()
+                                .w_full()
+                                .px(12.0)
+                                .py(6.0)
+                                .gap(8.0)
+                                .center_y()
+                                .child(
+                                    el().grow(1.0).shrink().min_w(0.0).child(
+                                        text(format!("Обсуждение: {lname}"))
+                                            .font(TextStyle::new(12.0, 500.0))
+                                            .color(t.text)
+                                            .truncate(),
+                                    ),
+                                )
+                                .child(
+                                    el().key(format!("disc-open-{chat_id}"))
+                                        .role("button")
+                                        .label("Открыть обсуждение")
+                                        .px(8.0)
+                                        .h(26.0)
+                                        .radius(7.0)
+                                        .fill(tg_blue().alpha(0.2))
+                                        .center()
+                                        .on_press(move |s: &mut State| s.select_chat(lid))
+                                        .child(
+                                            text("Открыть")
+                                                .font(TextStyle::new(10.5, 600.0))
+                                                .color(tg_blue()),
+                                        ),
+                                )
+                                .child(
+                                    el().key(format!("disc-unbind-{chat_id}"))
+                                        .role("button")
+                                        .label("Отвязать обсуждение")
+                                        .px(8.0)
+                                        .h(26.0)
+                                        .radius(7.0)
+                                        .fill(Color::srgba_u8(0xF0, 0x7A, 0x72, 0x1E))
+                                        .center()
+                                        .on_press(move |s: &mut State| {
+                                            s.unbind_discussion_chat(chat_id)
+                                        })
+                                        .child(
+                                            text("Отвязать")
+                                                .font(TextStyle::new(10.5, 600.0))
+                                                .color(Color::srgb_u8(0xF0, 0x7A, 0x72)),
+                                        ),
+                                ),
+                        );
+                    } else {
+                        d_rows.push(
+                            text("Группа обсуждения не привязана")
+                                .font(TextStyle::new(11.5, 400.0))
+                                .color(t.text_secondary)
+                                .px(12.0)
+                                .py(6.0),
+                        );
+                    }
+                    d_rows.push(
+                        row().w_full().px(12.0).py(4.0).child(
+                            el().key(format!("disc-bind-{chat_id}"))
+                                .role("button")
+                                .label("Привязать группу обсуждения")
+                                .w_full()
+                                .h(30.0)
+                                .radius(8.0)
+                                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                                .center()
+                                .on_press(move |s: &mut State| s.load_discussion_candidates())
+                                .child(
+                                    text("Привязать группу")
+                                        .font(TextStyle::new(11.5, 600.0))
+                                        .color(tg_blue()),
+                                ),
+                        ),
+                    );
+                    if let Some(ids) = &s.profile.discussion_picker {
+                        for gid in ids.iter().take(10) {
+                            let gid_c = *gid;
+                            if gid_c == chat_id {
+                                continue;
+                            }
+                            let gname = s
+                                .sidebar
+                                .chats
+                                .get(gid)
+                                .map(|c| c.title.clone())
+                                .unwrap_or_else(|| format!("Чат {gid}"));
+                            d_rows.push(
+                                row().w_full().px(12.0).py(4.0).child(
+                                    el().key(format!("disc-pick-{gid}"))
+                                        .role("button")
+                                        .label(gname.clone())
+                                        .w_full()
+                                        .h(30.0)
+                                        .px(10.0)
+                                        .radius(8.0)
+                                        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+                                        .hover(tg_blue().alpha(0.2))
+                                        .center_y()
+                                        .on_press(move |s: &mut State| {
+                                            s.bind_discussion_chat(chat_id, gid_c)
+                                        })
+                                        .child(
+                                            text(gname)
+                                                .font(TextStyle::new(11.5, 500.0))
+                                                .color(t.text)
+                                                .truncate(),
+                                        ),
+                                ),
+                            );
+                        }
+                    }
+                    out.push(card_with_title(
+                        &format!("discussion-card-{chat_id}"),
+                        "Обсуждение канала",
+                        d_rows,
+                    ));
+                }
+                // Бустеры
+                if sgid_opt.is_some() {
+                    let mut b_rows: Vec<El> = Vec::new();
+                    if let Some(items) = s.profile.chat_boosts.get(&chat_id) {
+                        let total = s
+                            .profile
+                            .chat_boost_total
+                            .get(&chat_id)
+                            .copied()
+                            .unwrap_or(items.len() as i32);
+                        b_rows.push(
+                            text(format!("Всего бустов: {total}"))
+                                .font(TextStyle::new(11.5, 500.0))
+                                .color(t.text_secondary)
+                                .px(12.0)
+                                .py(4.0),
+                        );
+                        if items.is_empty() {
+                            b_rows.push(
+                                text("Список бустеров пуст")
+                                    .font(TextStyle::new(11.5, 400.0))
+                                    .color(t.text_secondary)
+                                    .px(12.0)
+                                    .py(4.0),
+                            );
+                        }
+                        for (bi, b) in items.iter().take(20).enumerate() {
+                            let name = s
+                                .profile
+                                .user_names
+                                .get(&b.user_id)
+                                .cloned()
+                                .filter(|n| !n.is_empty())
+                                .unwrap_or_else(|| format!("Пользователь {}", b.user_id));
+                            let src = match b.source.as_str() {
+                                "gift" => "подарок",
+                                "giveaway" => "розыгрыш",
+                                _ => "Premium",
+                            };
+                            let until = if b.expiration_date > 0 {
+                                format!(
+                                    " · до {}",
+                                    format::format_date_label(b.expiration_date)
+                                )
+                            } else {
+                                String::new()
+                            };
+                            b_rows.push(
+                                row()
+                                    .key(format!("boost-row-{bi}"))
+                                    .w_full()
+                                    .px(12.0)
+                                    .py(4.0)
+                                    .gap(6.0)
+                                    .center_y()
+                                    .child(
+                                        text(name)
+                                            .font(TextStyle::new(12.0, 500.0))
+                                            .color(t.text)
+                                            .truncate()
+                                            .grow(1.0),
+                                    )
+                                    .child(
+                                        text(format!("+{} · {src}{until}", b.count))
+                                            .font(TextStyle::new(10.5, 400.0))
+                                            .color(t.text_secondary),
+                                    ),
+                            );
+                        }
+                    }
+                    b_rows.push(
+                        row().w_full().px(12.0).py(4.0).child(
+                            el().key(format!("boosts-load-{chat_id}"))
+                                .role("button")
+                                .label("Загрузить бустеров")
+                                .w_full()
+                                .h(30.0)
+                                .radius(8.0)
+                                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                                .center()
+                                .on_press(move |s: &mut State| s.load_chat_boosts(chat_id))
+                                .child(
+                                    text("Загрузить бустеров")
+                                        .font(TextStyle::new(11.5, 500.0))
+                                        .color(t.text),
+                                ),
+                        ),
+                    );
+                    out.push(card_with_title(
+                        &format!("boosts-card-{chat_id}"),
+                        "Бустеры канала",
+                        b_rows,
+                    ));
+                }
 
                 if !gm.map(|m| m.is_channel).unwrap_or(false) {
                     let perms = s

@@ -205,4 +205,188 @@ impl State {
             }
         }
     }
+
+    // ---- Channel / supergroup settings, discussion group, comment sender, boosts ----
+
+    pub fn save_group_username(&mut self, chat_id: i64) {
+        let username = self
+            .profile
+            .group_username_input
+            .text
+            .trim()
+            .trim_start_matches('@')
+            .to_string();
+        if username.is_empty() {
+            self.profile.group_username_status = "Удаление имени…".into();
+            if let Some(sgid) = self
+                .sidebar
+                .chats
+                .get(&chat_id)
+                .and_then(|c| c.supergroup_id)
+                && let Some(td) = &self.td
+            {
+                td.set_supergroup_username(sgid, "");
+            }
+            return;
+        }
+        self.profile.group_username_status = "Проверка имени…".into();
+        if let Some(td) = &self.td {
+            td.check_chat_username(chat_id, &username);
+        }
+    }
+
+    /// kind: 0 = sign messages, 1 = all history available, 2 = join by request,
+    /// 3 = aggressive anti-spam, 4 = forum mode.
+    pub fn toggle_group_setting(&mut self, chat_id: i64, kind: u8) {
+        let Some(sgid) = self
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .and_then(|c| c.supergroup_id)
+        else {
+            self.toast("Настройка доступна только для супергрупп и каналов".into());
+            return;
+        };
+        let Some(td) = &self.td else {
+            return;
+        };
+        let meta = self.profile.group_meta.get(&chat_id).cloned();
+        let gi = self.profile.group_full_profiles.get(&chat_id).cloned();
+        match kind {
+            0 => {
+                let new = !meta.as_ref().is_some_and(|m| m.sign_messages);
+                td.toggle_supergroup_sign_messages(sgid, new, true);
+                if let Some(m) = self.profile.group_meta.get_mut(&chat_id) {
+                    m.sign_messages = new;
+                    m.show_message_sender = true;
+                }
+                self.toast(
+                    if new {
+                        "Подпись сообщений включена"
+                    } else {
+                        "Подпись сообщений выключена"
+                    }
+                    .into(),
+                );
+            }
+            1 => {
+                let new = !gi.as_ref().is_some_and(|g| g.is_all_history_available);
+                td.toggle_supergroup_is_all_history_available(sgid, new);
+                if let Some(g) = self.profile.group_full_profiles.get_mut(&chat_id) {
+                    g.is_all_history_available = new;
+                }
+                self.toast(
+                    if new {
+                        "Вся история доступна новым участникам"
+                    } else {
+                        "История скрыта от новых участников"
+                    }
+                    .into(),
+                );
+            }
+            2 => {
+                let new = !meta.as_ref().is_some_and(|m| m.join_by_request);
+                td.toggle_supergroup_join_by_request(sgid, new);
+                if let Some(m) = self.profile.group_meta.get_mut(&chat_id) {
+                    m.join_by_request = new;
+                }
+                self.toast(
+                    if new {
+                        "Вступление по заявке включено"
+                    } else {
+                        "Вступление по заявке выключено"
+                    }
+                    .into(),
+                );
+            }
+            3 => {
+                let new = !gi
+                    .as_ref()
+                    .is_some_and(|g| g.has_aggressive_anti_spam_enabled);
+                td.toggle_supergroup_aggressive_anti_spam(sgid, new);
+                if let Some(g) = self.profile.group_full_profiles.get_mut(&chat_id) {
+                    g.has_aggressive_anti_spam_enabled = new;
+                }
+                self.toast(
+                    if new {
+                        "Антиспам включён"
+                    } else {
+                        "Антиспам выключен"
+                    }
+                    .into(),
+                );
+            }
+            _ => {
+                let new = !meta.as_ref().is_some_and(|m| m.is_forum);
+                td.toggle_supergroup_is_forum(sgid, new);
+                if let Some(m) = self.profile.group_meta.get_mut(&chat_id) {
+                    m.is_forum = new;
+                }
+                if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+                    c.is_forum = new;
+                    self.sidebar.cache_dirty = true;
+                }
+                self.toast(
+                    if new {
+                        "Режим форума включён"
+                    } else {
+                        "Режим форума выключен"
+                    }
+                    .into(),
+                );
+            }
+        }
+    }
+
+    pub fn load_discussion_candidates(&mut self) {
+        if let Some(td) = &self.td {
+            td.get_suitable_discussion_chats();
+        }
+    }
+
+    pub fn bind_discussion_chat(&mut self, chat_id: i64, group_chat_id: i64) {
+        if let Some(td) = &self.td {
+            td.set_chat_discussion_group(chat_id, group_chat_id);
+        }
+        if let Some(g) = self.profile.group_full_profiles.get_mut(&chat_id) {
+            g.linked_chat_id = Some(group_chat_id);
+        }
+        self.profile.discussion_picker = None;
+        self.toast("Группа обсуждения привязана".into());
+    }
+
+    pub fn unbind_discussion_chat(&mut self, chat_id: i64) {
+        if let Some(td) = &self.td {
+            td.set_chat_discussion_group(chat_id, 0);
+        }
+        if let Some(g) = self.profile.group_full_profiles.get_mut(&chat_id) {
+            g.linked_chat_id = None;
+        }
+        self.profile.discussion_picker = None;
+        self.toast("Обсуждение отвязано".into());
+    }
+
+    pub fn load_comment_senders(&mut self, chat_id: i64) {
+        if self.profile.comment_sender_chat == chat_id && !self.profile.comment_senders.is_empty() {
+            return;
+        }
+        self.profile.comment_sender_chat = chat_id;
+        if let Some(td) = &self.td {
+            td.get_chat_available_message_senders(chat_id);
+        }
+    }
+
+    pub fn choose_comment_sender(&mut self, chat_id: i64, kind: &str, id: i64) {
+        if let Some(td) = &self.td {
+            td.set_chat_message_sender(chat_id, kind, id);
+        }
+        self.profile.comment_sender_current = Some((kind.to_string(), id));
+        self.toast("Отправитель комментариев изменён".into());
+    }
+
+    pub fn load_chat_boosts(&mut self, chat_id: i64) {
+        if let Some(td) = &self.td {
+            td.get_chat_boosts(chat_id, "", 50);
+        }
+    }
 }

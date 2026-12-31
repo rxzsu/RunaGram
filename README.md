@@ -118,7 +118,7 @@ cargo build --manifest-path RunaGram\Cargo.toml --features dev-tools
 RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 ```
 
-Доступные сцены: `auth`, `chats`, `search`, `profile`, `gift`, `proxy`, `settings-list`, `settings`, `notifications`, `appearance`, `chats-settings`, `privacy`, `devices`, `data`, `stars`, `accounts`, `video`, `channel-profile`, `group-edit`, `about`, `about-update`, `about-progress`, `voice-recording`, `offline`, `proxy-down`, `voice-player`, `forum`, `attach-menu`, `poll-modal`, `checklist-modal`, `location-modal`, `contact-modal`, `new-cards`.
+Доступные сцены: `auth`, `chats`, `search`, `profile`, `gift`, `proxy`, `settings-list`, `settings`, `notifications`, `appearance`, `chats-settings`, `privacy`, `devices`, `data`, `stars`, `accounts`, `video`, `channel-profile`, `group-edit`, `about`, `about-update`, `about-progress`, `voice-recording`, `offline`, `proxy-down`, `voice-player`, `forum`, `attach-menu`, `poll-modal`, `checklist-modal`, `location-modal`, `contact-modal`, `new-cards`, `channel-settings`.
 
 ## Milestone и цели (Roadmap)
 
@@ -158,6 +158,7 @@ RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 - [x] **Истории (Stories)** — `built` *(`overlays/story.rs`: просмотрщик, `setStoryReaction`, `deleteStory`, `toggleStoryIsPostedToChatPage`; кольца сторис в сайдбаре)*
 - [x] **v0.2.4: профиль и медиа** — редизайн профиля, фото профиля из TDLib (`getUserProfilePhotos`), просмотрщик аватаров (`overlays/avatar_viewer.rs`), разворачивание видеокружочков (`openMessageContent`), префетч аватаров видимой части списка (`ensure_visible_avatars`) и фиксы RAM/архива
 - [x] **Новые TDLib-фичи**: отправка геолокации (включая «Моё местоположение» через Windows Geolocation), контакта, кубика, опросов и викторин (с правильным вариантом и пояснением), чек-листов из меню «+» в композере + карточки этих сообщений в баблах; смена/удаление фото чата и редактирование инвайт-ссылок в настройках группы; фильтр по тегам в «Избранном» (`searchSavedMessages`, пагинация, тост «нужен Premium»), снепшот-сцены для новых модалок/карточек; «Статус прочтения» (`getMessageReadDate`); открытие `t.me`-ссылок на сообщения внутри приложения (`getMessageLinkInfo`)
+- [x] **Каналы и супергруппы**: смена публичного `@username` (`checkChatUsername` + `setSupergroupUsername`), тумблеры подписи сообщений, доступности истории, вступления по заявке, антиспама и форум-режима (`toggleSupergroup*`), привязка/отвязка группы обсуждения (`setChatDiscussionGroup` + `getSuitableDiscussionChats`), выбор отправителя комментариев (`getChatAvailableMessageSenders`/`setChatMessageSender`), список бустеров (`getChatBoosts`)
 - [x] **Оптимизация idle-отрисовки (#22)** — `built` *(`wake_after` для видео/голоса/аудио/lottie/соединения в `main.rs`)*
 
 ### Следующие цели

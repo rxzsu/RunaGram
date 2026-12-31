@@ -158,6 +158,27 @@ pub struct GroupFullProfile {
     pub can_get_members: bool,
     pub can_get_statistics: bool,
     pub can_get_revenue_statistics: bool,
+    pub is_all_history_available: bool,
+    pub has_aggressive_anti_spam_enabled: bool,
+    pub can_toggle_aggressive_anti_spam: bool,
+}
+
+/// One booster of a channel/supergroup (`chatBoost`).
+#[derive(Debug, Clone)]
+pub struct ChatBoostItem {
+    pub user_id: i64,
+    pub count: i32,
+    /// "premium" | "gift" | "giveaway"
+    pub source: String,
+    pub expiration_date: i64,
+}
+
+/// A sender available in a chat (`chatMessageSender`), e.g. yourself or the channel itself.
+#[derive(Debug, Clone)]
+pub struct CommentSenderItem {
+    /// "user" or "chat"
+    pub kind: String,
+    pub id: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -511,6 +532,10 @@ pub struct GroupMeta {
     pub status: String,
     pub can_change_info: bool,
     pub username: String,
+    pub sign_messages: bool,
+    pub show_message_sender: bool,
+    pub join_by_request: bool,
+    pub join_to_send_messages: bool,
 }
 
 impl GroupMeta {
@@ -1388,6 +1413,28 @@ pub enum TdEvent {
     },
     /// `searchSavedMessages` failed (e.g. tags require Telegram Premium).
     SavedSearchError(String),
+    UsernameChecked {
+        chat_id: i64,
+        username: String,
+        ok: bool,
+        message: String,
+    },
+    UsernameSet {
+        supergroup_id: i64,
+        username: String,
+        ok: bool,
+        message: String,
+    },
+    SuitableDiscussionChats(Vec<i64>),
+    ChatMessageSenders {
+        chat_id: i64,
+        senders: Vec<CommentSenderItem>,
+    },
+    ChatBoostsLoaded {
+        chat_id: i64,
+        total_count: i32,
+        items: Vec<ChatBoostItem>,
+    },
     /// Result of `getMessageReadDate` for an outgoing message (human-readable status).
     MessageReadDate {
         chat_id: i64,
