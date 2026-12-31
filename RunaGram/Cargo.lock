@@ -1654,6 +1654,7 @@ dependencies = [
  "hmac",
  "libloading",
  "pbkdf2",
+ "procwatch",
  "rune",
  "rune-deflate",
  "rune-notify",

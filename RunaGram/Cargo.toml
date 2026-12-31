@@ -7,6 +7,8 @@ edition = "2024"
 default = ["miniapps"]
 miniapps = ["dep:wry", "dep:tao"]
 dev-tools = ["rune/devtools"]
+# Memory benchmark build: counting global allocator + live heap/RSS telemetry ([mem] lines on stderr).
+mem-bench = ["dep:procwatch"]
 
 [dependencies]
 rune = { path = "vendor/rune/crates/rune", default-features = false, features = [
@@ -62,6 +64,7 @@ hmac = "0.12"
 pbkdf2 = "0.12"
 ed25519-dalek = "2"
 tlottie = { git = "https://github.com/dkaraush/tlottie.git", rev = "b6488610e87b568b58786af51c06d6c81acc57e1" }
+procwatch = { path = "vendor/rune/crates/procwatch", optional = true }
 wry = { version = "0.57", optional = true }
 tao = { version = "0.34", optional = true }
 

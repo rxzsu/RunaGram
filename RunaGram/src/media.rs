@@ -166,6 +166,12 @@ impl Default for LottieStore {
 }
 
 impl LottieStore {
+    /// `(parsed handles, rasterized gifts, live handles)` for memory telemetry.
+    #[cfg(feature = "mem-bench")]
+    pub fn stats(&self) -> (usize, usize, usize) {
+        (self.handles.len(), self.raster_pixels.len(), self.live.len())
+    }
+
     pub fn set_waker(&mut self, waker: Waker) {
         if let Ok(mut g) = self.waker_slot.lock() {
             *g = Some(waker.clone());
@@ -573,6 +579,14 @@ pub struct EmojiAnimStore {
 
 struct AtomicStop(Arc<AtomicBool>);
 
+impl EmojiAnimStore {
+    /// `(cached animated emoji, raster cache entries)` for memory telemetry.
+    #[cfg(feature = "mem-bench")]
+    pub fn stats(&self) -> (usize, usize) {
+        (self.pixels.len(), self.cache.len())
+    }
+}
+
 impl Default for EmojiAnimStore {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
@@ -935,6 +949,14 @@ pub struct ImageCache {
     photo_tx: mpsc::Sender<PathBuf>,
     res_rx: mpsc::Receiver<JobResult>,
     waker_slot: Arc<Mutex<Option<Waker>>>,
+}
+
+impl ImageCache {
+    /// `(cached photos, cached avatars, pending decodes)` for memory telemetry.
+    #[cfg(feature = "mem-bench")]
+    pub fn stats(&self) -> (usize, usize, usize) {
+        (self.photos.len(), self.avatars.len(), self.pending.len())
+    }
 }
 
 impl Default for ImageCache {

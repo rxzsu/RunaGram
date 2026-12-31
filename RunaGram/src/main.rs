@@ -30,6 +30,47 @@ use rune::tok::{self, type_};
 use rune::{App, AppSpec, Chrome, Color, Cx, El, Key, KeyEvent, Titlebar, Tx, col, el, row, text};
 use state::{Screen, State};
 
+#[cfg(feature = "mem-bench")]
+#[global_allocator]
+static MEM_ALLOC: procwatch::alloc::Counting = procwatch::alloc::Counting::system();
+
+/// Opt-in memory telemetry (feature `mem-bench`): logs RSS, live Rust heap and cache sizes
+/// to stderr every ~2 s (or every 300 frames), so leak benches can diff the numbers.
+#[cfg(feature = "mem-bench")]
+fn mem_log_tick(s: &State) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static FRAMES: AtomicU64 = AtomicU64::new(0);
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static LAST: std::sync::OnceLock<std::sync::Mutex<std::time::Instant>> = std::sync::OnceLock::new();
+    let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
+    let start = START.get_or_init(std::time::Instant::now);
+    let last = LAST.get_or_init(|| std::sync::Mutex::new(std::time::Instant::now()));
+    let Ok(mut l) = last.lock() else { return };
+    if l.elapsed() < std::time::Duration::from_secs(2) && frame % 300 != 0 {
+        return;
+    }
+    *l = std::time::Instant::now();
+    let u = procwatch::memory_usage();
+    let mb = |v: Option<u64>| v.map(|b| b / 1_048_576).unwrap_or(0);
+    let heap_mb = procwatch::alloc::live_bytes().unwrap_or(0).max(0) / 1_048_576;
+    let (photos, avatars, pending) = s.media.images.stats();
+    let (lottie, raster, live) = s.media.lottie.stats();
+    let (emoji, emoji_cache) = s.media.emoji_anims.stats();
+    let msgs: usize = s.chat.messages.values().map(Vec::len).sum();
+    eprintln!(
+        "[mem] t={:.1}s f={frame} rss={}MB peak={}MB priv={}MB heap={}MB photos={photos} avatars={avatars} pending={pending} lottie={lottie}/{raster}/{live} emoji={emoji}/{emoji_cache} chats={} msgs={msgs}",
+        start.elapsed().as_secs_f32(),
+        mb(u.resident),
+        mb(u.resident_peak),
+        mb(u.anonymous_resident.or(u.private_commit)),
+        heap_mb,
+        s.sidebar.chats.len(),
+    );
+}
+
+#[cfg(not(feature = "mem-bench"))]
+fn mem_log_tick(_s: &State) {}
+
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let content = match &s.screen {
@@ -521,6 +562,7 @@ fn main() {
     });
     spec.poll = Some(|s: &mut State, _, tx: &mut Tx| {
         let mut changed = false;
+        mem_log_tick(s);
         if !s.font_applied {
             s.font_applied = true;
             tx.set_font_families("Inter", "ui-monospace");
