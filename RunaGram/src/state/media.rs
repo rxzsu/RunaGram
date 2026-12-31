@@ -31,20 +31,6 @@ fn open_clip_player(
     Some(player)
 }
 
-fn open_audio_clip_player(
-    path: &std::path::Path,
-    waker: Option<rune::Waker>,
-) -> Option<rune::AudioClipPlayer> {
-    let clip = match decode_audio_clip(path) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("[audio] {e}");
-            return None;
-        }
-    };
-    open_clip_player(clip, waker)
-}
-
 fn clip_time_secs(p: &rune::AudioClipPlayer) -> f64 {
     p.frame_position() as f64 / p.sample_rate().max(1) as f64
 }
@@ -107,9 +93,13 @@ impl State {
             // thread and open/play the clip from `poll_voice` once the waker fires.
             let (tx, rx) = std::sync::mpsc::channel();
             let waker = self.td_waker.clone();
+            let thread_waker = waker.clone();
             let p = path.clone();
             std::thread::spawn(move || {
-                let res = decode_audio_clip(&p);
+                let res = decode_audio_clip(&p).and_then(|clip| {
+                    open_clip_player(clip, thread_waker)
+                        .ok_or_else(|| format!("open failed {}", p.display()))
+                });
                 let _ = tx.send((chat_id, msg_id, res));
                 if let Some(w) = waker {
                     w();
@@ -129,11 +119,11 @@ impl State {
 
     pub fn poll_voice(&mut self) -> (bool, bool) {
         let mut changed = std::mem::take(&mut self.media.voice_ui_dirty);
-        let mut ready: Option<(i64, i64, rune::AudioClip)> = None;
+        let mut ready: Option<(i64, i64, rune::AudioClipPlayer)> = None;
         if let Some((req_cid, req_mid, rx)) = self.media.voice_decode.take() {
             match rx.try_recv() {
-                Ok((cid, mid, Ok(clip))) => {
-                    ready = Some((cid, mid, clip));
+                Ok((cid, mid, Ok(player))) => {
+                    ready = Some((cid, mid, player));
                     changed = true;
                 }
                 Ok((cid, mid, Err(err))) => {
@@ -149,9 +139,8 @@ impl State {
                 }
             }
         }
-        if let Some((cid, mid, clip)) = ready
+        if let Some((cid, mid, p)) = ready
             && self.media.active_voice.is_none()
-            && let Some(p) = open_clip_player(clip, self.td_waker.clone())
         {
             let rate = self.media.voice_rates.get(&mid).copied().unwrap_or(1.0);
             p.set_rate(rate);
@@ -195,21 +184,42 @@ impl State {
             }
             return;
         }
+        if let Some((pu, pi, _)) = &self.media.audio_decode
+            && *pu == user_id
+            && *pi == idx
+        {
+            // Second click while the track is still decoding cancels the pending playback.
+            self.media.audio_decode = None;
+            return;
+        }
         if let Some((_, _, old)) = self.media.active_voice.take() {
             old.pause();
         }
         if let Some((_, _, old)) = self.media.active_audio.take() {
             old.pause();
         }
+        self.media.audio_decode = None;
         if let Some(path) = path_opt
             && path.exists()
         {
-            eprintln!("[audio] play uid={user_id} idx={idx} path={}", path.display());
-            if let Some(p) = open_audio_clip_player(&path, self.td_waker.clone()) {
-                p.play();
-                self.media.active_audio = Some((user_id, idx, p));
-                self.media.pending_audio_play = None;
-            }
+            eprintln!("[audio] decode uid={user_id} idx={idx} path={}", path.display());
+            // Reading and decoding a full track (AAC/MP3) can take hundreds of ms, so do it
+            // off the UI thread and open/play the clip from `poll_audio` once the waker fires.
+            let (tx, rx) = std::sync::mpsc::channel();
+            let waker = self.td_waker.clone();
+            let thread_waker = waker.clone();
+            let p = path.clone();
+            std::thread::spawn(move || {
+                let res = decode_audio_clip(&p).and_then(|clip| {
+                    open_clip_player(clip, thread_waker)
+                        .ok_or_else(|| format!("open failed {}", p.display()))
+                });
+                let _ = tx.send((user_id, idx, res));
+                if let Some(w) = waker {
+                    w();
+                }
+            });
+            self.media.audio_decode = Some((user_id, idx, rx));
         } else if let Some(fid) = fid_opt
             && fid != 0
         {
@@ -285,8 +295,28 @@ impl State {
     }
 
     pub fn poll_audio(&mut self) -> (bool, bool) {
+        let mut changed = false;
+        if let Some((ru, ri, rx)) = self.media.audio_decode.take() {
+            match rx.try_recv() {
+                Ok((uid, idx, Ok(p))) => {
+                    p.play();
+                    self.media.active_audio = Some((uid, idx, p));
+                    changed = true;
+                }
+                Ok((_, _, Err(err))) => {
+                    eprintln!("[audio] {err}");
+                    changed = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.media.audio_decode = Some((ru, ri, rx));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    changed = true;
+                }
+            }
+        }
         let Some((_, _, p)) = &self.media.active_audio else {
-            return (false, false);
+            return (changed, false);
         };
         let playing = p.is_playing();
         let dur = p.duration().as_secs_f64();
@@ -300,7 +330,7 @@ impl State {
             self.audio_step(1);
             return (true, true);
         }
-        (playing, playing)
+        (changed || playing, playing)
     }
 
     pub fn cycle_voice_speed(&mut self, msg_id: i64) {
@@ -373,7 +403,10 @@ impl State {
     }
 
     pub fn ensure_inline_video(&mut self, msg_id: i64, path: &std::path::Path) {
-        if self.media.inline_videos.contains_key(&msg_id) || !path.exists() {
+        if self.media.inline_videos.contains_key(&msg_id)
+            || self.media.inline_video_pending.contains(&msg_id)
+            || !path.exists()
+        {
             return;
         }
         const MAX_INLINE_VIDEOS: usize = 3;
@@ -387,14 +420,26 @@ impl State {
         {
             old_p.pause();
         }
-        let p = rune::Player::file(path);
-        p.set_muted(true);
-        p.set_looping(true);
-        if let Some(w) = self.td_waker.clone() {
-            p.set_waker(w);
-        }
-        p.play();
-        self.media.inline_videos.insert(msg_id, p);
+        // Creating the player opens the demuxer and starts decoding; do it off the UI thread
+        // and install the finished player from `poll_video`.
+        self.media.inline_video_pending.insert(msg_id);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let waker = self.td_waker.clone();
+        let path = path.to_path_buf();
+        std::thread::spawn(move || {
+            let p = rune::Player::file(&path);
+            p.set_muted(true);
+            p.set_looping(true);
+            if let Some(w) = waker.clone() {
+                p.set_waker(w);
+            }
+            p.play();
+            let _ = tx.send(p);
+            if let Some(w) = waker {
+                w();
+            }
+        });
+        self.media.inline_video_rx.push((msg_id, rx));
     }
 
     pub fn toggle_video_note_expand(&mut self, chat_id: i64, msg_id: i64, path: Option<PathBuf>) {
@@ -530,17 +575,14 @@ impl State {
         };
         self.close_video();
         let ready_path = path.filter(|p| p.exists());
-        let player = ready_path
-            .as_ref()
-            .map(|p| Self::make_video_player(p, self.td_waker.clone()));
-        let waiting = player.is_none();
+        let needs_download = ready_path.is_none();
         self.video_overlay = Some(VideoOverlay {
             chat_id,
             message_id,
             file_id: fid,
-            file_path: ready_path,
-            player,
-            waiting,
+            file_path: ready_path.clone(),
+            player: None,
+            waiting: true,
             scrub_target: None,
             scrub_origin: None,
             last_time: 0.0,
@@ -550,7 +592,9 @@ impl State {
             last_status: String::new(),
             last_activity: std::time::Instant::now(),
         });
-        if waiting
+        if let Some(p) = ready_path {
+            self.spawn_video_player(chat_id, message_id, &p);
+        } else if needs_download
             && let Some(td) = &self.td
         {
             td.download_file(fid, 32);
@@ -558,16 +602,28 @@ impl State {
         tx.focus("video-overlay", false);
     }
 
-    fn make_video_player(path: &std::path::Path, waker: Option<rune::Waker>) -> rune::Player {
-        let p = rune::Player::file(path);
-        p.set_muted(false);
-        p.set_volume(1.0);
-        p.seek(0.0);
-        if let Some(w) = waker {
-            p.set_waker(w);
-        }
-        p.play();
-        p
+    /// Opens the video player (demuxer + decoder + audio sink) on a worker thread so the UI
+    /// thread never blocks on file/device IO; `poll_video` installs it when ready.
+    fn spawn_video_player(&mut self, chat_id: i64, message_id: i64, path: &std::path::Path) {
+        self.media.video_player_rx = None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let waker = self.td_waker.clone();
+        let path = path.to_path_buf();
+        std::thread::spawn(move || {
+            let p = rune::Player::file(&path);
+            p.set_muted(false);
+            p.set_volume(1.0);
+            p.seek(0.0);
+            if let Some(w) = waker.clone() {
+                p.set_waker(w);
+            }
+            p.play();
+            let _ = tx.send(p);
+            if let Some(w) = waker {
+                w();
+            }
+        });
+        self.media.video_player_rx = Some((chat_id, message_id, rx));
     }
 
     pub fn cycle_video_speed(&mut self) {
@@ -595,6 +651,7 @@ impl State {
     }
 
     pub fn close_video(&mut self) {
+        self.media.video_player_rx = None;
         if let Some(v) = self.video_overlay.take()
             && let Some(p) = v.player
         {
@@ -713,18 +770,17 @@ impl State {
                 }
             }
         }
-        let should_start = self
+        let overlay_ids = self
             .video_overlay
             .as_ref()
-            .is_some_and(|v| v.file_id == file_id && v.player.is_none());
-        if should_start {
-            let player = Self::make_video_player(path, self.td_waker.clone());
+            .filter(|v| v.file_id == file_id && v.player.is_none())
+            .map(|v| (v.chat_id, v.message_id));
+        if let Some((chat_id, message_id)) = overlay_ids {
             if let Some(v) = self.video_overlay.as_mut() {
                 v.file_path = Some(path.to_path_buf());
-                v.player = Some(player);
-                v.waiting = false;
-                v.last_playing = true;
+                v.waiting = true;
             }
+            self.spawn_video_player(chat_id, message_id, path);
         }
         if self.sidebar.peek_chat_id.is_some() {
             self.sync_chat_peek_video();
@@ -760,11 +816,58 @@ impl State {
     }
 
     pub fn poll_video(&mut self) -> (bool, bool) {
+        let mut installed = false;
+        // Install inline-video players finished on worker threads.
+        if !self.media.inline_video_rx.is_empty() {
+            let mut still: Vec<(i64, std::sync::mpsc::Receiver<rune::Player>)> = Vec::new();
+            for (mid, rx) in std::mem::take(&mut self.media.inline_video_rx) {
+                match rx.try_recv() {
+                    Ok(p) => {
+                        self.media.inline_video_pending.remove(&mid);
+                        self.media.inline_videos.insert(mid, p);
+                        installed = true;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => still.push((mid, rx)),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.media.inline_video_pending.remove(&mid);
+                    }
+                }
+            }
+            self.media.inline_video_rx = still;
+        }
+        // Install the video-overlay player once its worker thread finishes opening it.
+        if let Some((cid, mid, rx)) = self.media.video_player_rx.take() {
+            match rx.try_recv() {
+                Ok(player) => {
+                    if let Some(v) = self.video_overlay.as_mut()
+                        && v.chat_id == cid
+                        && v.message_id == mid
+                    {
+                        v.player = Some(player);
+                        v.waiting = false;
+                        v.last_playing = true;
+                        installed = true;
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.media.video_player_rx = Some((cid, mid, rx));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    if let Some(v) = self.video_overlay.as_mut()
+                        && v.chat_id == cid
+                        && v.message_id == mid
+                    {
+                        v.waiting = false;
+                        installed = true;
+                    }
+                }
+            }
+        }
         let Some(v) = self.video_overlay.as_ref() else {
             let inline_playing = self.media.inline_videos.values().any(|p| p.is_playing());
             if !inline_playing {
                 self.media.inline_tick_at = None;
-                return (false, false);
+                return (installed, false);
             }
             // Refresh inline progress ring smoothly (~30 fps) while a video note plays.
             let now = std::time::Instant::now();
@@ -776,10 +879,10 @@ impl State {
                 self.media.inline_tick_at = Some(now);
                 return (true, true);
             }
-            return (false, true);
+            return (installed, true);
         };
         let Some(p) = &v.player else {
-            return (false, false);
+            return (installed, false);
         };
         let time = p.time();
         let duration = p.duration().unwrap_or(0.0);
@@ -801,6 +904,6 @@ impl State {
             v.last_muted = muted;
             v.last_status = status;
         }
-        (changed, playing || seeking)
+        (installed || changed, playing || seeking)
     }
 }

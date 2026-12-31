@@ -472,8 +472,21 @@ pub struct MediaState {
     pub voice_decode: Option<(
         i64,
         i64,
-        mpsc::Receiver<(i64, i64, Result<rune::AudioClip, String>)>,
+        mpsc::Receiver<(i64, i64, Result<rune::AudioClipPlayer, String>)>,
     )>,
+    /// Background decode of a profile music track (read + AAC/MP3 decode off the UI thread).
+    #[allow(clippy::type_complexity)]
+    pub audio_decode: Option<(
+        i64,
+        usize,
+        mpsc::Receiver<(i64, usize, Result<rune::AudioClipPlayer, String>)>,
+    )>,
+    /// Inline videos whose `rune::Player` is still being created on a worker thread.
+    pub inline_video_pending: HashSet<i64>,
+    /// Completed inline-video players, installed on the next poll.
+    pub inline_video_rx: Vec<(i64, mpsc::Receiver<rune::Player>)>,
+    /// Video overlay player being created off the UI thread: (chat_id, message_id, rx).
+    pub video_player_rx: Option<(i64, i64, mpsc::Receiver<rune::Player>)>,
     pub inline_tick_at: Option<std::time::Instant>,
     pub voice_ui_dirty: bool,
     pub voice_rates: HashMap<i64, f32>,
