@@ -348,6 +348,13 @@ impl Default for ForumState {
 }
 
 /// Профиль: статусы/био/имена пользователей, full-инфо, подарки, вкладки.
+pub struct AvatarViewerState {
+    pub chat_id: i64,
+    pub user_id: Option<i64>,
+    pub index: usize,
+    pub video_player: Option<(PathBuf, rune::Player)>,
+}
+
 #[derive(Default)]
 pub struct ProfileState {
     pub open: bool,
@@ -412,6 +419,8 @@ pub struct ProfileState {
     pub group_title_dirty: bool,
     pub group_desc_dirty: bool,
     pub chat_status: String,
+    pub profile_photos: HashMap<i64, Vec<crate::tdlib::ProfilePhotoItem>>,
+    pub avatar_viewer: Option<AvatarViewerState>,
     pub gifts: HashMap<i64, (i32, Vec<GiftItem>)>,
     pub profile_tab_items: HashMap<(i64, ProfileTab), Vec<ChatMessage>>,
     pub event_log_open: bool,
@@ -446,6 +455,7 @@ pub struct MediaState {
     pub upload_progress: HashMap<i32, f32>,
     pub file_transfers: HashMap<i32, (bool, i64, i64)>,
     pub inline_videos: HashMap<i64, rune::Player>,
+    pub expanded_video_note: Option<i64>,
     pub active_voice: Option<(i64, i64, rune::AudioClipPlayer)>,
     pub pending_voice_play: Option<(i64, i64, i32)>,
     #[allow(clippy::type_complexity)]
@@ -614,6 +624,7 @@ pub struct SettingsState {
     pub wallet_seqno: TextEdit,
     pub updater: crate::updater::UpdaterUiState,
     pub updater_rx: Option<std::sync::mpsc::Receiver<crate::updater::UpdaterEvent>>,
+    pub startup_update_checked: bool,
     pub storage_stats: Option<(i64, i32)>,
     pub wallet_send_status: String,
     pub wallet_password_input: TextEdit,
@@ -689,6 +700,7 @@ impl Default for SettingsState {
             wallet_seqno: TextEdit::new("0"),
             updater: crate::updater::UpdaterUiState::default(),
             updater_rx: None,
+            startup_update_checked: false,
             storage_stats: None,
             wallet_send_status: String::new(),
             wallet_password_input: TextEdit::new(""),

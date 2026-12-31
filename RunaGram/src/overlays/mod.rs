@@ -29,6 +29,7 @@ mod collectible;
 mod photo_editor;
 mod instant_view;
 mod reactions_modal;
+mod avatar_viewer;
 
 pub use self::context_menu::{message_context_menu, chat_context_menu, forward_modal};
 pub use self::contacts::contacts_modal;
@@ -42,6 +43,7 @@ pub use self::collectible::collectible_modal;
 pub use self::photo_editor::{PhotoEditorState, photo_editor_modal};
 pub use self::instant_view::instant_view_modal;
 pub use self::reactions_modal::reactions_modal;
+pub use self::avatar_viewer::avatar_viewer_modal;
 pub use self::lightbox::{photo_lightbox};
 pub use self::gift::{gift_modal};
 pub use self::accounts::{account_switcher};

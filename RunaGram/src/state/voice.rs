@@ -249,6 +249,7 @@ impl State {
                     has_spoiler: false,
                     self_destruct_seconds: 0,
                     via_bot_user_id: 0,
+                    is_content_opened: true,
                 });
                 if let Some(chat) = self.sidebar.chats.get_mut(&chat_id) {
                     chat.last_message = "Голосовое сообщение".into();

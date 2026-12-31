@@ -234,7 +234,7 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
         }
     }
 
-    // Top-left NFT badge.
+    // Top-left badge: NFT diamond for upgraded gifts, sender mini avatar or anon badge for regular gifts.
     if g.is_upgraded {
         card = card.child(
             el().absolute(6.0, 6.0)
@@ -243,8 +243,79 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
                 .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x26))
                 .center()
                 .a11y_hidden()
-                .child(text("◆").font(TextStyle::new(8.0, 700.0)).color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xDD))),
+                .child(
+                    text("◆")
+                        .font(TextStyle::new(8.0, 700.0))
+                        .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xDD)),
+                ),
         );
+    } else {
+        let is_anon = g.is_private || (g.sender_user_id.is_none() && g.sender_chat_id.is_none());
+        let badge = if is_anon {
+            row()
+                .absolute(6.0, 6.0)
+                .h(20.0)
+                .px(6.0)
+                .gap(4.0)
+                .radius(10.0)
+                .fill(Color::srgba_u8(0x18, 0x1B, 0x22, 0xD0))
+                .center_y()
+                .a11y_hidden()
+                .child(
+                    text("?")
+                        .font(TextStyle::new(10.0, 700.0))
+                        .color(Color::srgba_u8(0xB8, 0xC0, 0xD0, 0xFF)),
+                )
+                .child(
+                    text("Аноним")
+                        .font(TextStyle::new(9.5, 600.0))
+                        .color(Color::srgba_u8(0xB8, 0xC0, 0xD0, 0xFF)),
+                )
+        } else {
+            let sender_id = g.sender_user_id.or(g.sender_chat_id).unwrap_or(0);
+            let chat_opt = s.sidebar.chats.get(&sender_id);
+            if let Some(ch) = chat_opt
+                && let Some(p) = &ch.photo_path
+                && let Some(dec) = s.media.images.get(p, true)
+            {
+                el().absolute(6.0, 6.0)
+                    .size(20.0, 20.0)
+                    .radius(10.0)
+                    .clip_rounded(10.0)
+                    .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                    .a11y_hidden()
+            } else {
+                let name = chat_opt
+                    .map(|c| c.title.as_str())
+                    .or_else(|| {
+                        g.sender_user_id
+                            .and_then(|uid| s.profile.user_names.get(&uid).map(String::as_str))
+                    })
+                    .unwrap_or("?");
+                let init = name
+                    .chars()
+                    .next()
+                    .unwrap_or('?')
+                    .to_uppercase()
+                    .to_string();
+                let bg = crate::sidebar::peer_avatar_color(
+                    sender_id,
+                    chat_opt.map(|c| c.accent_color_id).unwrap_or(-1),
+                );
+                el().absolute(6.0, 6.0)
+                    .size(20.0, 20.0)
+                    .radius(10.0)
+                    .fill(bg)
+                    .center()
+                    .a11y_hidden()
+                    .child(
+                        text(init)
+                            .font(TextStyle::new(9.5, 700.0))
+                            .color(Color::WHITE),
+                    )
+            }
+        };
+        card = card.child(badge);
     }
 
     let sale_gram = if g.resale_gram_amount > 0 {

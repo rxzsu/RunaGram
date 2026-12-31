@@ -1,5 +1,6 @@
 use super::*;
 
+#[allow(dead_code)]
 pub(super) fn bio_info_card(key: &'static str, label: &str, value: &str, icon: El, t: Theme) -> El {
     let mut lines_col = col().w_full().min_w(0.0).gap(2.0);
     for (li, line) in value.split('\n').enumerate() {
@@ -59,10 +60,10 @@ pub(super) fn bio_info_card(key: &'static str, label: &str, value: &str, icon: E
         .min_w(0.0)
         .px(16.0)
         .py(12.0)
-        .gap(16.0)
-        .radius(10.0)
-        .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05))
+        .gap(14.0)
+        .radius(14.0)
+        .fill(Color::srgb_u8(0x16, 0x19, 0x22))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0B))
         .center_y()
         .child(icon)
         .child(
@@ -80,6 +81,7 @@ pub(super) fn bio_info_card(key: &'static str, label: &str, value: &str, icon: E
         )
 }
 
+#[allow(dead_code)]
 pub(super) fn info_card(key: &'static str, label: &str, value: &str, icon: El, t: Theme, accent: bool) -> El {
     row()
         .key(key)
@@ -87,10 +89,10 @@ pub(super) fn info_card(key: &'static str, label: &str, value: &str, icon: El, t
         .min_w(0.0)
         .px(16.0)
         .py(12.0)
-        .gap(16.0)
-        .radius(10.0)
-        .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05))
+        .gap(14.0)
+        .radius(14.0)
+        .fill(Color::srgb_u8(0x16, 0x19, 0x22))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0B))
         .center_y()
         .child(icon)
         .child(

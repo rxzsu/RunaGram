@@ -625,7 +625,7 @@ impl EmojiAnimStore {
         if !is_tgs || self.workers.contains_key(path) || self.failed.contains(path) || !path.exists() {
             return;
         }
-        const MAX_EMOJI_ANIMS: usize = 64;
+        const MAX_EMOJI_ANIMS: usize = 24;
         while self.order.len() >= MAX_EMOJI_ANIMS {
             let old = self.order.remove(0);
             if let Some(stop) = self.workers.remove(&old) {
@@ -656,8 +656,8 @@ impl EmojiAnimStore {
                 &tx,
                 &waker_slot,
                 entry,
-                256.0,
-                30.0,
+                96.0,
+                24.0,
                 false,
             );
         });
@@ -921,39 +921,59 @@ type Job = (PathBuf, bool);
 type JobResult = Result<DecodedImage, Job>;
 
 const MAX_CACHED_PHOTOS: usize = 64;
-const MAX_CACHED_AVATARS: usize = 256;
+const MAX_CACHED_AVATARS: usize = 512;
 
 pub struct ImageCache {
     avatars: HashMap<PathBuf, DecodedImage>,
     avatar_order: std::collections::VecDeque<PathBuf>,
     photos: HashMap<PathBuf, DecodedImage>,
     photo_order: std::collections::VecDeque<PathBuf>,
+    pinned_photos: HashSet<PathBuf>,
     pending: HashSet<Job>,
     failed: HashSet<Job>,
-    job_tx: mpsc::Sender<Job>,
+    avatar_tx: mpsc::Sender<PathBuf>,
+    photo_tx: mpsc::Sender<PathBuf>,
     res_rx: mpsc::Receiver<JobResult>,
     waker_slot: Arc<Mutex<Option<Waker>>>,
 }
 
 impl Default for ImageCache {
     fn default() -> Self {
-        let (job_tx, job_rx) = mpsc::channel::<Job>();
+        let (avatar_tx, avatar_rx) = mpsc::channel::<PathBuf>();
+        let (photo_tx, photo_rx) = mpsc::channel::<PathBuf>();
         let (res_tx, res_rx) = mpsc::channel::<JobResult>();
         let waker_slot: Arc<Mutex<Option<Waker>>> = Arc::new(Mutex::new(None));
-        let worker_waker = Arc::clone(&waker_slot);
 
-        // Single background decoder worker avoids CPU spikes when dozens of
-        // avatars arrive simultaneously on startup.
+        // Dedicated fast worker for small 88x88 avatars so they are never
+        // blocked behind heavy photo/image decodes on startup.
+        let avatar_res_tx = res_tx.clone();
+        let avatar_waker = Arc::clone(&waker_slot);
         std::thread::spawn(move || {
-            while let Ok((path, is_avatar)) = job_rx.recv() {
-                let res = match decode_file(&path, is_avatar) {
+            while let Ok(path) = avatar_rx.recv() {
+                let res = match decode_file(&path, true) {
                     Some(img) => Ok(img),
-                    None => Err((path, is_avatar)),
+                    None => Err((path, true)),
+                };
+                if avatar_res_tx.send(res).is_err() {
+                    break;
+                }
+                if let Some(w) = avatar_waker.lock().ok().and_then(|g| g.clone()) {
+                    w();
+                }
+            }
+        });
+
+        let photo_waker = Arc::clone(&waker_slot);
+        std::thread::spawn(move || {
+            while let Ok(path) = photo_rx.recv() {
+                let res = match decode_file(&path, false) {
+                    Some(img) => Ok(img),
+                    None => Err((path, false)),
                 };
                 if res_tx.send(res).is_err() {
                     break;
                 }
-                if let Some(w) = worker_waker.lock().ok().and_then(|g| g.clone()) {
+                if let Some(w) = photo_waker.lock().ok().and_then(|g| g.clone()) {
                     w();
                 }
             }
@@ -964,9 +984,11 @@ impl Default for ImageCache {
             avatar_order: std::collections::VecDeque::new(),
             photos: HashMap::new(),
             photo_order: std::collections::VecDeque::new(),
+            pinned_photos: HashSet::new(),
             pending: HashSet::new(),
             failed: HashSet::new(),
-            job_tx,
+            avatar_tx,
+            photo_tx,
             res_rx,
             waker_slot,
         }
@@ -988,6 +1010,12 @@ impl ImageCache {
         }
     }
 
+    /// Requests a photo that must never be evicted from cache (e.g. active chat wallpapers).
+    pub fn request_pinned(&mut self, path: PathBuf) {
+        self.pinned_photos.insert(path.clone());
+        self.request(path, false);
+    }
+
     pub fn request(&mut self, path: PathBuf, is_avatar: bool) {
         let already_loaded = if is_avatar {
             self.avatars.contains_key(path.as_path())
@@ -1001,8 +1029,12 @@ impl ImageCache {
         if self.pending.contains(&key) || self.failed.contains(&key) {
             return;
         }
-        self.pending.insert(key.clone());
-        let _ = self.job_tx.send(key);
+        self.pending.insert(key);
+        if is_avatar {
+            let _ = self.avatar_tx.send(path);
+        } else {
+            let _ = self.photo_tx.send(path);
+        }
     }
 
     pub fn drain(&mut self) -> bool {
@@ -1025,10 +1057,19 @@ impl ImageCache {
                         self.avatars.insert(p, img);
                     } else {
                         let p = img.path.clone();
-                        if !self.photos.contains_key(&p) {
-                            while self.photo_order.len() >= MAX_CACHED_PHOTOS {
+                        if !self.photos.contains_key(&p) && !self.pinned_photos.contains(&p) {
+                            let mut checked = 0usize;
+                            while self.photo_order.len() >= MAX_CACHED_PHOTOS
+                                && checked < self.photo_order.len()
+                            {
                                 if let Some(old) = self.photo_order.pop_front() {
-                                    self.photos.remove(&old);
+                                    if self.pinned_photos.contains(&old) {
+                                        self.photo_order.push_back(old);
+                                        checked += 1;
+                                    } else {
+                                        self.photos.remove(&old);
+                                        break;
+                                    }
                                 }
                             }
                             self.photo_order.push_back(p.clone());

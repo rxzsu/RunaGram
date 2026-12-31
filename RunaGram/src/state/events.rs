@@ -15,6 +15,26 @@ impl State {
         if need_avatar {
             self.media.images.request(path.clone(), true);
         }
+        let mut need_av_photo = false;
+        let mut need_av_video = false;
+        for list in self.profile.profile_photos.values_mut() {
+            for item in list.iter_mut() {
+                if item.photo_file_id == Some(file_id) {
+                    item.photo_path = Some(path.clone());
+                    need_av_photo = true;
+                }
+                if item.video_file_id == Some(file_id) {
+                    item.video_path = Some(path.clone());
+                    need_av_video = true;
+                }
+            }
+        }
+        if need_av_photo {
+            self.media.images.request_pinned(path.clone());
+        }
+        if need_av_video {
+            self.sync_avatar_viewer_player();
+        }
         let mut need_picker_thumb = false;
         for g in &mut self.chat.saved_gifs {
             if g.file_id == file_id {
@@ -269,7 +289,7 @@ impl State {
         }
         if self.media.default_wallpaper_file_id == Some(file_id) {
             self.media.default_wallpaper_path = Some(path.clone());
-            self.media.images.request(path.clone(), false);
+            self.media.images.request_pinned(path.clone());
         }
         let matched_wp_chats: Vec<i64> = self
             .media
@@ -280,7 +300,7 @@ impl State {
             .collect();
         for cid in matched_wp_chats {
             self.media.chat_wallpaper_paths.insert(cid, path.clone());
-            self.media.images.request(path.clone(), false);
+            self.media.images.request_pinned(path.clone());
         }
         if let Some((cid, mid, pending_fid)) = self.media.pending_voice_play
             && pending_fid == file_id
@@ -430,6 +450,10 @@ impl State {
                             td.get_ton_transactions(20);
                         }
                     }
+                    if !self.settings.startup_update_checked {
+                        self.settings.startup_update_checked = true;
+                        self.check_for_updates();
+                    }
                 }
                 AuthStateEvent::Closed => {
                     let was_pending_remove = self
@@ -449,13 +473,14 @@ impl State {
                 if let Some(p) = &chat.photo_path {
                     self.media.images.request(p.clone(), true);
                 } else if let Some(fid) = chat.photo_file_id {
-                    self.request_file(fid, 4);
+                    self.request_file(fid, 24);
                 }
                 let chat_id = chat.id;
                 let is_private = chat_id > 0;
                 let preload_limit = if is_private { 16 } else { 10 };
                 let should_preload = self.chat.preloaded_chats.len() < preload_limit
                     && !self.chat.preloaded_chats.contains(&chat_id)
+                    && !chat.is_archived
                     && (chat.order != 0 || chat.is_pinned);
                 self.sidebar.chats.insert(chat_id, chat);
                 self.confirm_cached_chat(chat_id);
@@ -846,6 +871,29 @@ impl State {
                 }
                 self.profile.gifts.insert(owner_chat_id, (total_count, gifts));
             }
+            TdEvent::UserProfilePhotos {
+                user_id,
+                mut photos,
+            } => {
+                let mut dl = Vec::new();
+                for item in &mut photos {
+                    if let Some(p) = &item.photo_path {
+                        self.media.images.request_pinned(p.clone());
+                    } else if let Some(fid) = item.photo_file_id {
+                        dl.push((fid, 24));
+                    }
+                    if let Some(fid) = item.video_file_id
+                        && item.video_path.is_none()
+                    {
+                        dl.push((fid, 22));
+                    }
+                }
+                for (fid, prio) in dl {
+                    self.request_file(fid, prio);
+                }
+                self.profile.profile_photos.insert(user_id, photos);
+                self.sync_avatar_viewer_player();
+            }
             TdEvent::ProfileTabMessages {
                 chat_id,
                 tab,
@@ -1141,7 +1189,7 @@ impl State {
                 if let Some(p) = &me.photo_path {
                     self.media.images.request(p.clone(), true);
                 } else if let Some(fid) = me.photo_file_id {
-                    self.request_file(fid, 4);
+                    self.request_file(fid, 28);
                 }
                 if !self.settings.name_loaded {
                     self.settings.first_input = TextEdit::new(me.first_name.clone());
@@ -1260,7 +1308,7 @@ impl State {
                     && p.exists()
                 {
                     self.media.default_wallpaper_path = Some(p.clone());
-                    self.media.images.request(p, false);
+                    self.media.images.request_pinned(p);
                 } else {
                     self.request_file(file_id, 6);
                 }
@@ -1291,15 +1339,8 @@ impl State {
                 self.media.default_wallpaper_rgb = Some(rgb);
             }
             TdEvent::InstalledBackgrounds(list) => {
-                for bg in &list {
-                    if let Some(fid) = bg.file_id
-                        && bg.path.as_ref().is_none_or(|p| !p.exists())
-                    {
-                        self.request_file(fid, 4);
-                    } else if let Some(p) = &bg.path {
-                        self.media.images.request(p.clone(), false);
-                    }
-                }
+                // Keep metadata only; do not eagerly download/decode every installed
+                // wallpaper on startup (evicts active wallpapers & stalls decoding).
                 self.media.installed_backgrounds = list;
             }
             TdEvent::CustomEmojiStickers(items) => {
@@ -1326,7 +1367,7 @@ impl State {
                     && p.exists()
                 {
                     self.media.chat_wallpaper_paths.insert(chat_id, p.clone());
-                    self.media.images.request(p, false);
+                    self.media.images.request_pinned(p);
                 } else {
                     self.request_file(file_id, 8);
                 }

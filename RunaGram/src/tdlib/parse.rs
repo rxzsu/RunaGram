@@ -179,6 +179,7 @@ pub(super) fn extract_message_text(msg: &Value) -> String {
                     .map(String::from)
             })
             .unwrap_or_else(|| "Аудио".into()),
+        Some("messageVideoNote") => String::new(),
         Some("messageTonWalletTransfer") => String::new(),
         Some("messageChatSetMessageAutoDeleteTime") => {
             let secs = content
@@ -205,6 +206,14 @@ pub(super) fn extract_message_text(msg: &Value) -> String {
             "Группа создана".to_string()
         }
         Some("messageChatJoinByLink") => "Присоединился(лась) по ссылке".to_string(),
+        Some("messageChatJoinByRequest") => "Вступил(а) по заявке".to_string(),
+        Some("messagePoll") => content
+            .get("poll")
+            .and_then(|p| p.get("question"))
+            .and_then(|q| q.get("text"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Опрос")
+            .to_string(),
         Some("messageChatAddMembers") => "Добавлен(ы) участник(и)".to_string(),
         Some("messageChatChangePhoto") => "Фото чата обновлено".to_string(),
         Some("messageDice") => {
@@ -558,6 +567,26 @@ pub(super) fn extract_message_media(
                 .map(extract_td_file)
                 .unwrap_or((None, None, None));
             (fid, path, Some("voice".to_string()), None, size, duration)
+        }
+        Some("messageVideoNote") => {
+            let vn = content.get("video_note");
+            let duration = vn
+                .and_then(|v| v.get("duration"))
+                .and_then(|v| v.as_i64())
+                .map(|d| d as i32);
+            let (fid, path, size) = vn
+                .and_then(|v| v.get("thumbnail"))
+                .and_then(|t| t.get("file"))
+                .map(extract_td_file)
+                .unwrap_or((None, None, None));
+            (
+                fid,
+                path,
+                Some("video_note".to_string()),
+                None,
+                size,
+                duration,
+            )
         }
         _ => (None, None, None, None, None, None),
     }
@@ -1024,6 +1053,23 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         .get("via_bot_user_id")
         .and_then(|v| v.as_i64())
         .unwrap_or(0);
+    let is_content_opened = if is_outgoing {
+        true
+    } else {
+        match media_kind.as_deref() {
+            Some("voice") => msg
+                .get("content")
+                .and_then(|c| c.get("is_listened"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
+            Some("video_note") => msg
+                .get("content")
+                .and_then(|c| c.get("is_viewed"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
+            _ => true,
+        }
+    };
     Some(ChatMessage {
         video_file_id,
         video_path,
@@ -1070,6 +1116,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         has_spoiler,
         self_destruct_seconds,
         via_bot_user_id,
+        is_content_opened,
     })
 }
 

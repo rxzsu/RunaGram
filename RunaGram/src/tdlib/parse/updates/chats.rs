@@ -189,6 +189,10 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .get("has_scheduled_messages")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
+                let accent_color_id = chat
+                    .get("accent_color_id")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(-1) as i32;
                 let is_archived = positions_arr.is_some_and(|arr| {
                     arr.iter().any(|pos| {
                         pos.get("list")
@@ -219,6 +223,7 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         is_archived,
                         draft_text,
                         has_scheduled_messages,
+                        accent_color_id,
                         id,
                         user_id,
                         supergroup_id,
@@ -268,30 +273,45 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 let list_type = list
                     .and_then(|l| l.get("@type"))
                     .and_then(|t| t.as_str());
-                let folder_id = match list_type {
-                    Some("chatListMain") => Some(None),
-                    Some("chatListFolder") => list
-                        .and_then(|l| l.get("chat_folder_id"))
-                        .and_then(|v| v.as_i64())
-                        .map(|n| Some(n as i32)),
-                    _ => None,
-                };
-                if let Some(folder_id) = folder_id {
-                    let order = pos
-                        .get("order")
-                        .and_then(|o| o.as_str())
-                        .and_then(|s| s.parse::<i64>().ok())
-                        .unwrap_or(0);
-                    let is_pinned = pos
-                        .get("is_pinned")
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(false);
-                    events.push(TdEvent::ChatPosition {
-                        chat_id,
-                        folder_id,
-                        order,
-                        is_pinned,
-                    });
+                let order = pos
+                    .get("order")
+                    .and_then(|o| o.as_str())
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .unwrap_or(0);
+                let is_pinned = pos
+                    .get("is_pinned")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                match list_type {
+                    Some("chatListArchive") => {
+                        events.push(TdEvent::ChatArchiveChanged {
+                            chat_id,
+                            is_archived: order != 0,
+                        });
+                    }
+                    Some("chatListMain") => {
+                        events.push(TdEvent::ChatPosition {
+                            chat_id,
+                            folder_id: None,
+                            order,
+                            is_pinned,
+                        });
+                    }
+                    Some("chatListFolder") => {
+                        if let Some(fid) = list
+                            .and_then(|l| l.get("chat_folder_id"))
+                            .and_then(|v| v.as_i64())
+                            .map(|n| n as i32)
+                        {
+                            events.push(TdEvent::ChatPosition {
+                                chat_id,
+                                folder_id: Some(fid),
+                                order,
+                                is_pinned,
+                            });
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -342,30 +362,42 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 if let Some(arr) = positions_arr {
                     for pos in arr {
                         let list = pos.get("list");
-                        if list
-                            .and_then(|l| l.get("@type"))
-                            .and_then(|t| t.as_str())
-                            == Some("chatListFolder")
-                            && let Some(fid) = list
-                                .and_then(|l| l.get("chat_folder_id"))
-                                .and_then(|v| v.as_i64())
-                                .map(|n| n as i32)
-                        {
-                            let f_order = pos
-                                .get("order")
-                                .and_then(|o| o.as_str())
-                                .and_then(|s| s.parse::<i64>().ok())
-                                .unwrap_or(0);
-                            let f_pinned = pos
-                                .get("is_pinned")
-                                .and_then(|v| v.as_bool())
-                                .unwrap_or(false);
-                            events.push(TdEvent::ChatPosition {
-                                chat_id,
-                                folder_id: Some(fid),
-                                order: f_order,
-                                is_pinned: f_pinned,
-                            });
+                        match list.and_then(|l| l.get("@type")).and_then(|t| t.as_str()) {
+                            Some("chatListArchive") => {
+                                let a_order = pos
+                                    .get("order")
+                                    .and_then(|o| o.as_str())
+                                    .and_then(|s| s.parse::<i64>().ok())
+                                    .unwrap_or(0);
+                                events.push(TdEvent::ChatArchiveChanged {
+                                    chat_id,
+                                    is_archived: a_order != 0,
+                                });
+                            }
+                            Some("chatListFolder") => {
+                                if let Some(fid) = list
+                                    .and_then(|l| l.get("chat_folder_id"))
+                                    .and_then(|v| v.as_i64())
+                                    .map(|n| n as i32)
+                                {
+                                    let f_order = pos
+                                        .get("order")
+                                        .and_then(|o| o.as_str())
+                                        .and_then(|s| s.parse::<i64>().ok())
+                                        .unwrap_or(0);
+                                    let f_pinned = pos
+                                        .get("is_pinned")
+                                        .and_then(|v| v.as_bool())
+                                        .unwrap_or(false);
+                                    events.push(TdEvent::ChatPosition {
+                                        chat_id,
+                                        folder_id: Some(fid),
+                                        order: f_order,
+                                        is_pinned: f_pinned,
+                                    });
+                                }
+                            }
+                            _ => {}
                         }
                     }
                 }

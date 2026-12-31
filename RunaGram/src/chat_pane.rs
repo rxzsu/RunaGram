@@ -27,9 +27,13 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .chats
         .get(&chat_id)
         .and_then(|c| c.user_id)
-        .and_then(|uid| s.profile.user_statuses.get(&uid))
-        .is_some_and(|st| st == "онлайн" || st == "в сети")
-        || s.chat.chat_actions.contains_key(&chat_id);
+        .is_some_and(|uid| {
+            let st = s.profile.user_statuses.get(&uid).map(String::as_str);
+            if st == Some("бот") {
+                return false;
+            }
+            matches!(st, Some("онлайн" | "в сети")) || s.chat.chat_actions.contains_key(&chat_id)
+        });
     let header_avatar = if let Some(chat) = s.sidebar.chats.get(&chat_id) {
         let base = if let Some(path) = &chat.photo_path
             && let Some(decoded) = s.media.images.get(path, true)
@@ -48,7 +52,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 .to_string();
             el().size(34.0, 34.0)
                 .radius(17.0)
-                .fill(tg_blue())
+                .fill(crate::sidebar::peer_avatar_color(chat.id, chat.accent_color_id))
                 .center()
                 .child(text(initial).font(type_::LABEL).color(Color::WHITE))
         };
@@ -2380,7 +2384,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .min_h(0.0)
         .fill(base_bg)
         .transition(Transition::opacity())
-        .motion(motion::SNAPPY);
+        .motion(motion::INSTANT);
     if let Some(wp) = wallpaper_layer {
         pane_el = pane_el.child(wp).child(
             el().absolute(0.0, 0.0)

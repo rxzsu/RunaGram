@@ -73,19 +73,19 @@ impl Default for AppPrefs {
 impl AppPrefs {
     pub fn chat_row_height(&self) -> f32 {
         match self.chat_density {
-            0 => 46.0,
-            1 => 58.0,
-            2 => 68.0,
-            _ => 78.0,
+            0 => 50.0,
+            1 => 64.0,
+            2 => 72.0,
+            _ => 82.0,
         }
     }
 
     pub fn chat_avatar_size(&self) -> f32 {
         match self.chat_density {
-            0 => 32.0,
-            1 => 40.0,
-            2 => 44.0,
-            _ => 48.0,
+            0 => 36.0,
+            1 => 46.0,
+            2 => 50.0,
+            _ => 54.0,
         }
     }
 

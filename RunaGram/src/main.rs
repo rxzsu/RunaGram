@@ -162,6 +162,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(path) = &s.media.lightbox_path {
         body_stack = body_stack.child(overlays::photo_lightbox(s, path));
     }
+    if let Some(av_modal) = overlays::avatar_viewer_modal(s) {
+        body_stack = body_stack.child(av_modal);
+    }
     if s.profile.open
         && let Some(chat_id) = s.chat.selected_chat
         && let Some(idx) = s.profile.selected_gift

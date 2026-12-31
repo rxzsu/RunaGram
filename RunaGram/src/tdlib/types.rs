@@ -245,6 +245,12 @@ pub struct ChatSummary {
     pub draft_text: String,
     #[serde(default)]
     pub has_scheduled_messages: bool,
+    #[serde(default = "default_accent_color_id")]
+    pub accent_color_id: i32,
+}
+
+fn default_accent_color_id() -> i32 {
+    -1
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -813,6 +819,7 @@ pub struct ChatMessage {
     pub has_spoiler: bool,
     pub self_destruct_seconds: i32,
     pub via_bot_user_id: i64,
+    pub is_content_opened: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1020,6 +1027,17 @@ pub struct ForumTopicItem {
 }
 
 #[derive(Debug, Clone)]
+pub struct ProfilePhotoItem {
+    pub id: i64,
+    pub added_date: i32,
+    pub photo_file_id: Option<i32>,
+    pub photo_path: Option<PathBuf>,
+    pub video_file_id: Option<i32>,
+    pub video_path: Option<PathBuf>,
+    pub is_emoji_sticker: bool,
+}
+
+#[derive(Debug, Clone)]
 pub enum TdEvent {
     AuthState(AuthStateEvent),
     ConnectionState(ConnectionStatus),
@@ -1127,6 +1145,10 @@ pub enum TdEvent {
         owner_chat_id: i64,
         total_count: i32,
         gifts: Vec<GiftItem>,
+    },
+    UserProfilePhotos {
+        user_id: i64,
+        photos: Vec<ProfilePhotoItem>,
     },
     ProfileTabMessages {
         chat_id: i64,

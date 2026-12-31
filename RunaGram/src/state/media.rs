@@ -51,6 +51,19 @@ fn clip_time_secs(p: &rune::AudioClipPlayer) -> f64 {
 
 impl State {
     pub fn toggle_voice_note(&mut self, chat_id: i64, msg_id: i64) {
+        let mut mark_opened = false;
+        if let Some(list) = self.chat.messages.get_mut(&chat_id)
+            && let Some(m) = list.iter_mut().find(|m| m.id == msg_id)
+            && !m.is_content_opened
+        {
+            m.is_content_opened = true;
+            mark_opened = true;
+        }
+        if mark_opened
+            && let Some(td) = &self.td
+        {
+            td.open_message_content(chat_id, msg_id);
+        }
         let info = self
             .chat
             .messages
@@ -363,9 +376,13 @@ impl State {
         if self.media.inline_videos.contains_key(&msg_id) || !path.exists() {
             return;
         }
-        const MAX_INLINE_VIDEOS: usize = 4;
+        const MAX_INLINE_VIDEOS: usize = 3;
         if self.media.inline_videos.len() >= MAX_INLINE_VIDEOS
-            && let Some(&old_id) = self.media.inline_videos.keys().next()
+            && let Some(&old_id) = self
+                .media
+                .inline_videos
+                .keys()
+                .find(|&&k| Some(k) != self.media.expanded_video_note)
             && let Some(old_p) = self.media.inline_videos.remove(&old_id)
         {
             old_p.pause();
@@ -380,8 +397,55 @@ impl State {
         self.media.inline_videos.insert(msg_id, p);
     }
 
+    pub fn toggle_video_note_expand(&mut self, chat_id: i64, msg_id: i64, path: Option<PathBuf>) {
+        let mut mark_opened = false;
+        if let Some(list) = self.chat.messages.get_mut(&chat_id)
+            && let Some(m) = list.iter_mut().find(|m| m.id == msg_id)
+            && !m.is_content_opened
+        {
+            m.is_content_opened = true;
+            mark_opened = true;
+        }
+        if mark_opened
+            && let Some(td) = &self.td
+        {
+            td.open_message_content(chat_id, msg_id);
+        }
+        if self.media.expanded_video_note == Some(msg_id) {
+            self.media.expanded_video_note = None;
+            if let Some(p) = self.media.inline_videos.get(&msg_id) {
+                p.set_muted(true);
+            }
+            return;
+        }
+        if let Some(prev) = self.media.expanded_video_note.take()
+            && let Some(old_p) = self.media.inline_videos.get(&prev)
+        {
+            old_p.set_muted(true);
+        }
+        if let Some(p) = path
+            && p.exists()
+        {
+            self.ensure_inline_video(msg_id, &p);
+        } else if let Some(fid) = self
+            .chat
+            .messages
+            .get(&chat_id)
+            .and_then(|list| list.iter().find(|m| m.id == msg_id))
+            .and_then(|m| m.video_file_id)
+        {
+            self.request_file(fid, 28);
+        }
+        self.media.expanded_video_note = Some(msg_id);
+        if let Some(p) = self.media.inline_videos.get(&msg_id) {
+            p.set_muted(false);
+            p.play();
+        }
+    }
+
     pub fn sync_inline_videos_for_chat(&mut self, chat_id: i64) {
-        const MAX_INLINE_VIDEOS: usize = 4;
+        const MAX_INLINE_VIDEOS: usize = 3;
+        let mut to_download: Vec<i32> = Vec::new();
         let candidates: Vec<(i64, std::path::PathBuf)> = self
             .chat
             .messages
@@ -396,10 +460,17 @@ impl State {
                         )
                     })
                     .filter_map(|m| {
-                        let p = m.video_path.as_ref()?;
-                        if p.exists() {
+                        if let Some(p) = m.video_path.as_ref()
+                            && p.exists()
+                        {
                             Some((m.id, p.clone()))
                         } else {
+                            if m.media_kind.as_deref() == Some("video_note")
+                                && let Some(fid) = m.video_file_id
+                                && to_download.len() < MAX_INLINE_VIDEOS
+                            {
+                                to_download.push(fid);
+                            }
                             None
                         }
                     })
@@ -407,6 +478,9 @@ impl State {
                     .collect()
             })
             .unwrap_or_default();
+        for fid in to_download {
+            self.request_file(fid, 22);
+        }
         for (mid, path) in candidates {
             self.ensure_inline_video(mid, &path);
         }
@@ -664,13 +738,12 @@ impl State {
                 self.media.inline_tick_at = None;
                 return (false, false);
             }
-            // Inline video frames are presented by the native surface itself; only the
-            // remaining-time badge needs a view refresh, about once a second.
+            // Refresh inline progress ring smoothly (~30 fps) while a video note plays.
             let now = std::time::Instant::now();
             let tick = self
                 .media
                 .inline_tick_at
-                .is_none_or(|t| now.duration_since(t) >= std::time::Duration::from_secs(1));
+                .is_none_or(|t| now.duration_since(t) >= std::time::Duration::from_millis(33));
             if tick {
                 self.media.inline_tick_at = Some(now);
                 return (true, true);

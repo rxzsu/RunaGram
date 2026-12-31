@@ -489,6 +489,7 @@ impl State {
             has_spoiler: false,
             self_destruct_seconds: 0,
             via_bot_user_id: 0,
+            is_content_opened: true,
             });
             if album_paths.is_none()
                 && let Some(td) = &self.td
@@ -616,6 +617,7 @@ impl State {
             has_spoiler: false,
             self_destruct_seconds: 0,
             via_bot_user_id: 0,
+            is_content_opened: true,
             });
             let max_order = self
                 .sidebar
@@ -742,6 +744,7 @@ impl State {
             has_spoiler: false,
             self_destruct_seconds: 0,
             via_bot_user_id: 0,
+            is_content_opened: true,
         });
         if let Some(td) = &self.td {
             td.send_thread_message(c_id, t_id, &body);
@@ -1313,9 +1316,10 @@ impl State {
                 }
                 crate::updater::UpdaterEvent::UpdateAvailable(plan) => {
                     self.settings.updater.checking = false;
-                    self.settings.updater.status =
-                        format!("Доступно обновление v{}", plan.manifest.version);
+                    let ver = plan.manifest.version.clone();
+                    self.settings.updater.status = format!("Доступно обновление v{ver}");
                     self.settings.updater.plan = Some(plan);
+                    self.toast(format!("Доступно обновление v{ver} — Настройки → О программе"));
                 }
                 crate::updater::UpdaterEvent::Progress {
                     stage,
@@ -1480,6 +1484,114 @@ impl State {
         let next = (cur + delta).rem_euclid(len as isize) as usize;
         self.profile.premium_showcase_idx = next;
         self.sync_premium_showcase_player();
+    }
+
+    pub fn open_avatar_viewer(&mut self, chat_id: i64, user_id: Option<i64>) {
+        if let Some(mut old) = self.profile.avatar_viewer.take()
+            && let Some((_, p)) = old.video_player.take()
+        {
+            p.pause();
+        }
+        if let Some(p) = self
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .and_then(|c| c.photo_path.clone())
+        {
+            self.media.images.request_pinned(p);
+        }
+        self.profile.avatar_viewer = Some(crate::state::AvatarViewerState {
+            chat_id,
+            user_id,
+            index: 0,
+            video_player: None,
+        });
+        if let Some(uid) = user_id
+            && let Some(td) = &self.td
+        {
+            td.get_user_profile_photos(uid, 0, 20);
+        }
+        self.sync_avatar_viewer_player();
+    }
+
+    pub fn close_avatar_viewer(&mut self) {
+        if let Some(mut old) = self.profile.avatar_viewer.take()
+            && let Some((_, p)) = old.video_player.take()
+        {
+            p.pause();
+        }
+    }
+
+    pub fn step_avatar_viewer(&mut self, delta: isize) {
+        let Some(v) = &mut self.profile.avatar_viewer else {
+            return;
+        };
+        let len = v
+            .user_id
+            .and_then(|uid| self.profile.profile_photos.get(&uid))
+            .map_or(0, Vec::len);
+        if len <= 1 {
+            return;
+        }
+        let next = (v.index as isize + delta).clamp(0, len as isize - 1) as usize;
+        if next != v.index {
+            v.index = next;
+            self.sync_avatar_viewer_player();
+        }
+    }
+
+    pub fn set_avatar_viewer_index(&mut self, idx: usize) {
+        let Some(v) = &mut self.profile.avatar_viewer else {
+            return;
+        };
+        let len = v
+            .user_id
+            .and_then(|uid| self.profile.profile_photos.get(&uid))
+            .map_or(0, Vec::len);
+        if idx < len && idx != v.index {
+            v.index = idx;
+            self.sync_avatar_viewer_player();
+        }
+    }
+
+    pub fn sync_avatar_viewer_player(&mut self) {
+        let (uid, idx) = match &self.profile.avatar_viewer {
+            Some(v) => (v.user_id, v.index),
+            None => return,
+        };
+        let vpath = uid
+            .and_then(|u| self.profile.profile_photos.get(&u))
+            .and_then(|list| list.get(idx))
+            .and_then(|item| item.video_path.clone());
+        let Some(v) = &mut self.profile.avatar_viewer else {
+            return;
+        };
+        match vpath {
+            Some(p) => {
+                if v.video_player
+                    .as_ref()
+                    .is_some_and(|(cur_p, _)| cur_p == &p)
+                {
+                    return;
+                }
+                if let Some((_, old)) = v.video_player.take() {
+                    old.pause();
+                }
+                let player = rune::Player::file(&p);
+                player.set_muted(true);
+                player.set_looping(true);
+                if let Some(w) = self.td_waker.clone() {
+                    player.set_waker(w);
+                }
+                player.play();
+                v.video_player = Some((p, player));
+            }
+            None => {
+                if let Some((_, old)) = v.video_player.take() {
+                    old.pause();
+                }
+            }
+        }
     }
 
     pub fn sync_premium_showcase_player(&mut self) {

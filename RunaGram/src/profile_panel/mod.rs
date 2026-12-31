@@ -1,5 +1,5 @@
 use crate::format;
-use crate::sidebar::with_online_dot;
+use crate::sidebar::{peer_avatar_color, with_online_dot};
 use crate::state::{State, tg_blue};
 use crate::tdlib::{ChatMessage, GiftItem, GroupMeta, ProfileTab};
 use rune::tok::{Theme, motion, type_};
@@ -9,6 +9,34 @@ use rune::{
 };
 
 pub use self::icons::gram_gem_icon;
+
+fn page_bg() -> Color {
+    Color::srgb_u8(0x12, 0x14, 0x1A)
+}
+fn hero_bg() -> Color {
+    Color::srgb_u8(0x1A, 0x1D, 0x25)
+}
+fn card_bg() -> Color {
+    Color::srgb_u8(0x1A, 0x1D, 0x25)
+}
+fn card_hover() -> Color {
+    Color::srgb_u8(0x22, 0x26, 0x31)
+}
+fn menu_bg() -> Color {
+    Color::srgb_u8(0x1E, 0x21, 0x2B)
+}
+fn hairline_color() -> Color {
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A)
+}
+fn row_divider_color() -> Color {
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07)
+}
+fn tile_bg() -> Color {
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07)
+}
+fn tile_hover() -> Color {
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E)
+}
 
 pub fn status_emoji_el(
     s: &State,
@@ -39,7 +67,6 @@ pub fn status_emoji_el(
                 );
             }
         }
-        // User has a custom/NFT emoji status; do not fall back to the generic Premium star.
         return None;
     }
     if let Some(uid) = user_id
@@ -58,10 +85,272 @@ pub fn status_emoji_el(
     None
 }
 
+fn action_tile<F: Fn(&mut State) + 'static>(
+    key: &'static str,
+    label: &'static str,
+    icon: El,
+    t: Theme,
+    active: bool,
+    on_press: F,
+) -> El {
+    col()
+        .key(key)
+        .role("button")
+        .label(label)
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .h(54.0)
+        .gap(4.0)
+        .radius(10.0)
+        .continuous_corners()
+        .fill(if active {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12)
+        } else {
+            tile_bg()
+        })
+        .border(1.0, hairline_color())
+        .hover(tile_hover())
+        .press_scale(0.97)
+        .motion(motion::SNAPPY)
+        .center()
+        .on_press(on_press)
+        .child(icon)
+        .child(
+            text(label.to_string())
+                .font(TextStyle::new(11.5, 500.0))
+                .color(if active { t.text } else { t.text_secondary })
+                .truncate(),
+        )
+}
+
+fn info_card_row(
+    key: &'static str,
+    label: &str,
+    value: &str,
+    icon: El,
+    t: Theme,
+    accent: bool,
+) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .min_w(0.0)
+        .px(16.0)
+        .py(12.0)
+        .gap(16.0)
+        .radius(10.0)
+        .fill(card_bg())
+        .border(1.0, hairline_color())
+        .center_y()
+        .child(el().size(22.0, 22.0).center().child(icon))
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text(value.to_string())
+                        .font(TextStyle::new(14.0, 500.0))
+                        .color(if accent { tg_blue() } else { t.text })
+                        .w_full()
+                        .wrap(),
+                )
+                .child(
+                    text(label.to_string())
+                        .font(TextStyle::new(12.0, 400.0))
+                        .color(t.text_secondary),
+                ),
+        )
+}
+
+fn bio_card_row(key: &'static str, label: &str, value: &str, icon: El, t: Theme) -> El {
+    let mut lines_col = col().w_full().min_w(0.0).gap(2.0);
+    for (li, line) in value.split('\n').enumerate() {
+        let mut flow = row().w_full().gap(4.0).flex_wrap().center_y();
+        let mut buf = String::new();
+        let flush = |flow: El, buf: &mut String| {
+            if !buf.is_empty() {
+                let s = std::mem::take(buf);
+                flow.child(text(s).font(TextStyle::new(14.0, 500.0)).color(t.text))
+            } else {
+                flow
+            }
+        };
+        for (ti, tok) in line.split(' ').enumerate() {
+            if tok.is_empty() {
+                continue;
+            }
+            let stripped = tok.trim_end_matches([',', '.', ';', ':', ')', ']']);
+            let trail = &tok[stripped.len()..];
+            if stripped.starts_with('@')
+                && stripped.len() > 2
+                && stripped[1..]
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                flow = flush(flow, &mut buf);
+                let uname = stripped.to_string();
+                let uname_click = uname.clone();
+                flow = flow.child(
+                    el().key(format!("bio-m-{li}-{ti}-{uname}"))
+                        .role("button")
+                        .label(format!("Открыть профиль {uname}"))
+                        .hover(tg_blue().alpha(0.18))
+                        .radius(4.0)
+                        .on_press(move |s: &mut State| {
+                            s.open_profile_by_username(&uname_click);
+                        })
+                        .child(text(uname).font(TextStyle::new(14.0, 500.0)).color(tg_blue())),
+                );
+                if !trail.is_empty() {
+                    flow = flow.child(
+                        text(trail.to_string())
+                            .font(TextStyle::new(14.0, 500.0))
+                            .color(t.text),
+                    );
+                }
+            } else {
+                if !buf.is_empty() {
+                    buf.push(' ');
+                }
+                buf.push_str(tok);
+            }
+        }
+        flow = flush(flow, &mut buf);
+        lines_col = lines_col.child(flow);
+    }
+    row()
+        .key(key)
+        .w_full()
+        .min_w(0.0)
+        .px(16.0)
+        .py(12.0)
+        .gap(16.0)
+        .radius(10.0)
+        .fill(card_bg())
+        .border(1.0, hairline_color())
+        .center_y()
+        .child(el().size(22.0, 22.0).center().child(icon))
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(2.0)
+                .child(lines_col)
+                .child(
+                    text(label.to_string())
+                        .font(TextStyle::new(12.0, 400.0))
+                        .color(t.text_secondary),
+                ),
+        )
+}
+
+fn menu_divider() -> El {
+    el().w_full()
+        .h(1.0)
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+}
+
+#[allow(clippy::type_complexity)]
+fn menu_item_row(
+    key: &'static str,
+    icon: &'static str,
+    label: String,
+    color: Color,
+    trailing: Option<&'static str>,
+    on_press: Box<dyn Fn(&mut State, &mut rune::Tx)>,
+) -> El {
+    let mut r = row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .w_full()
+        .h(36.0)
+        .px(12.0)
+        .gap(10.0)
+        .justify_between()
+        .center_y()
+        .radius(8.0)
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0B))
+        .press_scale(0.99)
+        .motion(motion::SNAPPY)
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+            s.profile.more_menu_open = false;
+            on_press(s, tx);
+        })
+        .child(
+            row()
+                .gap(10.0)
+                .center_y()
+                .child(
+                    el().size(18.0, 18.0).center().child(
+                        text(icon)
+                            .font(TextStyle::new(13.0, 500.0))
+                            .color(color),
+                    ),
+                )
+                .child(text(label).font(TextStyle::new(13.5, 500.0)).color(color)),
+        );
+    if let Some(ch) = trailing {
+        r = r.child(
+            text(ch)
+                .font(TextStyle::new(15.0, 500.0))
+                .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x45)),
+        );
+    }
+    r
+}
+
 pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     let chat = s.sidebar.chats.get(&chat_id)?;
+    let group_info = s.profile.group_full_profiles.get(&chat_id);
+    let user_full = chat
+        .user_id
+        .and_then(|uid| s.profile.user_full_profiles.get(&uid));
+    let identity = chat
+        .user_id
+        .and_then(|uid| s.profile.user_identities.get(&uid));
+    let group_meta = s.profile.group_meta.get(&chat_id);
+    let is_group = chat.user_id.is_none();
+
+    let status_text = if let Some(uid) = chat.user_id {
+        s.profile
+            .user_statuses
+            .get(&uid)
+            .cloned()
+            .unwrap_or_else(|| "был(а) недавно".into())
+    } else {
+        let is_channel = chat.is_channel || group_meta.is_some_and(|m| m.is_channel);
+        let is_forum = chat.is_forum || group_meta.is_some_and(|m| m.is_forum);
+        let count = group_info.map(|g| g.member_count).unwrap_or(0);
+        if is_channel {
+            if count > 0 {
+                format!("{} подписчиков", format_spaced_int(count))
+            } else {
+                "Канал".into()
+            }
+        } else if count > 0 {
+            format!("{} участников", format_spaced_int(count))
+        } else if is_forum {
+            "Форум".into()
+        } else {
+            "Группа".into()
+        }
+    };
+
+    let is_online = chat.user_id.is_some_and(|uid| {
+        let st = s.profile.user_statuses.get(&uid).map(String::as_str);
+        if st == Some("бот") {
+            return false;
+        }
+        matches!(st, Some("онлайн" | "в сети")) || s.chat.chat_actions.contains_key(&chat_id)
+    });
+
     let avatar_size = 112.0;
-    let avatar_el = if let Some(path) = &chat.photo_path
+    let avatar_base = if let Some(path) = &chat.photo_path
         && let Some(decoded) = s.media.images.get(path, true)
     {
         el().size(avatar_size, avatar_size)
@@ -78,59 +367,22 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             .to_string();
         el().size(avatar_size, avatar_size)
             .radius(avatar_size * 0.5)
-            .fill(tg_blue())
+            .fill(peer_avatar_color(chat.id, chat.accent_color_id))
             .center()
             .child(text(initial).font(type_::TITLE).color(Color::WHITE))
     };
-
-    let group_info = s.profile.group_full_profiles.get(&chat_id);
-    let user_full = chat
-        .user_id
-        .and_then(|uid| s.profile.user_full_profiles.get(&uid));
-    let identity = chat
-        .user_id
-        .and_then(|uid| s.profile.user_identities.get(&uid));
-
-    let status_text = if let Some(uid) = chat.user_id {
-        s.profile.user_statuses
-            .get(&uid)
-            .cloned()
-            .unwrap_or_else(|| "был(а) недавно".into())
-    } else {
-        let gm = s.profile.group_meta.get(&chat_id);
-        let is_channel = chat.is_channel || gm.is_some_and(|m| m.is_channel);
-        let is_forum = chat.is_forum || gm.is_some_and(|m| m.is_forum);
-        let count = group_info.map(|g| g.member_count).unwrap_or(0);
-        if is_channel {
-            if count > 0 {
-                format!("Канал · {count} подписчиков")
-            } else {
-                "Канал".into()
-            }
-        } else if is_forum {
-            if count > 0 {
-                format!("Форум · {count} участников")
-            } else {
-                "Форум".into()
-            }
-        } else if count > 0 {
-            format!("Группа · {count} участников")
-        } else {
-            "Группа".into()
-        }
-    };
-    let is_online = status_text == "онлайн"
-        || status_text == "в сети"
-        || s.chat.chat_actions.contains_key(&chat_id);
-    let hero_bg = Color::srgb_u8(0x1C, 0x1E, 0x24);
-    let page_bg = Color::srgb_u8(0x13, 0x15, 0x1B);
-    let card_bg = Color::srgb_u8(0x1C, 0x1E, 0x24);
-    let status_bg_grad = chat
-        .user_id
-        .and_then(|uid| s.profile.user_emoji_status_bg.get(&uid).copied());
-
-    let avatar_el = with_online_dot(avatar_el, avatar_size, is_online, hero_bg);
-    let avatar_stage = avatar_with_orbit_gifts(s, t, chat_id, avatar_el, avatar_size);
+    let avatar_el = with_online_dot(avatar_base, avatar_size, is_online, hero_bg());
+    let av_uid = chat.user_id;
+    let avatar_stage = el()
+        .key("profile-avatar-open")
+        .role("button")
+        .label("Открыть аватарку")
+        .press_scale(0.97)
+        .motion(motion::INSTANT)
+        .on_press(move |s: &mut State| {
+            s.open_avatar_viewer(chat_id, av_uid);
+        })
+        .child(avatar_with_orbit_gifts(s, t, chat_id, avatar_el, avatar_size));
 
     let bio = user_full
         .map(|u| u.bio.as_str())
@@ -142,7 +394,6 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         })
         .or_else(|| group_info.map(|g| g.description.as_str()).filter(|b| !b.is_empty()))
         .unwrap_or("");
-    let group_meta = s.profile.group_meta.get(&chat_id);
     let username = if chat.user_id.is_some() {
         identity.map(|i| i.0.as_str()).unwrap_or("")
     } else {
@@ -150,14 +401,53 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     };
     let phone = identity.map(|i| i.1.as_str()).unwrap_or("");
     let birthdate = user_full.map(|u| u.birthdate.as_str()).unwrap_or("");
-
     let muted = chat.notif.muted();
-    let is_group = chat.user_id.is_none();
-    let mut header_actions = row()
+
+    // ── Rating shield + status line ──
+    let rating_level = user_full
+        .and_then(|u| u.rating.as_ref())
+        .map(|r| r.level)
+        .filter(|&l| l > 0);
+    let mut status_row = row().gap(6.0).center_y();
+    if let Some(lvl) = rating_level {
+        status_row = status_row.child(
+            el().key("profile-rating-badge")
+                .role("button")
+                .label(format!("Рейтинг уровень {lvl}"))
+                .h(18.0)
+                .px(6.0)
+                .radius(5.0)
+                .fill(tg_blue().alpha(0.32))
+                .hover(tg_blue().alpha(0.42))
+                .press_scale(0.94)
+                .motion(motion::SNAPPY)
+                .center()
+                .on_press(|s: &mut State| {
+                    s.profile.rating_modal_open = true;
+                    s.profile.rating_show_pending = false;
+                })
+                .child(
+                    text(lvl.to_string())
+                        .font(TextStyle::new(10.5, 700.0))
+                        .color(Color::srgb_u8(0xD8, 0xEE, 0xFF)),
+                ),
+        );
+    }
+    status_row = status_row.child(
+        text(status_text)
+            .font(TextStyle::new(12.5, 500.0))
+            .color(if is_online {
+                tg_blue()
+            } else {
+                t.text_secondary
+            }),
+    );
+
+    // ── Full-width 5-button action bar ──
+    let mut action_bar = row()
         .w_full()
-        .max_w(820.0)
         .gap(8.0)
-        .child(action_btn(
+        .child(action_tile(
             "profile-act-chat",
             "Открыть чат",
             chat_icon(t.text),
@@ -165,7 +455,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             false,
             |s: &mut State| s.profile.open = false,
         ))
-        .child(action_btn(
+        .child(action_tile(
             "profile-act-search",
             "Поиск",
             search_icon(t.text),
@@ -175,19 +465,11 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                 s.profile.open = false;
                 s.chat.chat_search_open = true;
             },
-        ))
-        .child(action_btn(
-            "profile-act-mute",
-            if muted { "Вкл. звук" } else { "Убрать звук" },
-            bell_icon(if !muted { t.text } else { t.text_secondary }),
-            t,
-            false,
-            move |s: &mut State| s.toggle_chat_notif_mute(chat_id),
         ));
     if is_group {
         let is_member = group_meta.map(GroupMeta::is_member).unwrap_or(true);
         if let Some(linked) = group_info.and_then(|g| g.linked_chat_id) {
-            header_actions = header_actions.child(action_btn(
+            action_bar = action_bar.child(action_tile(
                 "profile-act-discussion",
                 "Обсуждение",
                 chat_icon(t.text),
@@ -200,26 +482,54 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             .map(|g| g.invite_link.clone())
             .filter(|l| !l.is_empty())
         {
-            header_actions = header_actions.child(action_btn_tx(
-                "profile-act-invite",
-                "Ссылка",
-                at_icon(t.text),
+            action_bar = action_bar.child(
+                col()
+                    .key("profile-act-invite")
+                    .role("button")
+                    .label("Ссылка")
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .h(58.0)
+                    .gap(5.0)
+                    .radius(10.0)
+                    .continuous_corners()
+                    .fill(tile_bg())
+                    .border(1.0, hairline_color())
+                    .hover(tile_hover())
+                    .press_scale(0.97)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                        s.profile.chat_status = "Ссылка скопирована".into();
+                        tx.copy(link.clone());
+                    })
+                    .child(at_icon(t.text))
+                    .child(
+                        text("Ссылка")
+                            .font(TextStyle::new(11.5, 500.0))
+                            .color(t.text_secondary)
+                            .truncate(),
+                    ),
+            );
+        }
+        action_bar = action_bar
+            .child(action_tile(
+                "profile-act-mute",
+                if muted { "Вкл. звук" } else { "Убрать звук" },
+                bell_icon(if muted { t.text_secondary } else { t.text }),
                 t,
                 false,
-                move |s: &mut State, tx: &mut rune::Tx| {
-                    s.profile.chat_status = "Ссылка скопирована".into();
-                    tx.copy(link.clone());
-                },
+                move |s: &mut State| s.toggle_chat_notif_mute(chat_id),
+            ))
+            .child(action_tile(
+                "profile-act-member",
+                if is_member { "Покинуть" } else { "Вступить" },
+                info_icon(if !is_member { tg_blue() } else { t.text }),
+                t,
+                !is_member,
+                move |s: &mut State| s.toggle_chat_membership(chat_id),
             ));
-        }
-        header_actions = header_actions.child(action_btn(
-            "profile-act-member",
-            if is_member { "Покинуть" } else { "Вступить" },
-            info_icon(if !is_member { tg_blue() } else { t.text }),
-            t,
-            false,
-            move |s: &mut State| s.toggle_chat_membership(chat_id),
-        ));
     } else {
         if let Some((btn_label, btn_url)) = user_full
             .and_then(|u| u.bot_menu_button.as_ref())
@@ -231,7 +541,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             } else {
                 btn_label.clone()
             };
-            header_actions = header_actions.child(
+            action_bar = action_bar.child(
                 col()
                     .key("profile-act-webapp")
                     .role("button")
@@ -246,7 +556,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                     .fill(tg_blue().alpha(0.24))
                     .border(1.0, tg_blue().alpha(0.45))
                     .hover(tg_blue().alpha(0.34))
-                    .press_scale(0.96)
+                    .press_scale(0.97)
                     .motion(motion::SNAPPY)
                     .center()
                     .on_press(move |s: &mut State| {
@@ -257,86 +567,46 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                     .child(text("⌘").font(TextStyle::new(16.0, 600.0)).color(Color::WHITE))
                     .child(
                         text(lbl_static)
-                            .font(type_::LABEL)
+                            .font(TextStyle::new(11.5, 500.0))
                             .color(Color::WHITE)
                             .truncate(),
                     ),
             );
         }
-        if !username.is_empty() {
-            let uname_copy = username.to_string();
-            header_actions = header_actions.child(action_btn_tx(
-                "profile-act-copy-uname",
-                "@username",
-                at_icon(t.text),
+        action_bar = action_bar
+            .child(action_tile(
+                "profile-act-gifts",
+                "Подарки",
+                gift_icon(t.text),
                 t,
                 false,
-                move |s: &mut State, tx: &mut rune::Tx| {
-                    s.profile.chat_status = "Имя пользователя скопировано".into();
-                    tx.copy(format!("@{uname_copy}"));
-                },
+                |s: &mut State| s.set_profile_tab(ProfileTab::Gifts),
+            ))
+            .child(action_tile(
+                "profile-act-mute",
+                if muted { "Вкл. звук" } else { "Убрать звук" },
+                bell_icon(if muted { t.text_secondary } else { t.text }),
+                t,
+                false,
+                move |s: &mut State| s.toggle_chat_notif_mute(chat_id),
+            ))
+            .child(action_tile(
+                "profile-act-more",
+                "Ещё",
+                text("⋯").font(TextStyle::new(16.0, 700.0)).color(t.text),
+                t,
+                s.profile.more_menu_open,
+                |s: &mut State| s.profile.more_menu_open = !s.profile.more_menu_open,
             ));
-        }
-        header_actions = header_actions.child(action_btn(
-            "profile-act-gifts",
-            "Подарки",
-            gift_icon(t.text),
-            t,
-            false,
-            |s: &mut State| s.set_profile_tab(ProfileTab::Gifts),
-        ));
-        header_actions = header_actions.child(action_btn(
-            "profile-act-more",
-            "Ещё",
-            text("⋯").font(TextStyle::new(16.0, 700.0)).color(t.text),
-            t,
-            s.profile.more_menu_open,
-            |s: &mut State| s.profile.more_menu_open = !s.profile.more_menu_open,
-        ));
     }
 
-    let rating_level = user_full
-        .and_then(|u| u.rating.as_ref())
-        .map(|r| r.level)
-        .filter(|&l| l > 0);
-    let mut status_row = row().gap(6.0).center_y();
-    if let Some(lvl) = rating_level {
-        status_row = status_row.child(
-            el().key("profile-rating-badge")
-                .role("button")
-                .label(format!("Рейтинг уровень {lvl}"))
-                .h(18.0)
-                .px(6.0)
-                .radius(5.0)
-                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
-                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1E))
-                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x26))
-                .press_scale(0.94)
-                .motion(motion::SNAPPY)
-                .center()
-                .on_press(|s: &mut State| {
-                    s.profile.rating_modal_open = true;
-                    s.profile.rating_show_pending = false;
-                })
-                .child(
-                    text(lvl.to_string())
-                        .font(TextStyle::new(10.0, 700.0))
-                        .color(t.text),
-                ),
-        );
-    }
-    status_row = status_row.child(text(status_text).font(type_::LABEL).color(if is_online {
-        tg_blue()
-    } else {
-        t.text_secondary
-    }));
-
+    // ── Centered pills below action bar (Music & GRAM Balance) ──
     let mut hero_pills = row().gap(8.0).flex_wrap().center();
     let mut has_hero_pills = false;
     if let Some(audio) = user_full.and_then(|u| u.first_audio.as_ref()) {
         has_hero_pills = true;
         let label = match (audio.title.is_empty(), audio.performer.is_empty()) {
-            (false, false) => format!("{} — {}", audio.title, audio.performer),
+            (false, false) => format!("{} - {}", audio.title, audio.performer),
             (false, true) => audio.title.clone(),
             (true, false) => audio.performer.clone(),
             (true, true) => audio.file_name.clone(),
@@ -348,11 +618,11 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                 .role("button")
                 .label(format!("Плейлист: {label}"))
                 .h(26.0)
-                .px(10.0)
+                .px(11.0)
                 .gap(5.0)
                 .radius(13.0)
-                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
-                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x09))
+                .border(1.0, hairline_color())
                 .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
                 .press_scale(0.96)
                 .motion(motion::SNAPPY)
@@ -384,28 +654,22 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                 .role("button")
                 .label(format!("Баланс: {formatted_gram} GRAM"))
                 .h(26.0)
-                .px(10.0)
+                .px(11.0)
                 .gap(4.0)
                 .radius(13.0)
-                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
-                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
-                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x09))
+                .border(1.0, hairline_color())
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
                 .press_scale(0.96)
                 .motion(motion::SNAPPY)
                 .center_y()
-                .on_press(|s: &mut State| {
-                    s.profile.gram_card_open = true;
-                })
+                .on_press(|s: &mut State| s.profile.gram_card_open = true)
                 .child(
                     text("Баланс:")
                         .font(TextStyle::new(11.5, 400.0))
                         .color(t.text_secondary),
                 )
-                .child(
-                    text("◆")
-                        .font(TextStyle::new(10.0, 700.0))
-                        .color(tg_blue()),
-                )
+                .child(text("◆").font(TextStyle::new(10.0, 700.0)).color(tg_blue()))
                 .child(
                     text(formatted_gram)
                         .font(TextStyle::new(11.5, 700.0))
@@ -414,51 +678,37 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         );
     }
 
+    // ── Full-width flat Hero ──
     let mut hero = col()
+        .key("profile-hero")
         .w_full()
-        .pt(10.0)
-        .pb(if has_hero_pills { 14.0 } else { 20.0 })
         .px(24.0)
+        .pt(12.0)
+        .pb(if has_hero_pills { 14.0 } else { 18.0 })
         .gap(12.0)
-        .items_center();
-    if let Some((c1, c2)) = status_bg_grad {
-        let to_c = |rgb: u32| {
-            Color::srgb_u8(
-                ((rgb >> 16) & 0xFF) as u8,
-                ((rgb >> 8) & 0xFF) as u8,
-                (rgb & 0xFF) as u8,
-            )
-        };
-        hero = hero.linear_gradient(std::f32::consts::PI, [(0.0, to_c(c1)), (1.0, to_c(c2))]);
-    } else {
-        hero = hero.fill(hero_bg);
-    }
-    hero = hero
+        .items_center()
+        .fill(hero_bg())
         .child(
-            row()
-                .w_full()
-                .max_w(820.0)
-                .justify_start()
-                .child(
-                    el().key("profile-close")
-                        .role("button")
-                        .label("Назад к чату")
-                        .size(34.0, 34.0)
-                        .radius(17.0)
-                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
-                        .press_scale(0.92)
-                        .motion(motion::SNAPPY)
-                        .center()
-                        .child(back_icon(t.text))
-                        .on_press(|s: &mut State| s.profile.open = false),
-                ),
+            row().w_full().justify_start().child(
+                el().key("profile-close")
+                    .role("button")
+                    .label("Назад к чату")
+                    .size(34.0, 34.0)
+                    .radius(17.0)
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                    .press_scale(0.92)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .on_press(|s: &mut State| s.profile.open = false)
+                    .child(back_icon(t.text)),
+            ),
         )
         .child(avatar_stage)
         .child(
             col()
                 .w_full()
                 .gap(3.0)
-                .center()
+                .items_center()
                 .child(
                     row()
                         .gap(6.0)
@@ -476,20 +726,21 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                 )
                 .child(status_row),
         )
-        .child(header_actions);
+        .child(action_bar);
     if has_hero_pills {
         hero = hero.child(hero_pills);
     }
 
+    // ── Full-width Content ──
     let mut content = col()
         .w_full()
-        .max_w(820.0)
         .gap(8.0)
         .px(24.0)
-        .pt(16.0)
+        .pt(14.0)
         .pb(32.0);
 
-    if s.profile.more_menu_open
+    // Build floating «Ещё» overlay (rendered above scroll content with zero layout shift)
+    let more_menu_overlay: Option<El> = if s.profile.more_menu_open
         && let Some(uid) = chat.user_id
     {
         let ad_days = s.profile.auto_delete_days.get(&chat_id).copied().unwrap_or(0);
@@ -504,111 +755,133 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             .and_then(|u| u.ton_wallet_address.clone())
             .unwrap_or_default();
         let share_uname = username.to_string();
-        #[allow(clippy::type_complexity)]
-        let menu_item = |key: &'static str, label: String, color: Color, on_press: Box<dyn Fn(&mut State, &mut rune::Tx)>| {
-            row()
-                .key(key)
-                .role("button")
-                .label(label.clone())
-                .w_full()
-                .h(36.0)
-                .px(12.0)
-                .radius(9.0)
-                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E))
-                .press_scale(0.98)
-                .motion(motion::SNAPPY)
-                .center_y()
-                .child(text(label).font(TextStyle::new(13.0, 500.0)).color(color))
-                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                    s.profile.more_menu_open = false;
-                    on_press(s, tx);
-                })
-        };
-        content = content.child(
-            col()
-                .key("profile-more-menu")
-                .w(260.0)
-                .padding(8.0)
-                .gap(2.0)
-                .radius(14.0)
-                .continuous_corners()
-                .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xE6))
-                .backdrop_blur(rune::BackdropBlur::new(22.0).saturate(1.4).brightness(1.02))
-                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
-                .shadow(12.0, 28.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x55))
-                .child(menu_item(
-                    "pm-autodelete",
-                    ad_label,
-                    t.text,
-                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.cycle_chat_auto_delete(chat_id)),
-                ))
-                .child(menu_item(
-                    "pm-share",
-                    "Поделиться контактом".into(),
-                    t.text,
-                    Box::new(move |s: &mut State, tx: &mut rune::Tx| {
-                        let link = if share_uname.is_empty() {
-                            format!("tg://user?id={uid}")
-                        } else {
-                            format!("https://t.me/{share_uname}")
-                        };
-                        tx.copy(link);
-                        s.toast("Ссылка на контакт скопирована".into());
-                    }),
-                ))
-                .child(menu_item(
-                    "pm-block",
-                    if is_blocked { "Разблокировать" } else { "Заблокировать" }.into(),
-                    t.text,
-                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.toggle_block_user(uid)),
-                ))
-                .child(menu_item(
-                    "pm-edit-contact",
-                    "Изменить контакт".into(),
-                    t.text,
-                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.open_contacts()),
-                ))
-                .child(menu_item(
-                    "pm-del-contact",
-                    "Удалить контакт".into(),
-                    Color::srgb_u8(0xFF, 0x5E, 0x55),
-                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.remove_user_contact(uid)),
-                ))
-                .child(menu_item(
-                    "pm-gift",
-                    "Отправить подарок".into(),
-                    t.text,
-                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.open_gift_shop(uid)),
-                ))
-                .child(menu_item(
-                    "pm-money",
-                    "Деньги (GRAM)".into(),
-                    tg_blue(),
-                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
-                        s.open_wallet_send_to(wallet_addr.clone());
-                    }),
-                ))
-                .child(menu_item(
-                    "pm-secret",
-                    "Начать секретный чат".into(),
-                    t.text,
-                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.start_secret_chat(uid)),
-                ))
-                .child(menu_item(
-                    "pm-protect",
-                    if is_protected {
-                        "Разрешить копирование"
+        let popup = col()
+            .key("profile-more-menu")
+            .w(252.0)
+            .padding(6.0)
+            .gap(1.0)
+            .radius(12.0)
+            .continuous_corners()
+            .fill(menu_bg())
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+            .shadow(14.0, 32.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x58))
+            .on_press(|_: &mut State| {})
+            .child(menu_item_row(
+                "pm-autodelete",
+                "◷",
+                ad_label,
+                t.text,
+                Some("›"),
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                    s.cycle_chat_auto_delete(chat_id)
+                }),
+            ))
+            .child(menu_divider())
+            .child(menu_item_row(
+                "pm-share",
+                "↗",
+                "Поделиться контактом".into(),
+                t.text,
+                None,
+                Box::new(move |s: &mut State, tx: &mut rune::Tx| {
+                    let link = if share_uname.is_empty() {
+                        format!("tg://user?id={uid}")
                     } else {
-                        "Запретить копирование"
-                    }
-                    .into(),
-                    t.text,
-                    Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
-                        s.toggle_protected_content(chat_id);
-                    }),
-                )),
-        );
-    }
+                        format!("https://t.me/{share_uname}")
+                    };
+                    tx.copy(link);
+                    s.toast("Ссылка на контакт скопирована".into());
+                }),
+            ))
+            .child(menu_item_row(
+                "pm-block",
+                "⊘",
+                if is_blocked {
+                    "Разблокировать"
+                } else {
+                    "Заблокировать"
+                }
+                .into(),
+                t.text,
+                None,
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.toggle_block_user(uid)),
+            ))
+            .child(menu_item_row(
+                "pm-edit-contact",
+                "✎",
+                "Изменить контакт".into(),
+                t.text,
+                None,
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.open_contacts()),
+            ))
+            .child(menu_item_row(
+                "pm-del-contact",
+                "⊗",
+                "Удалить контакт".into(),
+                Color::srgb_u8(0xF0, 0x5E, 0x56),
+                None,
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.remove_user_contact(uid)),
+            ))
+            .child(menu_item_row(
+                "pm-gift",
+                "★",
+                "Отправить подарок".into(),
+                t.text,
+                None,
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.open_gift_shop(uid)),
+            ))
+            .child(menu_item_row(
+                "pm-money",
+                "◆",
+                "Деньги".into(),
+                t.text,
+                None,
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                    s.open_wallet_send_to(wallet_addr.clone());
+                }),
+            ))
+            .child(menu_item_row(
+                "pm-secret",
+                "⚿",
+                "Начать секретный чат".into(),
+                t.text,
+                None,
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| s.start_secret_chat(uid)),
+            ))
+            .child(menu_item_row(
+                "pm-protect",
+                "⛨",
+                if is_protected {
+                    "Разрешить копирование"
+                } else {
+                    "Запретить копирование"
+                }
+                .into(),
+                t.text,
+                None,
+                Box::new(move |s: &mut State, _tx: &mut rune::Tx| {
+                    s.toggle_protected_content(chat_id);
+                }),
+            ));
+        Some(
+            el().key("profile-more-backdrop")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .on_press(|s: &mut State| s.profile.more_menu_open = false)
+                .child(
+                    col()
+                        .w_full()
+                        .h_full()
+                        .pt(if has_hero_pills { 318.0 } else { 286.0 })
+                        .pr(24.0)
+                        .items_end()
+                        .child(popup),
+                ),
+        )
+    } else {
+        None
+    };
 
     if !s.profile.chat_status.is_empty() {
         let is_err = s.profile.chat_status.contains("не существует")
@@ -658,113 +931,8 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         );
     }
 
-    if let Some(pcid) = user_full.and_then(|u| u.personal_chat_id)
-        && let Some(ch) = s.sidebar.chats.get(&pcid)
-    {
-        let sub_count = s
-            .profile
-            .group_full_profiles
-            .get(&pcid)
-            .map(|g| g.member_count)
-            .unwrap_or(0);
-        let ch_avatar = if let Some(path) = &ch.photo_path
-            && let Some(decoded) = s.media.images.get(path, true).or_else(|| s.media.images.get(path, false))
-        {
-            el().size(44.0, 44.0)
-                .radius(22.0)
-                .clip_rounded(22.0)
-                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
-        } else {
-            let init = ch
-                .title
-                .chars()
-                .next()
-                .unwrap_or('?')
-                .to_uppercase()
-                .to_string();
-            el().size(44.0, 44.0)
-                .radius(22.0)
-                .fill(tg_blue())
-                .center()
-                .child(text(init).font(TextStyle::new(16.0, 600.0)).color(Color::WHITE))
-        };
-        let mut hdr = row().w_full().gap(8.0).center_y().child(
-            text("Канал")
-                .font(TextStyle::new(13.0, 600.0))
-                .color(t.text),
-        );
-        if sub_count > 0 {
-            hdr = hdr.child(
-                el().h(18.0)
-                    .px(7.0)
-                    .radius(9.0)
-                    .fill(tg_blue().alpha(0.28))
-                    .center()
-                    .child(
-                        text(format!("{} подписчиков", format_spaced_int(sub_count)))
-                            .font(TextStyle::new(10.5, 600.0))
-                            .color(Color::srgb_u8(0xD8, 0xEE, 0xFF)),
-                    ),
-            );
-        }
-        let preview_txt = if !ch.last_message.is_empty() {
-            ch.last_message.clone()
-        } else {
-            "Открыть канал".into()
-        };
-        content = content.child(
-            col()
-                .key("profile-personal-channel")
-                .w_full()
-                .gap(6.0)
-                .child(hdr)
-                .child(
-                    row()
-                        .key(format!("profile-pchan-{pcid}"))
-                        .role("button")
-                        .label(ch.title.clone())
-                        .w_full()
-                        .px(14.0)
-                        .py(10.0)
-                        .gap(12.0)
-                        .radius(10.0)
-                        .fill(card_bg)
-                        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05))
-                        .hover(Color::srgb_u8(0x2B, 0x31, 0x3D))
-                        .press_scale(0.99)
-                        .motion(motion::SNAPPY)
-                        .center_y()
-                        .on_press(move |s: &mut State| {
-                            s.profile.open = false;
-                            s.select_chat(pcid);
-                        })
-                        .child(ch_avatar)
-                        .child(
-                            col()
-                                .grow(1.0)
-                                .shrink()
-                                .min_w(0.0)
-                                .gap(2.0)
-                                .child(
-                                    text(ch.title.clone())
-                                        .font(TextStyle::new(14.0, 600.0))
-                                        .color(t.text)
-                                        .truncate(),
-                                )
-                                .child(
-                                    text(preview_txt)
-                                        .font(type_::LABEL)
-                                        .color(t.text_secondary)
-                                        .truncate(),
-                                ),
-                        )
-                        .child(text("›").font(TextStyle::new(18.0, 400.0)).color(t.text_secondary)),
-                ),
-        );
-    }
-
     if !bio.is_empty() {
-        content = content.child(bio_info_card(
+        content = content.child(bio_card_row(
             "profile-info-bio",
             if is_group { "Описание" } else { "О себе" },
             bio,
@@ -779,7 +947,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         .map(|p| p.note.as_str())
         .filter(|n| !n.is_empty())
     {
-        content = content.child(bio_info_card(
+        content = content.child(bio_card_row(
             "profile-info-note",
             "Заметка",
             note,
@@ -787,94 +955,11 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             t,
         ));
     }
-    if let Some(uid) = chat.user_id {
-        let common = s.chat.groups_in_common.get(&uid);
-        let mut cg_card = col()
-            .key(format!("common-groups-{uid}"))
-            .w_full()
-            .px(14.0)
-            .py(10.0)
-            .gap(6.0)
-            .radius(12.0)
-            .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
-            .child(
-                row()
-                    .w_full()
-                    .center_y()
-                    .justify_between()
-                    .child(
-                        text("Общие группы")
-                            .font(TextStyle::new(12.0, 600.0))
-                            .color(tg_blue()),
-                    )
-                    .child(
-                        el().key(format!("common-load-{uid}"))
-                            .role("button")
-                            .label("Загрузить общие группы")
-                            .px(8.0)
-                            .h(22.0)
-                            .radius(6.0)
-                            .fill(tg_blue().alpha(0.18))
-                            .center()
-                            .on_press(move |s: &mut State| {
-                                if let Some(td) = &s.td {
-                                    td.get_groups_in_common(uid, 20);
-                                }
-                            })
-                            .child(
-                                text("Обновить")
-                                    .font(TextStyle::new(10.5, 600.0))
-                                    .color(tg_blue()),
-                            ),
-                    ),
-            );
-        if let Some(ids) = common {
-            if ids.is_empty() {
-                cg_card = cg_card.child(
-                    text("Общих групп нет")
-                        .font(TextStyle::new(11.5, 400.0))
-                        .color(t.text_secondary),
-                );
-            } else {
-                for gcid in ids.iter().take(6) {
-                    let gcid_val = *gcid;
-                    let gtitle = s
-                        .sidebar
-                        .chats
-                        .get(gcid)
-                        .map(|c| c.title.clone())
-                        .unwrap_or_else(|| format!("Чат {gcid_val}"));
-                    cg_card = cg_card.child(
-                        row()
-                            .key(format!("cg-row-{gcid_val}"))
-                            .role("button")
-                            .label(gtitle.clone())
-                            .w_full()
-                            .px(8.0)
-                            .py(5.0)
-                            .radius(7.0)
-                            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
-                            .on_press(move |s: &mut State| {
-                                s.select_chat(gcid_val);
-                            })
-                            .child(
-                                text(gtitle)
-                                    .font(TextStyle::new(12.5, 500.0))
-                                    .color(t.text)
-                                    .truncate(),
-                            ),
-                    );
-                }
-            }
-        }
-        content = content.child(cg_card);
-    }
     if !phone.is_empty() {
-        let formatted = format_phone(phone);
-        content = content.child(info_card(
+        content = content.child(info_card_row(
             "profile-info-phone",
             "Телефон",
-            &formatted,
+            &format_phone(phone),
             phone_icon(t.text_secondary),
             t,
             false,
@@ -889,7 +974,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     };
     let has_collectibles = collectibles.is_some_and(|names| !names.is_empty());
     if !username.is_empty() || has_collectibles {
-        let mut inner = col().grow(1.0).shrink().min_w(0.0).gap(3.0);
+        let mut inner = col().grow(1.0).shrink().min_w(0.0).gap(2.0);
         if !username.is_empty() {
             let uname_copy = username.to_string();
             inner = inner.child(
@@ -903,22 +988,21 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                         s.profile.chat_status = "Имя пользователя скопировано".into();
                         tx.copy(format!("@{uname_copy}"));
                     })
-                    .child(text(format!("@{username}")).font(type_::BODY).color(t.text)),
+                    .child(
+                        text(username.to_string())
+                            .font(TextStyle::new(14.0, 500.0))
+                            .color(t.text),
+                    ),
             );
         }
         if let Some(names) = collectibles
             && !names.is_empty()
         {
-            let mut also_row = row()
-                .w_full()
-                .gap(4.0)
-                .flex_wrap()
-                .center_y()
-                .child(
-                    text("а также")
-                        .font(TextStyle::new(12.0, 400.0))
-                        .color(t.text_secondary),
-                );
+            let mut also_row = row().w_full().gap(4.0).flex_wrap().center_y().child(
+                text("а также")
+                    .font(TextStyle::new(12.0, 400.0))
+                    .color(t.text_secondary),
+            );
             for (idx, n) in names.iter().enumerate() {
                 let copy_u = format!("@{n}");
                 let label_u = if idx + 1 < names.len() {
@@ -944,6 +1028,12 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             }
             inner = inner.child(also_row);
         }
+        inner = inner.child(
+            text("Имя пользователя")
+                .font(TextStyle::new(12.0, 400.0))
+                .color(t.text_secondary),
+        );
+        let uname_btn = username.to_string();
         content = content.child(
             row()
                 .key("profile-info-username")
@@ -953,25 +1043,209 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                 .py(12.0)
                 .gap(16.0)
                 .radius(10.0)
-                .fill(card_bg)
-                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05))
+                .fill(card_bg())
+                .border(1.0, hairline_color())
                 .center_y()
-                .child(at_icon(t.text_secondary))
-                .child(inner),
+                .child(el().size(22.0, 22.0).center().child(at_icon(t.text_secondary)))
+                .child(inner)
+                .child(
+                    el().key("profile-username-copy-btn")
+                        .role("button")
+                        .label("Копировать юзернейм")
+                        .size(28.0, 28.0)
+                        .radius(8.0)
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+                        .center()
+                        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                            if !uname_btn.is_empty() {
+                                s.profile.chat_status = "Имя пользователя скопировано".into();
+                                tx.copy(format!("@{uname_btn}"));
+                            }
+                        })
+                        .child(text("⧉").font(TextStyle::new(14.0, 500.0)).color(tg_blue())),
+                ),
         );
     }
     if !birthdate.is_empty() {
-        let formatted_bday = format_birthdate_ru(birthdate);
-        content = content.child(info_card(
+        content = content.child(info_card_row(
             "profile-info-birthdate",
             "День рождения",
-            &formatted_bday,
+            &format_birthdate_ru(birthdate),
             cake_icon(t.text_secondary),
             t,
             false,
         ));
     }
 
+    if let Some(pcid) = user_full.and_then(|u| u.personal_chat_id)
+        && let Some(ch) = s.sidebar.chats.get(&pcid)
+    {
+        let sub_count = s
+            .profile
+            .group_full_profiles
+            .get(&pcid)
+            .map(|g| g.member_count)
+            .unwrap_or(0);
+        let ch_avatar = if let Some(path) = &ch.photo_path
+            && let Some(decoded) = s
+                .media
+                .images
+                .get(path, true)
+                .or_else(|| s.media.images.get(path, false))
+        {
+            el().size(42.0, 42.0)
+                .radius(21.0)
+                .clip_rounded(21.0)
+                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+        } else {
+            let init = ch
+                .title
+                .chars()
+                .next()
+                .unwrap_or('?')
+                .to_uppercase()
+                .to_string();
+            el().size(42.0, 42.0)
+                .radius(21.0)
+                .fill(peer_avatar_color(ch.id, ch.accent_color_id))
+                .center()
+                .child(text(init).font(TextStyle::new(15.0, 600.0)).color(Color::WHITE))
+        };
+        let subtitle = if sub_count > 0 {
+            format!("Канал · {} подписчиков", format_spaced_int(sub_count))
+        } else if !ch.last_message.is_empty() {
+            ch.last_message.clone()
+        } else {
+            "Личный канал".into()
+        };
+        content = content.child(
+            row()
+                .key(format!("profile-pchan-{pcid}"))
+                .role("button")
+                .label(ch.title.clone())
+                .w_full()
+                .px(14.0)
+                .py(10.0)
+                .gap(12.0)
+                .radius(10.0)
+                .fill(card_bg())
+                .border(1.0, hairline_color())
+                .hover(card_hover())
+                .press_scale(0.99)
+                .motion(motion::SNAPPY)
+                .center_y()
+                .on_press(move |s: &mut State| {
+                    s.profile.open = false;
+                    s.select_chat(pcid);
+                })
+                .child(ch_avatar)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            text(ch.title.clone())
+                                .font(TextStyle::new(14.0, 600.0))
+                                .color(t.text)
+                                .truncate(),
+                        )
+                        .child(
+                            text(subtitle)
+                                .font(TextStyle::new(12.0, 400.0))
+                                .color(t.text_secondary)
+                                .truncate(),
+                        ),
+                )
+                .child(text("›").font(TextStyle::new(18.0, 400.0)).color(t.text_secondary)),
+        );
+    }
+
+    if let Some(uid) = chat.user_id {
+        let common = s.chat.groups_in_common.get(&uid);
+        let mut cg_card = col()
+            .key(format!("common-groups-{uid}"))
+            .w_full()
+            .px(16.0)
+            .py(10.0)
+            .gap(6.0)
+            .radius(10.0)
+            .fill(card_bg())
+            .border(1.0, hairline_color())
+            .child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .justify_between()
+                    .child(
+                        text("Общие группы")
+                            .font(TextStyle::new(12.5, 600.0))
+                            .color(tg_blue()),
+                    )
+                    .child(
+                        el().key(format!("common-load-{uid}"))
+                            .role("button")
+                            .label("Обновить общие группы")
+                            .px(9.0)
+                            .h(24.0)
+                            .radius(6.0)
+                            .fill(tg_blue().alpha(0.16))
+                            .hover(tg_blue().alpha(0.24))
+                            .center()
+                            .on_press(move |s: &mut State| {
+                                if let Some(td) = &s.td {
+                                    td.get_groups_in_common(uid, 20);
+                                }
+                            })
+                            .child(
+                                text("Обновить")
+                                    .font(TextStyle::new(11.0, 600.0))
+                                    .color(tg_blue()),
+                            ),
+                    ),
+            );
+        if let Some(ids) = common {
+            if ids.is_empty() {
+                cg_card = cg_card.child(
+                    text("Общих групп нет")
+                        .font(TextStyle::new(12.0, 400.0))
+                        .color(t.text_secondary),
+                );
+            } else {
+                for gcid in ids.iter().take(6) {
+                    let gcid_val = *gcid;
+                    let gtitle = s
+                        .sidebar
+                        .chats
+                        .get(gcid)
+                        .map(|c| c.title.clone())
+                        .unwrap_or_else(|| format!("Чат {gcid_val}"));
+                    cg_card = cg_card.child(
+                        row()
+                            .key(format!("cg-row-{gcid_val}"))
+                            .role("button")
+                            .label(gtitle.clone())
+                            .w_full()
+                            .px(8.0)
+                            .py(6.0)
+                            .radius(7.0)
+                            .hover(card_hover())
+                            .on_press(move |s: &mut State| s.select_chat(gcid_val))
+                            .child(
+                                text(gtitle)
+                                    .font(TextStyle::new(13.0, 500.0))
+                                    .color(t.text)
+                                    .truncate(),
+                            ),
+                    );
+                }
+            }
+        }
+        content = content.child(cg_card);
+    }
+
+    // ── Centered Pill Tabs Bar ──
     let tabs = [
         ProfileTab::Gifts,
         ProfileTab::Media,
@@ -984,8 +1258,8 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         .gap(2.0)
         .padding(4.0)
         .radius(20.0)
-        .fill(Color::srgb_u8(0x27, 0x2C, 0x38))
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
+        .fill(card_bg())
+        .border(1.0, hairline_color())
         .center();
     for tab in tabs {
         let active = s.profile.profile_tab == tab;
@@ -1009,6 +1283,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                 .press_scale(0.96)
                 .motion(motion::SNAPPY)
                 .center()
+                .on_press(move |s: &mut State| s.set_profile_tab(tab))
                 .child(
                     text(tab.label())
                         .font(TextStyle::new(13.0, if active { 600.0 } else { 500.0 }))
@@ -1017,15 +1292,14 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                         } else {
                             t.text_secondary
                         }),
-                )
-                .on_press(move |s: &mut State| s.set_profile_tab(tab)),
+                ),
         );
     }
     content = content.child(
         row()
             .key("profile-tabs-row")
             .w_full()
-            .pt(10.0)
+            .pt(6.0)
             .pb(4.0)
             .center()
             .child(tab_bar),
@@ -1050,7 +1324,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         && let Some(gi) = group_info
     {
         if gi.slow_mode_delay > 0 {
-            content = content.child(info_card(
+            content = content.child(info_card_row(
                 "profile-info-slowmode",
                 "Медленный режим",
                 &format!("Не чаще чем раз в {} сек", gi.slow_mode_delay),
@@ -1060,7 +1334,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             ));
         }
         if gi.admin_count > 0 {
-            content = content.child(info_card(
+            content = content.child(info_card_row(
                 "profile-info-admins",
                 "Администраторы",
                 &gi.admin_count.to_string(),
@@ -1071,59 +1345,62 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         }
     }
 
-    for el_sec in chat_extra_sections(s, t, chat_id, chat.notif.show_preview, !chat.notif.disable_mention_notifications, !chat.notif.disable_pinned_message_notifications, chat.notif.muted(), is_group) {
+    for el_sec in chat_extra_sections(
+        s,
+        t,
+        chat_id,
+        chat.notif.show_preview,
+        !chat.notif.disable_mention_notifications,
+        !chat.notif.disable_pinned_message_notifications,
+        chat.notif.muted(),
+        is_group,
+    ) {
         content = content.child(el_sec);
     }
 
-    Some(
-        col()
-            .key(format!("profile-panel-{chat_id}"))
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0)
-            .h_full()
-            .min_h(0.0)
-            .fill(page_bg)
-            .transition(Transition::opacity())
-            .motion(motion::SNAPPY)
-            .child(
-                col()
-                    .key("profile-scroll")
-                    .w_full()
-                    .grow(1.0)
-                    .shrink()
-                    .min_h(0.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(
-                        col()
-                            .w_full()
-                            .items_center()
-                            .child(hero)
-                            .child(
-                                el().w_full()
-                                    .h(1.0)
-                                    .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06)),
-                            )
-                            .child(content),
-                    ),
-            ),
-    )
+    let mut root = col()
+        .key(format!("profile-panel-{chat_id}"))
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .fill(page_bg())
+        .transition(Transition::opacity())
+        .motion(motion::SNAPPY)
+        .child(
+            col()
+                .key("profile-scroll")
+                .w_full()
+                .grow(1.0)
+                .shrink()
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(
+                    col()
+                        .w_full()
+                        .child(hero)
+                        .child(el().w_full().h(1.0).fill(row_divider_color()))
+                        .child(content),
+                ),
+        );
+    if let Some(overlay) = more_menu_overlay {
+        root = root.child(overlay);
+    }
+    Some(root)
 }
 
-
-mod actions;
 mod cards;
 mod gifts;
 mod group;
 mod icons;
 mod tabs;
 
-use self::actions::{action_btn, action_btn_tx};
 use self::cards::{
-    avatar_with_orbit_gifts, bio_info_card, format_birthdate_ru, format_gram_amount,
-    format_phone, format_spaced_int, info_card,
+    avatar_with_orbit_gifts, format_birthdate_ru, format_gram_amount, format_phone,
+    format_spaced_int,
 };
 use self::gifts::gifts_grid;
 use self::group::chat_extra_sections;

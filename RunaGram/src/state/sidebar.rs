@@ -78,6 +78,30 @@ impl State {
         self.sidebar.chat_order = list.into_iter().map(|t| t.4).collect();
     }
 
+    /// Ensures the top visible chats in the current list/folder have their avatars
+    /// requested from TDLib and decoded into `ImageCache`.
+    pub fn ensure_visible_avatars(&mut self) {
+        let mut to_dl = Vec::new();
+        let mut to_decode = Vec::new();
+        for &cid in self.sidebar.chat_order.iter().take(60) {
+            if let Some(chat) = self.sidebar.chats.get(&cid) {
+                if let Some(p) = &chat.photo_path {
+                    if self.media.images.get(p, true).is_none() {
+                        to_decode.push(p.clone());
+                    }
+                } else if let Some(fid) = chat.photo_file_id {
+                    to_dl.push(fid);
+                }
+            }
+        }
+        for p in to_decode {
+            self.media.images.request(p, true);
+        }
+        for fid in to_dl {
+            self.request_file(fid, 24);
+        }
+    }
+
     /// Drag-to-reorder a chat row (Telegram-style). A plain press still selects the chat.
     pub fn drag_chat(&mut self, id: i64, d: &rune::Drag, tx: &mut rune::Tx) {
         let step = self.prefs.chat_row_height() + self.prefs.chat_row_gap();

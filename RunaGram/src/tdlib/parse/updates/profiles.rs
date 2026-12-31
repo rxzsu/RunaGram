@@ -1309,7 +1309,17 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
             if let Some(user) = val.get("user") {
                 let user_id = user.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
                 if user_id != 0 {
-                    if let Some(st) = user.get("status") {
+                    let is_bot = user
+                        .get("type")
+                        .and_then(|t| t.get("@type"))
+                        .and_then(|v| v.as_str())
+                        == Some("userTypeBot");
+                    if is_bot {
+                        events.push(TdEvent::UserStatus {
+                            user_id,
+                            status: "бот".to_string(),
+                        });
+                    } else if let Some(st) = user.get("status") {
                         events.push(TdEvent::UserStatus {
                             user_id,
                             status: format_user_status(st),
@@ -1412,6 +1422,94 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         });
                     }
                 }
+            }
+        }
+        Some("chatPhotos") => {
+            if let Some(uid_str) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("user_photos:"))
+                && let Ok(user_id) = uid_str.parse::<i64>()
+            {
+                let mut photos = Vec::new();
+                if let Some(arr) = val.get("photos").and_then(|v| v.as_array()) {
+                    for p in arr {
+                        let id = p
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.parse::<i64>().ok())
+                            .or_else(|| p.get("id").and_then(|v| v.as_i64()))
+                            .unwrap_or(0);
+                        let added_date = p
+                            .get("added_date")
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(0) as i32;
+                        let mut photo_file_id = None;
+                        let mut photo_path = None;
+                        if let Some(sizes) = p.get("sizes").and_then(|v| v.as_array())
+                            && let Some(best) = sizes.last()
+                            && let Some(file) = best.get("photo")
+                        {
+                            photo_file_id = file
+                                .get("id")
+                                .and_then(|v| v.as_i64())
+                                .map(|n| n as i32);
+                            if let Some(local) = file.get("local")
+                                && local
+                                    .get("is_downloading_completed")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false)
+                                && let Some(lp) = local.get("path").and_then(|v| v.as_str())
+                                && !lp.is_empty()
+                            {
+                                photo_path = Some(PathBuf::from(lp));
+                            }
+                        }
+                        let mut video_file_id = None;
+                        let mut video_path = None;
+                        let anim = p.get("animation").or_else(|| p.get("small_animation"));
+                        if let Some(a) = anim
+                            && let Some(file) = a.get("file")
+                        {
+                            video_file_id = file
+                                .get("id")
+                                .and_then(|v| v.as_i64())
+                                .map(|n| n as i32);
+                            if let Some(local) = file.get("local")
+                                && local
+                                    .get("is_downloading_completed")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false)
+                                && let Some(lp) = local.get("path").and_then(|v| v.as_str())
+                                && !lp.is_empty()
+                            {
+                                video_path = Some(PathBuf::from(lp));
+                            }
+                        }
+                        let is_emoji_sticker = p
+                            .get("sticker")
+                            .and_then(|st| st.get("type"))
+                            .and_then(|t| t.get("@type"))
+                            .and_then(|v| v.as_str())
+                            .is_some_and(|t| {
+                                matches!(
+                                    t,
+                                    "chatPhotoStickerTypeCustomEmoji"
+                                        | "chatPhotoStickerTypeRegularOrMask"
+                                )
+                            });
+                        photos.push(crate::tdlib::ProfilePhotoItem {
+                            id,
+                            added_date,
+                            photo_file_id,
+                            photo_path,
+                            video_file_id,
+                            video_path,
+                            is_emoji_sticker,
+                        });
+                    }
+                }
+                events.push(TdEvent::UserProfilePhotos { user_id, photos });
             }
         }
         Some("updateUserStatus") => {

@@ -155,6 +155,7 @@ fn voice_player_scene(s: &mut State) {
         has_spoiler: false,
         self_destruct_seconds: 0,
         via_bot_user_id: 0,
+        is_content_opened: true,
     });
     if let Ok(clip) = rune::AudioClip::from_file(&fixture)
         && let Ok(p) = rune::AudioClipPlayer::open_silent(clip)
@@ -664,6 +665,7 @@ fn demo_chats(s: &mut State) {
             is_archived: false,
             draft_text: String::new(),
             has_scheduled_messages: false,
+            accent_color_id: 5,
             id: 1,
             user_id: Some(100),
             supergroup_id: None,
@@ -694,6 +696,7 @@ fn demo_chats(s: &mut State) {
             is_archived: false,
             draft_text: String::new(),
             has_scheduled_messages: false,
+            accent_color_id: 6,
             id: 2,
             user_id: None,
             supergroup_id: Some(200),
@@ -724,6 +727,7 @@ fn demo_chats(s: &mut State) {
             is_archived: false,
             draft_text: String::new(),
             has_scheduled_messages: false,
+            accent_color_id: 3,
             id: 3,
             user_id: None,
             supergroup_id: Some(300),
@@ -993,6 +997,7 @@ fn demo_chats(s: &mut State) {
         has_spoiler: false,
         self_destruct_seconds: 0,
         via_bot_user_id: 0,
+        is_content_opened: true,
         },
     );
     s.chat.messages.insert(
@@ -1050,6 +1055,7 @@ fn demo_chats(s: &mut State) {
         has_spoiler: false,
         self_destruct_seconds: 0,
         via_bot_user_id: 0,
+        is_content_opened: true,
             },
             ChatMessage {
                 video_file_id: None,
@@ -1116,6 +1122,7 @@ fn demo_chats(s: &mut State) {
         has_spoiler: false,
         self_destruct_seconds: 0,
         via_bot_user_id: 0,
+        is_content_opened: true,
             },
             ChatMessage {
                 video_file_id: None,
@@ -1163,6 +1170,7 @@ fn demo_chats(s: &mut State) {
         has_spoiler: false,
         self_destruct_seconds: 0,
         via_bot_user_id: 0,
+        is_content_opened: true,
             },
             ChatMessage {
                 video_file_id: None,
@@ -1210,6 +1218,7 @@ fn demo_chats(s: &mut State) {
         has_spoiler: false,
         self_destruct_seconds: 0,
         via_bot_user_id: 0,
+        is_content_opened: true,
             },
             ChatMessage {
                 video_file_id: Some(99001),
@@ -1257,6 +1266,7 @@ fn demo_chats(s: &mut State) {
         has_spoiler: false,
         self_destruct_seconds: 0,
         via_bot_user_id: 0,
+        is_content_opened: true,
             },
         ],
     );

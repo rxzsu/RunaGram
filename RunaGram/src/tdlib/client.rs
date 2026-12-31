@@ -953,6 +953,24 @@ impl TdClient {
         }));
     }
 
+    pub fn get_user_profile_photos(&self, user_id: i64, offset: i32, limit: i32) {
+        self.send_json(json!({
+            "@type": "getUserProfilePhotos",
+            "@extra": format!("user_photos:{user_id}"),
+            "user_id": user_id,
+            "offset": offset,
+            "limit": limit
+        }));
+    }
+
+    pub fn open_message_content(&self, chat_id: i64, message_id: i64) {
+        self.send_json(json!({
+            "@type": "openMessageContent",
+            "chat_id": chat_id,
+            "message_id": message_id
+        }));
+    }
+
     pub fn get_chat_pinned_message(&self, chat_id: i64) {
         self.send_json(json!({
             "@type": "getChatPinnedMessage",

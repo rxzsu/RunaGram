@@ -1003,7 +1003,8 @@ pub fn message_bubble_block(
     }
 
     if is_video_note {
-        let size = 200.0;
+        let expanded = s.media.expanded_video_note == Some(msg_id);
+        let size = if expanded { 300.0 } else { 220.0 };
         let inner = if let Some(p) = s.media.inline_videos.get(&msg_id) {
             el().size(size, size).video(p, SurfaceFit::Fill)
         } else if let Some(path) = &msg.photo_path
@@ -1017,35 +1018,114 @@ pub fn message_bubble_block(
                 .child(text("Кружок").font(type_::LABEL).color(t.text_secondary))
         };
         let total_s = msg.duration.unwrap_or(0).max(0) as f64;
-        let rem_s = if let Some(p) = s.media.inline_videos.get(&msg_id) {
-            let dur = p.duration().unwrap_or(total_s);
-            (dur - p.time()).max(0.0).ceil() as i32
+        let (rem_s, progress) = if let Some(p) = s.media.inline_videos.get(&msg_id) {
+            let dur = p.duration().unwrap_or(total_s).max(0.1);
+            let cur = p.time().clamp(0.0, dur);
+            ((dur - cur).max(0.0).ceil() as i32, (cur / dur) as f32)
         } else {
-            total_s as i32
+            (total_s as i32, 0.0)
         };
         let dur_lbl = format!("{:02}:{:02}", rem_s / 60, rem_s % 60);
+        let time_lbl = format::format_time(msg.date);
+        let vpath_click = msg.video_path.clone();
         let note_el = el()
             .key(format!("video-note-{msg_id}"))
             .size(size, size)
             .radius(size / 2.0)
             .clip_rounded(size / 2.0)
-            .border(2.0, if is_out { tg_blue().alpha(0.6) } else { Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1A) })
+            .motion(motion::REFLOW)
             .role("button")
-            .label("Смотреть видеосообщение")
-            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                s.open_video_for_message(chat_id, msg_id, tx);
+            .label(if expanded {
+                "Свернуть видеосообщение"
+            } else {
+                "Развернуть видеосообщение со звуком"
             })
-            .child(inner)
-            .child(
-                el().absolute(10.0, size - 28.0)
-                    .px(7.0)
-                    .h(18.0)
-                    .radius(9.0)
-                    .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x8A))
-                    .center()
-                    .child(text(dur_lbl).font(TextStyle::new(10.5, 600.0)).color(Color::WHITE)),
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                s.toggle_video_note_expand(chat_id, msg_id, vpath_click.clone());
+                tx.animated();
+            })
+            .child(inner);
+        let ring_size = size + 6.0;
+        let ring_c = ring_size * 0.5;
+        let ring_r = size * 0.5 + 1.5;
+        let ring_el = {
+            let track_d = format!(
+                "M {cx} {cy} m -{r} 0 a {r} {r} 0 1 0 {d} 0 a {r} {r} 0 1 0 -{d} 0",
+                cx = ring_c,
+                cy = ring_c,
+                r = ring_r,
+                d = ring_r * 2.0,
             );
-        bubble = bubble.child(note_el);
+            let mut sh = Shape::new().stroke_svg(
+                &track_d,
+                2.0,
+                LineCap::Round,
+                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x1E),
+            );
+            if progress > 0.002 {
+                let p = progress.clamp(0.0, 0.999);
+                let start_ang = -std::f32::consts::FRAC_PI_2;
+                let end_ang = start_ang + p * std::f32::consts::TAU;
+                let sx = ring_c + ring_r * start_ang.cos();
+                let sy = ring_c + ring_r * start_ang.sin();
+                let ex = ring_c + ring_r * end_ang.cos();
+                let ey = ring_c + ring_r * end_ang.sin();
+                let large = if p > 0.5 { 1 } else { 0 };
+                let arc_d = format!(
+                    "M {sx:.2} {sy:.2} A {ring_r:.2} {ring_r:.2} 0 {large} 1 {ex:.2} {ey:.2}"
+                );
+                sh = sh.stroke_svg(&arc_d, 2.5, LineCap::Round, Color::WHITE);
+            }
+            el().absolute(-3.0, -3.0)
+                .size(ring_size, ring_size)
+                .motion(motion::REFLOW)
+                .a11y_hidden()
+                .shape(sh)
+        };
+        let mut dur_pill = row()
+            .absolute(4.0, size - 24.0)
+            .px(7.0)
+            .h(20.0)
+            .gap(5.0)
+            .radius(10.0)
+            .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x7A))
+            .center_y()
+            .child(
+                text(dur_lbl)
+                    .font(TextStyle::new(11.0, 600.0))
+                    .color(Color::WHITE),
+            );
+        if !msg.is_content_opened {
+            dur_pill = dur_pill.child(
+                el().size(6.0, 6.0)
+                    .radius(3.0)
+                    .fill(if expanded { tg_blue() } else { Color::WHITE }),
+            );
+        }
+        let mut note_wrap = el()
+            .key(format!("video-note-wrap-{msg_id}"))
+            .size(size, size)
+            .motion(motion::REFLOW);
+        if expanded {
+            note_wrap = note_wrap.child(ring_el);
+        }
+        let note_wrap = note_wrap
+            .child(note_el)
+            .child(dur_pill)
+            .child(
+                el().absolute(size - 48.0, size - 24.0)
+                    .px(7.0)
+                    .h(20.0)
+                    .radius(10.0)
+                    .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x7A))
+                    .center()
+                    .child(
+                        text(time_lbl)
+                            .font(TextStyle::new(11.0, 500.0))
+                            .color(Color::WHITE),
+                    ),
+            );
+        bubble = bubble.child(note_wrap);
     }
 
     if is_sticker {
@@ -1331,17 +1411,21 @@ pub fn message_bubble_block(
                     col()
                         .gap(4.0)
                         .child(bars)
-                        .child(
-                            row()
-                                .gap(6.0)
-                                .center_y()
-                                .child(
-                                    text(dur_lbl)
-                                        .font(TextStyle::new(11.0, 500.0))
-                                        .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xB8)),
-                                )
-                                .child(speed_pill),
-                        ),
+                        .child({
+                            let mut meta_row = row().gap(6.0).center_y().child(
+                                text(dur_lbl)
+                                    .font(TextStyle::new(11.0, 500.0))
+                                    .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xB8)),
+                            );
+                            if !msg.is_content_opened {
+                                meta_row = meta_row.child(
+                                    el().size(6.0, 6.0)
+                                        .radius(3.0)
+                                        .fill(tg_blue()),
+                                );
+                            }
+                            meta_row.child(speed_pill)
+                        }),
                 ),
         );
     }

@@ -4,7 +4,7 @@ use crate::state::{ChatFilter, State, tg_blue};
 use crate::tdlib::ConnectionStatus;
 use rune::tok::{self, Theme, motion, radius, type_};
 use rune::{
-    Color, El, GrowthSpec, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit, TextStyle, Transition, col, el,
+    Color, El, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit, TextStyle, Transition, col, el,
     row, text, text_input,
 };
 
@@ -22,7 +22,6 @@ pub fn sidebar(s: &State, t: Theme) -> El {
             .gap(s.prefs.chat_row_gap())
             .px(8.0)
             .pb(8.0)
-            .growth(GrowthSpec::default())
             .virtual_rows(
                 s.sidebar.chat_order.len(),
                 s.prefs.chat_row_height() + s.prefs.chat_row_gap(),
@@ -514,6 +513,26 @@ pub fn typing_dots_el(_frame: u8, color: Color) -> El {
     r
 }
 
+/// Telegram built-in peer accent color for fallback letter avatars.
+/// Uses `accent_color_id` from TDLib (`td_api.tl: chat.accent_color_id`),
+/// falling back to a deterministic hash of `chat_id` when unset or extended.
+pub fn peer_avatar_color(chat_id: i64, accent_color_id: i32) -> Color {
+    let idx = if (0..=6).contains(&accent_color_id) {
+        accent_color_id
+    } else {
+        (chat_id.unsigned_abs() % 7) as i32
+    };
+    match idx {
+        0 => Color::srgb_u8(0xE1, 0x70, 0x76), // Red
+        1 => Color::srgb_u8(0xFA, 0xA7, 0x74), // Orange
+        2 => Color::srgb_u8(0xA6, 0x95, 0xE7), // Violet
+        3 => Color::srgb_u8(0x7B, 0xC8, 0x62), // Green
+        4 => Color::srgb_u8(0x6E, 0xC9, 0xCB), // Cyan
+        5 => Color::srgb_u8(0x65, 0xAA, 0xDD), // Blue
+        _ => Color::srgb_u8(0xEE, 0x7A, 0xAE), // Pink
+    }
+}
+
 pub fn with_online_dot(avatar: El, size: f32, online: bool, ring_color: Color) -> El {
     if !online {
         return avatar;
@@ -570,11 +589,13 @@ fn chat_row_view(s: &State, id: i64) -> El {
         .unwrap_or('?')
         .to_uppercase()
         .to_string();
-    let is_online = chat
-        .user_id
-        .and_then(|uid| s.profile.user_statuses.get(&uid))
-        .is_some_and(|st| st == "онлайн" || st == "в сети")
-        || s.chat.chat_actions.contains_key(&chat.id);
+    let is_online = chat.user_id.is_some_and(|uid| {
+        let st = s.profile.user_statuses.get(&uid).map(String::as_str);
+        if st == Some("бот") {
+            return false;
+        }
+        matches!(st, Some("онлайн" | "в сети")) || s.chat.chat_actions.contains_key(&chat.id)
+    });
     let avatar_base = if let Some(path) = &chat.photo_path
         && let Some(decoded) = s.media.images.get(path, true)
     {
@@ -583,11 +604,16 @@ fn chat_row_view(s: &State, id: i64) -> El {
             .clip_rounded(av_size / 2.0)
             .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
     } else {
+        let av_bg = if selected {
+            tg_blue()
+        } else {
+            peer_avatar_color(chat.id, chat.accent_color_id)
+        };
         el().size(av_size, av_size)
             .radius(av_size / 2.0)
-            .fill(if selected { tg_blue() } else { t.control_off })
+            .fill(av_bg)
             .center()
-            .child(text(initial).font(type_::LABEL).color(Color::WHITE))
+            .child(text(initial).font(TextStyle::new(16.0, 600.0)).color(Color::WHITE))
     };
     let avatar = with_online_dot(avatar_base, av_size, is_online && s.prefs.online_dot, Color::srgb_u8(0x14, 0x15, 0x19));
     let story_ring = s.sidebar.active_stories.get(&id).filter(|st| st.story_count > 0);
@@ -692,7 +718,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
     let typing = s.chat.chat_actions.get(&chat.id).cloned();
     let mut title_inner = row().grow(1.0).shrink().min_w(0.0).center_y().gap(5.0).child(
         text(chat.title.clone())
-            .font(type_::LABEL)
+            .font(TextStyle::new(14.0, 600.0))
             .color(t.text)
             .truncate(),
     );
@@ -713,7 +739,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
         title_row = title_row.child(tg_checkmarks(read, tg_blue()));
     }
     if s.prefs.show_chat_time && !time_label.is_empty() {
-        title_row = title_row.child(text(time_label).font(type_::LABEL).color(time_color));
+        title_row = title_row.child(text(time_label).font(TextStyle::new(11.5, 400.0)).color(time_color));
     }
     let preview_text = typing
         .clone()
@@ -780,7 +806,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
         preview_row = preview_row.child(
             el().grow(1.0).shrink().min_w(0.0).child(
                 text(preview_text)
-                    .font(type_::BODY)
+                    .font(TextStyle::new(13.0, 400.0))
                     .color(preview_color)
                     .truncate(),
             ),
@@ -1069,9 +1095,12 @@ fn stories_compact_stack(s: &State, t: Theme) -> El {
                     .unwrap_or('•')
                     .to_uppercase()
                     .to_string();
+                let av_bg = chat
+                    .map(|c| peer_avatar_color(c.id, c.accent_color_id))
+                    .unwrap_or_else(|| peer_avatar_color(*cid, -1));
                 el().size(20.0, 20.0)
                     .radius(10.0)
-                    .fill(tg_blue().alpha(0.85))
+                    .fill(av_bg)
                     .center()
                     .child(text(ch).font(TextStyle::new(9.5, 700.0)).color(Color::WHITE))
             };
@@ -1230,9 +1259,12 @@ fn stories_strip(s: &State, t: Theme) -> El {
                 .unwrap_or('?')
                 .to_uppercase()
                 .to_string();
+            let av_bg = chat
+                .map(|c| peer_avatar_color(c.id, c.accent_color_id))
+                .unwrap_or_else(|| peer_avatar_color(cid, -1));
             el().size(44.0, 44.0)
                 .radius(22.0)
-                .fill(tg_blue().alpha(0.75))
+                .fill(av_bg)
                 .center()
                 .child(text(ch).font(TextStyle::new(15.0, 600.0)).color(Color::WHITE))
         };
@@ -1319,8 +1351,7 @@ fn folder_tab(active: ChatFilter, kind: ChatFilter, label: &str, unread: i32, t:
         } else {
             Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06)
         })
-        .press_scale(0.97)
-        .motion(motion::SNAPPY)
+        .motion(motion::INSTANT)
         .center()
         .on_press(move |s: &mut State| {
             s.sidebar.chat_filter = kind;
@@ -1330,6 +1361,7 @@ fn folder_tab(active: ChatFilter, kind: ChatFilter, label: &str, unread: i32, t:
                 td.load_folder_chats(fid, 40);
             }
             s.rebuild_chat_order();
+            s.ensure_visible_avatars();
         })
         .child(inner)
 }
