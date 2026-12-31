@@ -166,7 +166,7 @@ RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 - [ ] **Чек-листы** — `не начато` *(`inputMessageChecklist`)*
 - [ ] **Новое из Layer 238** — `не начато` *(Passkeys, суммаризация/AI-тон сообщений, бот-форумы, `audio_search_bot_username`)*
 - [ ] **Релиз 1.0 (#9)** — `не начато` *(версия `1.0.0` в `Cargo.toml` и UI, changelog; сейчас `0.2.4`)*
-- [ ] **Автотесты и headless-сценарии (#8)** — `in progress` *(28 unit-тестов в 8 модулях (`wallet_sign`, `media`, `updater`, `state/voice`, `state/settings`, `tdlib/session`, `log`, `emoji_atlas`) гоняются в CI (`cargo test --locked`), clippy `--all-targets`; `--script`-сценариев в CI нет)*
+- [ ] **Автотесты и headless-сценарии (#8)** — `in progress` *(20 unit-тестов в 8 модулях (`wallet_sign`, `media`, `updater`, `state/voice`, `state/settings`, `tdlib/session`, `log`, `emoji_atlas`) гоняются в CI (`cargo test --locked`), clippy `--all-targets`; `--script`-сценариев в CI нет)*
 
 Pre-release
 
