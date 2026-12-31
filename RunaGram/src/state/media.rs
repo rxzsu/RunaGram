@@ -731,6 +731,34 @@ impl State {
         }
     }
 
+    /// Holds a display-sleep inhibitor while a video is playing, a voice/audio clip is
+    /// playing, or a voice note is being recorded; releases it as soon as none is active.
+    pub fn sync_keep_awake(&mut self) {
+        let video_playing = self
+            .video_overlay
+            .as_ref()
+            .and_then(|v| v.player.as_ref())
+            .is_some_and(|p| p.is_playing())
+            || self.media.inline_videos.values().any(|p| p.is_playing());
+        let clip_playing = self
+            .media
+            .active_audio
+            .as_ref()
+            .is_some_and(|(_, _, p)| p.is_playing())
+            || self
+                .media
+                .active_voice
+                .as_ref()
+                .is_some_and(|(_, _, p)| p.is_playing());
+        let recording = self.chat.voice_rec.is_some();
+        let want = video_playing || clip_playing || recording;
+        if want && self.keep_awake.is_none() {
+            self.keep_awake = rune::KeepAwakeGuard::display("RunaGram: воспроизведение медиа / запись голосового").ok();
+        } else if !want && self.keep_awake.is_some() {
+            self.keep_awake = None;
+        }
+    }
+
     pub fn poll_video(&mut self) -> (bool, bool) {
         let Some(v) = self.video_overlay.as_ref() else {
             let inline_playing = self.media.inline_videos.values().any(|p| p.is_playing());

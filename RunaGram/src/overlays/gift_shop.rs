@@ -46,7 +46,7 @@ fn gift_visual_raw(
     let visual = if let Some(p) = sticker_path
         && let Some(pix) = s.media.lottie.pixels(p)
     {
-        el().size(size, size).pixels_fit(pix, SurfaceFit::Fit)
+        el().size(size, size).pixels_fit(pix, SurfaceFit::ScaleDown)
     } else if let Some(p) = sticker_path
         && s.media.lottie.is_raster_failed(p)
         && let Some(ctrl) = s.media.lottie.control(p)
@@ -63,7 +63,7 @@ fn gift_visual_raw(
         el().size(size, size)
             .radius(10.0)
             .clip_rounded(10.0)
-            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+            .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
     } else {
         let font_sz = (size * 0.52).round();
         el().size(size, size).center().child(
@@ -120,7 +120,7 @@ fn recipient_header(name: &str, photo: Option<&std::path::PathBuf>, s: &State, t
         el().size(av_size, av_size)
             .radius(av_size * 0.5)
             .clip_rounded(av_size * 0.5)
-            .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+            .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
     } else {
         let ch = name
             .chars()
@@ -583,6 +583,7 @@ fn confirm_premium_view(
         )
         .child(
             text_input(&s.profile.gift_shop_note, type_::BODY)
+                .selection_style(crate::state::selection_style())
                 .key("prem-gift-note")
                 .label("Подпись к подарку Premium")
                 .placeholder("Сообщение к подарку (необязательно)…", t.text_secondary)
@@ -730,6 +731,7 @@ fn confirm_resold_view(s: &State, t: Theme, g: &ResoldGiftItem, user_id: i64, na
         .child(specs)
         .child(
             text_input(&s.profile.gift_shop_note, type_::BODY)
+                .selection_style(crate::state::selection_style())
                 .key("resale-gift-note")
                 .label("Подпись к подарку")
                 .placeholder("Сообщение к подарку (необязательно)…", t.text_secondary)
@@ -933,6 +935,7 @@ fn confirm_view(s: &State, t: Theme, g: &AvailableGiftItem, user_id: i64, name: 
             .center_y()
             .child(
                 text_input(&s.profile.gift_shop_note, type_::BODY)
+                    .selection_style(crate::state::selection_style())
                     .key("gift-shop-note")
                     .label("Подпись к подарку")
                     .placeholder("Сообщение к подарку (необязательно)…", t.text_secondary)
@@ -1080,6 +1083,7 @@ fn resale_marketplace_view(s: &State, t: Theme, gift_id: i64, close_btn: El) -> 
         .center_y()
         .child(
             text_input(&s.profile.gift_shop_resale_query, type_::BODY)
+                .selection_style(crate::state::selection_style())
                 .key("resale-search")
                 .label("Поиск по модели, фону или узору")
                 .placeholder("Модель, фон или узор…", t.text_secondary)

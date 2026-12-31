@@ -15,6 +15,7 @@ pub(super) fn root_list(s: &State, t: Theme, show_close: bool) -> El {
 
     let search = row().w_full().px(12.0).pb(12.0).child(
         text_input(&s.settings.query, TextStyle::new(13.5, 400.0))
+            .selection_style(crate::state::selection_style())
             .key("settings-search")
             .label("Поиск настроек")
             .placeholder(s.i18n.tr("lng_dlg_filter", "Поиск настроек…"), t.text_secondary)
@@ -273,7 +274,7 @@ fn profile_card(s: &State, t: Theme) -> El {
         el().size(48.0, 48.0)
             .radius(24.0)
             .clip_rounded(24.0)
-            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+            .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
     } else {
         el().size(48.0, 48.0)
             .radius(24.0)

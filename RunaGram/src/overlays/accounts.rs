@@ -35,7 +35,7 @@ pub fn account_switcher(s: &State, t: Theme) -> El {
             el().size(42.0, 42.0)
                 .radius(21.0)
                 .clip_rounded(21.0)
-                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+                .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
         } else {
             el().size(42.0, 42.0)
                 .radius(21.0)

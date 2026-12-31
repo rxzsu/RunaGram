@@ -131,6 +131,7 @@ pub(super) fn field_h(
         )
         .child(
             text_input(edit, TextStyle::new(13.5, 400.0))
+                .selection_style(crate::state::selection_style())
                 .key(key)
                 .label(label)
                 .placeholder(placeholder, t.text_secondary)

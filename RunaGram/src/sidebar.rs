@@ -320,6 +320,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
         .child(
             el().key("sidebar-search-wrap").w_full().px(10.0).pb(8.0).child(
                 text_input(&s.sidebar.search, type_::BODY)
+                    .selection_style(crate::state::selection_style())
                     .key("search-input")
                     .label("Поиск чатов")
                     .placeholder(s.i18n.tr("lng_dlg_filter", "Поиск"), t.text_secondary)
@@ -602,7 +603,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
         el().size(av_size, av_size)
             .radius(av_size / 2.0)
             .clip_rounded(av_size / 2.0)
-            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+            .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
     } else {
         let av_bg = if selected {
             tg_blue()
@@ -767,7 +768,7 @@ fn chat_row_view(s: &State, id: i64) -> El {
             el().size(16.0, 16.0)
                 .radius(3.0)
                 .clip_rounded(3.0)
-                .pixels_fit(&dec.pixels, SurfaceFit::Fit),
+                .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown),
         );
     }
     if let Some(action) = &typing {
@@ -945,7 +946,7 @@ fn account_header_btn(s: &State, t: Theme) -> El {
         el().size(30.0, 30.0)
             .radius(15.0)
             .clip_rounded(15.0)
-            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+            .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
     } else {
         let initial = slot
             .filter(|a| {
@@ -1088,7 +1089,7 @@ fn stories_compact_stack(s: &State, t: Theme) -> El {
                 el().size(20.0, 20.0)
                     .radius(10.0)
                     .clip_rounded(10.0)
-                    .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                    .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
             } else {
                 let ch = chat
                     .and_then(|c| c.title.chars().next())
@@ -1153,7 +1154,7 @@ fn stories_strip(s: &State, t: Theme) -> El {
         el().size(48.0, 48.0)
             .radius(24.0)
             .clip_rounded(24.0)
-            .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+            .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
     } else {
         el().size(48.0, 48.0)
             .radius(24.0)
@@ -1251,7 +1252,7 @@ fn stories_strip(s: &State, t: Theme) -> El {
             el().size(44.0, 44.0)
                 .radius(22.0)
                 .clip_rounded(22.0)
-                .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
         } else {
             let ch = title
                 .chars()
@@ -1493,7 +1494,7 @@ fn forum_topic_row(s: &State, t: Theme, chat_id: i64, topic: &crate::tdlib::Foru
     let icon = if topic.icon_emoji_id != 0
         && let Some(px) = custom_emoji_pixels(s, topic.icon_emoji_id)
     {
-        el().size(23.0, 23.0).pixels_fit(px, SurfaceFit::Fit)
+        el().size(23.0, 23.0).pixels_fit(px, SurfaceFit::ScaleDown)
     } else {
         let emoji = if topic.is_general {
             "💬"
@@ -1676,7 +1677,7 @@ pub fn forum_topics_panel(s: &State, t: Theme, chat_id: i64) -> El {
         el().size(34.0, 34.0)
             .radius(17.0)
             .clip_rounded(17.0)
-            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+            .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
     } else {
         let initial = title.chars().next().unwrap_or('Ф').to_uppercase().to_string();
         el().size(34.0, 34.0)
@@ -1719,6 +1720,7 @@ pub fn forum_topics_panel(s: &State, t: Theme, chat_id: i64) -> El {
         .child(
             el().w_full().px(10.0).pb(8.0).child(
                 text_input(&s.forum.search, type_::BODY)
+                    .selection_style(crate::state::selection_style())
                     .key("forum-search-input")
                     .label("Поиск по темам")
                     .placeholder("Поиск тем…", t.text_secondary)
@@ -1743,6 +1745,7 @@ pub fn forum_topics_panel(s: &State, t: Theme, chat_id: i64) -> El {
                 .child(
                     el().grow(1.0).shrink().min_w(0.0).child(
                         text_input(&s.forum.new_topic_name, type_::BODY)
+                            .selection_style(crate::state::selection_style())
                             .key("forum-new-topic-input")
                             .label("Название темы")
                             .placeholder("Название темы…", t.text_secondary)

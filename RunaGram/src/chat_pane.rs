@@ -41,7 +41,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             el().size(34.0, 34.0)
                 .radius(17.0)
                 .clip_rounded(17.0)
-                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+                .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
         } else {
             let initial = chat
                 .title
@@ -297,6 +297,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             .child(search_icon(t.text_secondary))
             .child(
                 text_input(&s.chat.chat_search_input, type_::BODY)
+                    .selection_style(crate::state::selection_style())
                     .key("chat-search-input")
                     .label("Поиск сообщений в чате")
                     .placeholder("Поиск в чате…", t.text_secondary)
@@ -430,7 +431,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 el().size(30.0, 30.0)
                     .radius(6.0)
                     .clip_rounded(6.0)
-                    .pixels_fit(&decoded.pixels, SurfaceFit::Fit),
+                    .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown),
             );
         }
         pin_row = pin_row.child(
@@ -553,7 +554,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 el().size(36.0, 36.0)
                     .radius(8.0)
                     .clip_rounded(8.0)
-                    .pixels_fit(&dec.pixels, SurfaceFit::Fit),
+                    .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown),
             )
         } else {
             None
@@ -999,6 +1000,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
     };
 
     let composer_field = text_input(&s.chat.composer, type_::BODY)
+        .selection_style(crate::state::selection_style())
         .key("composer-input")
         .label(if is_channel { "Публикация" } else { "Сообщение" })
         .placeholder(
@@ -1356,11 +1358,11 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 el().size(24.0, 24.0)
                     .radius(6.0)
                     .clip_rounded(6.0)
-                    .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                    .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
             } else if let Some(first_em) = pack.stickers.first().map(|st| st.emoji.as_str())
                 && let Some(px) = s.media.emoji_atlas.get(first_em)
             {
-                el().size(22.0, 22.0).pixels_fit(&px, SurfaceFit::Fit)
+                el().size(22.0, 22.0).pixels_fit(&px, SurfaceFit::ScaleDown)
             } else {
                 let ch = pack.title.chars().next().unwrap_or('★').to_string();
                 text(ch)
@@ -1396,6 +1398,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             .child(search_icon(t.text_secondary))
             .child(
                 text_input(&s.chat.emoji_search, type_::LABEL)
+                    .selection_style(crate::state::selection_style())
                     .key("emoji-search-input")
                     .label("Поиск эмодзи и стикеров")
                     .placeholder("Поиск", t.text_secondary)
@@ -1485,7 +1488,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                                 el().size(56.0, 56.0)
                                     .radius(8.0)
                                     .clip_rounded(8.0)
-                                    .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                                    .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
                             } else {
                                 el().size(56.0, 56.0)
                                     .radius(8.0)
@@ -1548,7 +1551,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                         for (ei, em) in emojis.iter().enumerate() {
                             let em_ins = crate::emoji_atlas::normalize_vs16(em);
                             let em_glyph = if let Some(px) = s.media.emoji_atlas.get(em) {
-                                el().size(24.0, 24.0).pixels_fit(&px, SurfaceFit::Fit)
+                                el().size(24.0, 24.0).pixels_fit(&px, SurfaceFit::ScaleDown)
                             } else {
                                 text(em_ins.clone())
                                     .font(rune::TextStyle::new(19.0, 400.0))
@@ -1592,7 +1595,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                         for (ei, em) in cat.emojis.iter().take(120).enumerate() {
                             let em_ins = crate::emoji_atlas::normalize_vs16(em);
                             let em_glyph = if let Some(px) = s.media.emoji_atlas.get(em) {
-                                el().size(24.0, 24.0).pixels_fit(&px, SurfaceFit::Fit)
+                                el().size(24.0, 24.0).pixels_fit(&px, SurfaceFit::ScaleDown)
                             } else {
                                 text(em_ins.clone())
                                     .font(rune::TextStyle::new(19.0, 400.0))
@@ -1693,12 +1696,12 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                                 el().size(34.0, 34.0)
                                     .radius(7.0)
                                     .clip_rounded(7.0)
-                                    .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                                    .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
                             } else if let Some(px) = s.media.emoji_atlas.get(&st.emoji) {
                                 el().size(34.0, 34.0)
                                     .radius(7.0)
                                     .center()
-                                    .child(el().size(24.0, 24.0).pixels_fit(&px, SurfaceFit::Fit))
+                                    .child(el().size(24.0, 24.0).pixels_fit(&px, SurfaceFit::ScaleDown))
                             } else {
                                 el().size(34.0, 34.0)
                                     .radius(7.0)

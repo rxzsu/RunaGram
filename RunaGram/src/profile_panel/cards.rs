@@ -251,11 +251,11 @@ pub(super) fn avatar_with_orbit_gifts(
             let icon = if let Some(p) = &g.sticker_path
                 && let Some(pix) = s.media.lottie.pixels(p)
             {
-                el().size(sz, sz).pixels_fit(pix, SurfaceFit::Fit)
+                el().size(sz, sz).pixels_fit(pix, SurfaceFit::ScaleDown)
             } else if let Some(p) = &g.thumb_path
                 && let Some(dec) = s.media.images.get(p, true).or_else(|| s.media.images.get(p, false))
             {
-                el().size(sz, sz).pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                el().size(sz, sz).pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
             } else {
                 el().size(sz, sz)
                     .center()

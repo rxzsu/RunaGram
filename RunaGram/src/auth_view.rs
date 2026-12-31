@@ -742,6 +742,7 @@ pub fn auth_phone(s: &State, t: Theme) -> El {
         .child(el().w(1.0).h(22.0).fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16)))
         .child(
             text_input(&s.auth.phone, rune::TextStyle::new(16.0, 500.0))
+                .selection_style(crate::state::selection_style())
                 .key("phone-input")
                 .label("Номер телефона")
                 .placeholder("+7 999 000 00 00", t.text_secondary)
@@ -914,6 +915,7 @@ pub fn auth_code(s: &State, t: Theme) -> El {
         .child(boxes)
         .child(
             text_input(&s.auth.code, rune::TextStyle::new(20.0, 500.0))
+                .selection_style(crate::state::selection_style())
                 .key("code-input")
                 .label("Код подтверждения")
                 .color(Color::TRANSPARENT)
@@ -996,6 +998,7 @@ pub fn auth_password(s: &State, t: Theme) -> El {
             )
             .child(
                 text_input(&s.auth.password, type_::BODY)
+                    .selection_style(crate::state::selection_style())
                     .key("password-input")
                     .label("Облачный пароль")
                     .placeholder("Пароль 2FA", t.text_secondary)

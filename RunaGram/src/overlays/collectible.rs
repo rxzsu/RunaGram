@@ -130,7 +130,7 @@ pub fn collectible_modal(s: &State, t: Theme) -> El {
         el().size(22.0, 22.0)
             .radius(11.0)
             .clip_rounded(11.0)
-            .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+            .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
     } else {
         let ch = owner_name
             .chars()

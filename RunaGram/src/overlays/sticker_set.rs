@@ -10,7 +10,7 @@ fn sticker_cell_visual(s: &State, st: &StickerItem, size: f32, t: Theme) -> El {
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("tgs"));
         if is_tgs && let Some(px) = s.media.emoji_anims.pixels(path) {
-            return el().size(size, size).pixels_fit(px, SurfaceFit::Fit);
+            return el().size(size, size).pixels_fit(px, SurfaceFit::ScaleDown);
         }
         if let Some(dec) = s
             .media
@@ -20,7 +20,7 @@ fn sticker_cell_visual(s: &State, st: &StickerItem, size: f32, t: Theme) -> El {
         {
             return el()
                 .size(size, size)
-                .pixels_fit(&dec.pixels, SurfaceFit::Fit);
+                .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown);
         }
     }
     el().size(size, size).center().child(
@@ -153,7 +153,7 @@ pub fn sticker_set_modal(s: &State, t: Theme) -> El {
                     .and_then(|e| e.to_str())
                     .is_some_and(|e| e.eq_ignore_ascii_case("tgs"));
                 if is_tgs && let Some(px) = s.media.emoji_anims.pixels(path) {
-                    el().size(260.0, 260.0).pixels_fit(px, SurfaceFit::Fit)
+                    el().size(260.0, 260.0).pixels_fit(px, SurfaceFit::ScaleDown)
                 } else if let Some(dec) = s
                     .media
                     .images
@@ -161,7 +161,7 @@ pub fn sticker_set_modal(s: &State, t: Theme) -> El {
                     .or_else(|| s.media.images.get(path, true))
                 {
                     el().size(260.0, 260.0)
-                        .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                        .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
                 } else {
                     el().size(260.0, 260.0).center().child(
                         text(prev_emoji.clone())

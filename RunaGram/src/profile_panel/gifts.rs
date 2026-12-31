@@ -158,14 +158,14 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
     let visual = if let Some(p) = &g.sticker_path
         && let Some(pix) = s.media.lottie.pixels(p)
     {
-        el().size(78.0, 78.0).pixels_fit(pix, SurfaceFit::Fit)
+        el().size(78.0, 78.0).pixels_fit(pix, SurfaceFit::ScaleDown)
     } else if let Some(p) = &g.thumb_path
         && let Some(decoded) = s.media.images.get(p, true).or_else(|| s.media.images.get(p, false))
     {
         el().size(78.0, 78.0)
             .radius(10.0)
             .clip_rounded(10.0)
-            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+            .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
     } else {
         el().size(78.0, 78.0)
             .center()
@@ -228,7 +228,7 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
                     .size(sz, sz)
                     .opacity(0.16)
                     .rotate(rot)
-                    .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                    .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
                     .a11y_hidden(),
             );
         }
@@ -282,7 +282,7 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
                     .size(20.0, 20.0)
                     .radius(10.0)
                     .clip_rounded(10.0)
-                    .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                    .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
                     .a11y_hidden()
             } else {
                 let name = chat_opt

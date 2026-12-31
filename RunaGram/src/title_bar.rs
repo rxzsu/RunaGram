@@ -34,7 +34,7 @@ pub fn title_bar<S: 'static>(maximized: bool, active_title: Option<&str>) -> El 
         el().size(20.0, 20.0)
             .radius(10.0)
             .clip_rounded(10.0)
-            .pixels_fit(px, SurfaceFit::Fit)
+            .pixels_fit(px, SurfaceFit::ScaleDown)
     } else {
         el().size(20.0, 20.0)
             .radius(10.0)

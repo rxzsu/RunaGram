@@ -111,10 +111,10 @@ RunaGram/
 
 ## Headless-снепшоты UI
 
-Для быстрой визуальной проверки экранов без входа в аккаунт:
+Для быстрой визуальной проверки экранов без входа в аккаунт (флаги `--snap`/`--scene` приходят из `rune-devtools`, поэтому нужна фича `dev-tools` — без неё `--snap` игнорируется и просто открывается обычное окно):
 
 ```powershell
-cargo build --manifest-path RunaGram\Cargo.toml
+cargo build --manifest-path RunaGram\Cargo.toml --features dev-tools
 RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 ```
 

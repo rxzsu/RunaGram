@@ -259,6 +259,7 @@ pub(super) fn chat_extra_sections(
                         )
                         .child(
                             text_input(&s.profile.group_title_input, type_::BODY)
+                                .selection_style(crate::state::selection_style())
                                 .key("group-title-edit")
                                 .label("Название группы или канала")
                                 .color(t.text)
@@ -280,6 +281,7 @@ pub(super) fn chat_extra_sections(
                         )
                         .child(
                             text_input(&s.profile.group_desc_input, type_::BODY)
+                                .selection_style(crate::state::selection_style())
                                 .key("group-desc-edit")
                                 .label("Описание группы или канала")
                                 .color(t.text)

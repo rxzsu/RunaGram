@@ -32,7 +32,7 @@ pub fn message_context_menu(s: &State, t: Theme) -> El {
                 .motion(motion::SNAPPY)
                 .center()
                 .child(if let Some(px) = anim_px {
-                    el().size(20.0, 20.0).pixels_fit(px, SurfaceFit::Fit)
+                    el().size(20.0, 20.0).pixels_fit(px, SurfaceFit::ScaleDown)
                 } else {
                     text(em).font(TextStyle::new(15.0, 400.0)).color(Color::WHITE)
                 })
@@ -359,7 +359,7 @@ pub fn forward_modal(s: &State, t: Theme) -> El {
             el().size(36.0, 36.0)
                 .radius(18.0)
                 .clip_rounded(18.0)
-                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+                .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
         } else {
             let ch = chat
                 .title

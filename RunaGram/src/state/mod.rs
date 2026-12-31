@@ -60,6 +60,16 @@ pub fn tg_blue() -> Color {
     Color::srgb_u8(((v >> 16) & 0xFF) as u8, ((v >> 8) & 0xFF) as u8, (v & 0xFF) as u8)
 }
 
+/// Rounded accent-tinted selection highlight for all text fields.
+/// Active selection uses the app accent with white ink; inactive falls back to a
+/// neutral slate so unfocused windows still show what is selected.
+pub fn selection_style() -> rune::SelectionStyle {
+    rune::SelectionStyle::new(tg_blue())
+        .ink(Color::WHITE)
+        .inactive(Color::srgb_u8(0x4B, 0x55, 0x63), Some(Color::WHITE))
+        .radius(4.0)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ChatFilter {
     #[default]
@@ -924,6 +934,8 @@ pub struct State {
     pub accounts_open: bool,
     pub account_drag: Option<AccountDrag>,
     pub video_overlay: Option<VideoOverlay>,
+    /// Display-sleep inhibitor held while media is playing or a voice note is recording.
+    pub keep_awake: Option<rune::KeepAwakeGuard>,
     pub connection_since: std::time::Instant,
     pub connection_retry_at: std::time::Instant,
     pub connection_attempts: u32,
@@ -958,6 +970,7 @@ impl Default for State {
             accounts_open: false,
             account_drag: None,
             video_overlay: None,
+            keep_awake: None,
             connection_since: std::time::Instant::now(),
             connection_retry_at: std::time::Instant::now(),
             connection_attempts: 0,

@@ -457,8 +457,42 @@ fn last_taskbar_state() -> &'static std::sync::Mutex<Option<rune::Taskbar>> {
     T.get_or_init(|| std::sync::Mutex::new(None))
 }
 
+/// Russian names for the words Rune paints itself: text-field context menu
+/// (Cut/Copy/Paste/…), link menu items and window caption buttons. Rune defaults
+/// to English, so the app names them once at startup.
+fn install_rune_labels() {
+    rune::labels::set_locale("ru");
+    rune::set_labels(|label| {
+        use rune::Label;
+        let text = match label {
+            Label::Cut => "Вырезать",
+            Label::Copy => "Копировать",
+            Label::Paste => "Вставить",
+            Label::SelectAll => "Выделить всё",
+            Label::Undo => "Отменить",
+            Label::Redo => "Повторить",
+            Label::LearnSpelling => "Добавить в словарь",
+            Label::NoGuesses => "Нет вариантов",
+            Label::Spellcheck => "Проверка орфографии",
+            Label::SpellcheckLanguages => "Языки проверки",
+            Label::Minimize => "Свернуть",
+            Label::Maximize => "Развернуть",
+            Label::Restore => "Восстановить",
+            Label::Close => "Закрыть",
+            Label::OpenLink => "Открыть ссылку",
+            Label::CopyLink => "Копировать ссылку",
+            Label::SaveImageAs => "Сохранить изображение как…",
+            Label::CopyImage => "Копировать изображение",
+            Label::MoreNestedLines(n) => return Some(format!("… ещё {n} строк")),
+            _ => return None,
+        };
+        Some(text.to_string())
+    });
+}
+
 fn main() {
     updater::cleanup_old_binary();
+    install_rune_labels();
     let _ = rune_notify::register(&rune_notify::Identity::new("rxzsu.RunaGram", "RunaGram"));
     crate::log::td(format!("rune webm_available={}", rune::webm_available()));
     rune_notify::on_click(|click| {
@@ -533,6 +567,8 @@ fn main() {
         if vrec_wake {
             tx.wake_after(std::time::Duration::from_millis(150));
         }
+        // Keep the display awake while media plays or a voice note records.
+        s.sync_keep_awake();
         let (conn_changed, conn_wake) = s.poll_connection();
         changed |= conn_changed;
         if conn_wake {
@@ -687,6 +723,12 @@ fn main() {
     });
     App::new(spec)
         .prewarm_effects(rune::PrewarmEffects::BACKDROP_BLUR)
+        // Opt-in UI-thread stall watchdog: logs phase + sampled stack when a single
+        // turn blocks the UI thread longer than 500 ms (desktop only, no-op headless).
+        .stall_watchdog(std::time::Duration::from_millis(500))
+        .on_stall(|report| {
+            eprintln!("[Rune] {}", report.details());
+        })
         .on_window(|win: &rune::WindowHandle| {
             if let Ok(mut guard) = main_window_handle().lock() {
                 *guard = Some(win.clone());

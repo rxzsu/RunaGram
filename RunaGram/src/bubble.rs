@@ -342,11 +342,11 @@ pub fn message_bubble_block(
                 .on_press(move |s: &mut State| {
                     s.media.emoji_anims.replay(&replay_p);
                 })
-                .pixels_fit(px, SurfaceFit::Fit)
+                .pixels_fit(px, SurfaceFit::ScaleDown)
         } else if let Some(p) = &msg.photo_path
             && let Some(decoded) = s.media.images.get(p, false)
         {
-            el().size(104.0, 104.0).pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+            el().size(104.0, 104.0).pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
         } else {
             el().size(96.0, 96.0)
                 .center()
@@ -623,7 +623,7 @@ pub fn message_bubble_block(
             el().size(16.0, 16.0)
                 .radius(8.0)
                 .clip_rounded(8.0)
-                .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
         } else {
             let init = fwd_name
                 .chars()
@@ -1148,7 +1148,7 @@ pub fn message_bubble_block(
                         s.open_sticker_set_modal(id);
                     }
                 })
-                .pixels_fit(px, SurfaceFit::Fit)
+                .pixels_fit(px, SurfaceFit::ScaleDown)
         } else if let Some(p) = &msg.sticker_path
             && let Some(decoded) = s.media.images.get(p, false)
         {
@@ -1163,11 +1163,11 @@ pub fn message_bubble_block(
                         s.open_sticker_set_modal(id);
                     }
                 })
-                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+                .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
         } else if let Some(p) = &msg.photo_path
             && let Some(decoded) = s.media.images.get(p, false)
         {
-            el().size(sticker_size, sticker_size).pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+            el().size(sticker_size, sticker_size).pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
         } else {
             let em = if msg.text.is_empty() { "🙂" } else { msg.text.as_str() };
             el().size(96.0, 96.0)
@@ -1919,7 +1919,7 @@ pub fn message_bubble_block(
             .size(128.0, 128.0)
             .press_scale(0.94)
             .motion(motion::SNAPPY)
-            .pixels_fit(px, SurfaceFit::Fit);
+            .pixels_fit(px, SurfaceFit::ScaleDown);
         if let Some(p) = replay_path {
             anim_el = anim_el.on_press(move |s: &mut State| {
                 s.media.emoji_anims.replay(&p);
@@ -2165,7 +2165,7 @@ pub fn message_bubble_block(
                     el().size(av_size - 2.0, av_size - 2.0)
                         .radius((av_size - 2.0) / 2.0)
                         .clip_rounded((av_size - 2.0) / 2.0)
-                        .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                        .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
                 } else {
                     let initial = s
                         .sidebar
@@ -2432,16 +2432,16 @@ pub fn message_bubble_block(
                     .font(TextStyle::new(13.0, 700.0))
                     .color(Color::srgb_u8(0xFF, 0xC8, 0x3D))
             } else if let Some(px) = ce_px {
-                el().size(18.0, 18.0).pixels_fit(px, SurfaceFit::Fit)
+                el().size(18.0, 18.0).pixels_fit(px, SurfaceFit::ScaleDown)
             } else if let Some(px) = s
                 .media
                 .animated_emoji_paths
                 .get(r.emoji.as_str())
                 .and_then(|p| s.media.emoji_anims.pixels(p))
             {
-                el().size(18.0, 18.0).pixels_fit(px, SurfaceFit::Fit)
+                el().size(18.0, 18.0).pixels_fit(px, SurfaceFit::ScaleDown)
             } else if let Some(px) = s.media.emoji_atlas.get(&r.emoji) {
-                el().size(17.0, 17.0).pixels_fit(&px, SurfaceFit::Fit)
+                el().size(17.0, 17.0).pixels_fit(&px, SurfaceFit::ScaleDown)
             } else if is_ce {
                 text("✦")
                     .font(TextStyle::new(13.0, 600.0))

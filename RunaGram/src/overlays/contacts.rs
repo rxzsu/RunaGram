@@ -108,6 +108,7 @@ pub fn contacts_modal(s: &State, t: Theme) -> El {
         )
         .child(
             text_input(&s.contacts.phone_input, type_::BODY)
+                .selection_style(crate::state::selection_style())
                 .key("contact-phone-input")
                 .label("Номер телефона контакта")
                 .placeholder("+79991234567", t.text_secondary)
@@ -125,6 +126,7 @@ pub fn contacts_modal(s: &State, t: Theme) -> El {
                 .gap(8.0)
                 .child(
                     text_input(&s.contacts.first_input, type_::BODY)
+                        .selection_style(crate::state::selection_style())
                         .key("contact-first-input")
                         .label("Имя контакта")
                         .placeholder("Имя", t.text_secondary)
@@ -138,6 +140,7 @@ pub fn contacts_modal(s: &State, t: Theme) -> El {
                 )
                 .child(
                     text_input(&s.contacts.last_input, type_::BODY)
+                        .selection_style(crate::state::selection_style())
                         .key("contact-last-input")
                         .label("Фамилия контакта")
                         .placeholder("Фамилия", t.text_secondary)

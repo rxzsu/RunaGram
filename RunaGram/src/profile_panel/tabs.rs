@@ -48,7 +48,7 @@ pub(super) fn media_grid(s: &State, t: Theme, chat_id: i64) -> El {
             if let Some(p) = &path
                 && let Some(decoded) = s.media.images.get(p, false)
             {
-                tile = tile.pixels_fit(&decoded.pixels, SurfaceFit::Fit);
+                tile = tile.pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown);
             } else {
                 let lbl = match m.media_kind.as_deref() {
                     Some("video") => "Видео",

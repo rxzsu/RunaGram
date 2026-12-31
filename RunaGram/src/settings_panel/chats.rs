@@ -144,6 +144,7 @@ fn folders_manager_card(s: &State, t: Theme) -> El {
                 .gap(6.0)
                 .child(
                     text_input(&s.settings.new_folder_name, BODY_13)
+                        .selection_style(crate::state::selection_style())
                         .key("folder-new-input")
                         .label("Название новой папки")
                         .placeholder("Новая папка…", t.text_secondary)

@@ -290,6 +290,7 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
             )
             .child(
                 rune::text_input(&s.settings.wallet_send_to, TextStyle::new(12.0, 400.0))
+                    .selection_style(crate::state::selection_style())
                     .key("wallet-send-to")
                     .label("Адрес или @username получателя")
                     .placeholder("Адрес получателя (UQ… / EQ…)", t.text_secondary)
@@ -309,6 +310,7 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
                     .gap(8.0)
                     .child(
                         rune::text_input(&s.settings.wallet_send_amount, type_::BODY)
+                            .selection_style(crate::state::selection_style())
                             .key("wallet-send-amount")
                             .label("Сумма GRAM")
                             .placeholder("Сумма GRAM (напр. 0.1)", t.text_secondary)
@@ -339,6 +341,7 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
                             )
                             .child(
                                 rune::text_input(&s.settings.wallet_seqno, type_::BODY)
+                                    .selection_style(crate::state::selection_style())
                                     .key("wallet-seqno-input")
                                     .label("seqno контракта WalletTg")
                                     .placeholder("0", t.text_secondary)
@@ -352,6 +355,7 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
             )
             .child(
                 rune::text_input(&s.settings.wallet_send_comment, type_::BODY)
+                    .selection_style(crate::state::selection_style())
                     .key("wallet-send-comment")
                     .label("Комментарий к переводу")
                     .placeholder("Комментарий (необязательно)", t.text_secondary)
@@ -389,6 +393,7 @@ pub fn wallet_modal(s: &State, t: Theme) -> El {
                             .gap(6.0)
                             .child(
                                 rune::text_input(&s.settings.wallet_password_input, type_::BODY)
+                                    .selection_style(crate::state::selection_style())
                                     .key("wallet-2fa-input")
                                     .label("Облачный пароль 2FA для кошелька")
                                     .placeholder("Облачный пароль 2FA…", t.text_secondary)

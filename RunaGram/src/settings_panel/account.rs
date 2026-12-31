@@ -83,7 +83,7 @@ fn avatar_el(photo: Option<&std::path::PathBuf>, name: &str, s: &State) -> El {
             .size(40.0, 40.0)
             .radius(20.0)
             .clip_rounded(20.0)
-            .pixels_fit(&decoded.pixels, SurfaceFit::Fit);
+            .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown);
     }
     let initial = name
         .trim()

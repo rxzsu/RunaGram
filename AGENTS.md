@@ -22,6 +22,6 @@
 
 ## 3. Архитектура и проверка изменений
 - Фоновая работа (TDLib, декодирование изображений, сеть) — только вне UI-потока с пробуждением через `rune::Waker`.
-- После правок UI собирай проект (`cargo build --manifest-path RunaGram\Cargo.toml`) и проверяй результат headless-снепшотами (`--snap <path>.png --scene chats|auth|profile|settings|...` — полный список сцен в `README.md`), открывая PNG для визуальной проверки.
+- После правок UI собирай проект (`cargo build --manifest-path RunaGram\Cargo.toml`) и проверяй результат headless-снепшотами (`--snap <path>.png --scene chats|auth|profile|settings|...` — полный список сцен в `README.md`), открывая PNG для визуальной проверки. Для `--snap`/`--scene` собирай с фичей `dev-tools` (`cargo build --features dev-tools`): без неё `--snap` игнорируется и открывается обычное окно.
 - У каждого фокусируемого текстового поля должен быть `.label(...)` (без debug a11y-предупреждений).
 - Не храни секреты (`tdlib.config.json`, `tdlib_data/`, `tdlib_files/`, `proxy.json`) в git.

@@ -19,7 +19,7 @@ pub fn chat_peek_modal(s: &State, t: Theme) -> El {
         el().size(36.0, 36.0)
             .radius(18.0)
             .clip_rounded(18.0)
-            .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+            .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
     } else {
         let ch = title
             .chars()
@@ -169,7 +169,7 @@ pub fn chat_peek_modal(s: &State, t: Theme) -> El {
                 .w(340.0)
                 .h(480.0)
                 .opacity(0.65)
-                .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
                 .a11y_hidden(),
         );
     }

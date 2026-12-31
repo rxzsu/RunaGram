@@ -43,7 +43,7 @@ pub fn comments_modal(s: &State, t: Theme) -> El {
                 el().size(32.0, 32.0)
                     .radius(16.0)
                     .clip_rounded(16.0)
-                    .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                    .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
             } else {
                 el().size(32.0, 32.0)
                     .radius(16.0)
@@ -120,7 +120,7 @@ pub fn comments_modal(s: &State, t: Theme) -> El {
             el().size(30.0, 30.0)
                 .radius(15.0)
                 .clip_rounded(15.0)
-                .pixels_fit(&dec.pixels, SurfaceFit::Fit)
+                .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown)
         })
         .unwrap_or_else(|| {
             el().size(30.0, 30.0)
@@ -193,6 +193,7 @@ pub fn comments_modal(s: &State, t: Theme) -> El {
                 .border_sides([1.0, 0.0, 0.0, 0.0], Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E))
                 .child(
                     rune::text_input(&s.chat.comment_input, type_::BODY)
+                        .selection_style(crate::state::selection_style())
                         .key("comment-input")
                         .label("Комментарий")
                         .placeholder("Написать комментарий…", t.text_secondary)

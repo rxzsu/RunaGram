@@ -1108,7 +1108,7 @@ impl ImageCache {
         const MIN_ASPECT: f32 = 0.55;
         const MIN_SIDE: f32 = 120.0;
         let Some(img) = self.photos.get(path) else {
-            return (max_w * 0.78, max_h * 0.78, SurfaceFit::Fit);
+            return (max_w * 0.78, max_h * 0.78, SurfaceFit::ScaleDown);
         };
         let iw = img.width.max(1) as f32;
         let ih = img.height.max(1) as f32;
@@ -1133,7 +1133,7 @@ impl ImageCache {
         (
             (crop_w * scale).round().max(1.0),
             (crop_h * scale).round().max(1.0),
-            if cropped { SurfaceFit::Fill } else { SurfaceFit::Fit },
+            if cropped { SurfaceFit::Fill } else { SurfaceFit::ScaleDown },
         )
     }
 }
@@ -1191,7 +1191,7 @@ mod adaptive_photo_tests {
         let cache = cache_with(200, 150);
         let (w, h, fit) = cache.adaptive_photo_size(Path::new("adaptive-test.png"), 460.0, 380.0);
         assert_eq!((w, h), (200.0, 150.0));
-        assert_eq!(fit, SurfaceFit::Fit);
+        assert_eq!(fit, SurfaceFit::ScaleDown);
     }
 
     #[test]
@@ -1199,7 +1199,7 @@ mod adaptive_photo_tests {
         let cache = cache_with(60, 40);
         let (w, h, fit) = cache.adaptive_photo_size(Path::new("adaptive-test.png"), 460.0, 380.0);
         assert_eq!((w, h), (120.0, 80.0));
-        assert_eq!(fit, SurfaceFit::Fit);
+        assert_eq!(fit, SurfaceFit::ScaleDown);
     }
 
     #[test]

@@ -50,10 +50,10 @@ pub fn status_emoji_el(
     if let Some(id) = ce_id {
         if let Some(path) = s.media.custom_emoji_paths.get(&id) {
             if let Some(pix) = s.media.emoji_anims.pixels(path) {
-                return Some(el().size(size, size).pixels_fit(pix, SurfaceFit::Fit));
+                return Some(el().size(size, size).pixels_fit(pix, SurfaceFit::ScaleDown));
             }
             if let Some(pix) = s.media.lottie.pixels(path) {
-                return Some(el().size(size, size).pixels_fit(pix, SurfaceFit::Fit));
+                return Some(el().size(size, size).pixels_fit(pix, SurfaceFit::ScaleDown));
             }
             if let Some(dec) = s
                 .media
@@ -63,7 +63,7 @@ pub fn status_emoji_el(
             {
                 return Some(
                     el().size(size, size)
-                        .pixels_fit(&dec.pixels, SurfaceFit::Fit),
+                        .pixels_fit(&dec.pixels, SurfaceFit::ScaleDown),
                 );
             }
         }
@@ -356,7 +356,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         el().size(avatar_size, avatar_size)
             .radius(avatar_size * 0.5)
             .clip_rounded(avatar_size * 0.5)
-            .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+            .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
     } else {
         let initial = chat
             .title
@@ -1096,7 +1096,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
             el().size(42.0, 42.0)
                 .radius(21.0)
                 .clip_rounded(21.0)
-                .pixels_fit(&decoded.pixels, SurfaceFit::Fit)
+                .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
         } else {
             let init = ch
                 .title
