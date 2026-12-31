@@ -11,6 +11,13 @@ impl State {
         }
         self.chat.voice_error.clear();
         self.chat.selected_chat = Some(chat_id);
+        let unread_n = self
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .map(|c| c.unread_count.max(0) as usize)
+            .unwrap_or(0);
+        self.chat.unread_divider = (unread_n > 0).then_some((chat_id, unread_n));
         self.chat.selected_msg = None;
         self.chat.scheduled_open = false;
         self.profile.open = false;

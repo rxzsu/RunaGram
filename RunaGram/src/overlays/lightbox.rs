@@ -38,6 +38,28 @@ pub fn photo_lightbox(s: &State, path: &std::path::Path) -> El {
         .child(text("Esc  ·  Закрыть").font(type_::LABEL).color(Color::WHITE))
         .on_press(|s: &mut State| s.media.lightbox_path = None);
 
+    let edit_path = path.to_path_buf();
+    let edit_btn = el()
+        .key("lightbox-edit")
+        .role("button")
+        .label("Редактировать фото")
+        .h(34.0)
+        .px(14.0)
+        .radius(17.0)
+        .fill(Color::srgba_u8(0x16, 0x18, 0x20, 0xD8))
+        .hover(Color::srgba_u8(0x28, 0x2C, 0x38, 0xEB))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x18))
+        .center()
+        .on_press(move |s: &mut State| {
+            s.media.photo_editor = Some(super::PhotoEditorState::new(edit_path.clone()));
+            s.media.lightbox_path = None;
+        })
+        .child(
+            text("✎ Изменить")
+                .font(TextStyle::new(12.5, 600.0))
+                .color(Color::WHITE),
+        );
+
     col()
         .key("lightbox-overlay")
         .focusable(true)
@@ -61,8 +83,10 @@ pub fn photo_lightbox(s: &State, path: &std::path::Path) -> El {
                 .w_full()
                 .h(56.0)
                 .px(20.0)
+                .gap(10.0)
                 .center_y()
                 .justify_end()
+                .child(edit_btn)
                 .child(close_btn),
         )
         .child(

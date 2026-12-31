@@ -867,8 +867,57 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
                 base
             }
         };
+        let unread_divider_idx: Option<usize> = s
+            .chat
+            .unread_divider
+            .filter(|&(cid, n)| cid == chat_id && n > 0)
+            .and_then(|(_, n)| {
+                let mut seen = 0usize;
+                let mut found = None;
+                for (idx, m) in list.iter().enumerate().rev() {
+                    if !m.is_outgoing {
+                        seen += 1;
+                        if seen == n {
+                            found = Some(idx);
+                            break;
+                        }
+                    }
+                }
+                found
+            });
         while i < list.len() {
             let msg = &list[i];
+            if unread_divider_idx == Some(i) {
+                msg_col = msg_col.child(
+                    row()
+                        .key(format!("unread-sep-{chat_id}"))
+                        .w_full()
+                        .h(26.0)
+                        .px(14.0)
+                        .my(6.0)
+                        .fill(Color::srgba_u8(0x28, 0x22, 0x2A, 0xDC))
+                        .border_sides(
+                            [1.0, 0.0, 1.0, 0.0],
+                            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A),
+                        )
+                        .center_y()
+                        .child(el().grow(1.0))
+                        .child(
+                            text("Непрочитанные сообщения")
+                                .font(rune::TextStyle::new(11.5, 600.0))
+                                .color(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0xEC)),
+                        )
+                        .child(
+                            el().grow(1.0).child(
+                                row().w_full().justify_end().child(
+                                    text("▾")
+                                        .font(rune::TextStyle::new(11.5, 600.0))
+                                        .color(t.text_secondary),
+                                ),
+                            ),
+                        ),
+                );
+            }
             let dkey = format::day_key(msg.date);
             if msg.date > 0 && last_day != Some(dkey) {
                 last_day = Some(dkey);
