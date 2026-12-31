@@ -1551,6 +1551,31 @@ impl State {
             TdEvent::StorageStatisticsLoaded { size, count } => {
                 self.settings.storage_stats = Some((size, count));
             }
+            TdEvent::CollectibleItemInfoLoaded {
+                value,
+                is_username,
+                purchase_date,
+                currency,
+                amount,
+                cryptocurrency,
+                cryptocurrency_amount,
+                url,
+            } => {
+                if let Some(m) = self.profile.collectible_modal.as_mut()
+                    && m.is_username == is_username
+                    && m.value.eq_ignore_ascii_case(&value)
+                {
+                    m.purchase_date = purchase_date;
+                    m.currency = currency;
+                    m.amount = amount;
+                    m.cryptocurrency = cryptocurrency;
+                    m.cryptocurrency_amount = cryptocurrency_amount;
+                    if !url.is_empty() {
+                        m.url = url;
+                    }
+                    m.loaded = true;
+                }
+            }
             TdEvent::PremiumGiftPaymentFormReady {
                 form_id,
                 user_id,

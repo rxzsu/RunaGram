@@ -676,6 +676,54 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
             let count = val.get("count").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             events.push(TdEvent::StorageStatisticsLoaded { size, count });
         }
+        Some("collectibleItemInfo") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            let (is_username, value) = if let Some(rest) = extra.strip_prefix("collectible:") {
+                let mut parts = rest.splitn(2, ':');
+                let k = parts.next().unwrap_or("u");
+                let v = parts.next().unwrap_or("").to_string();
+                (k == "u", v)
+            } else {
+                (true, String::new())
+            };
+            let purchase_date = val
+                .get("purchase_date")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let currency = val
+                .get("currency")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let amount = val.get("amount").and_then(|v| v.as_i64()).unwrap_or(0);
+            let cryptocurrency = val
+                .get("cryptocurrency")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let cryptocurrency_amount = val
+                .get("cryptocurrency_amount")
+                .and_then(|v| {
+                    v.as_i64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                })
+                .unwrap_or(0);
+            let url = val
+                .get("url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            events.push(TdEvent::CollectibleItemInfoLoaded {
+                value,
+                is_username,
+                purchase_date,
+                currency,
+                amount,
+                cryptocurrency,
+                cryptocurrency_amount,
+                url,
+            });
+        }
         Some("paymentForm") => {
             let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
             if let Some(rest) = extra.strip_prefix("premium_gift_form:") {
@@ -1996,6 +2044,48 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                                 0,
                             )
                         };
+                        let (
+                            slug_name,
+                            gift_address,
+                            uses_on_chain_resale,
+                            resale_star_price,
+                            resale_gram_cent_price,
+                            resale_gram_amount,
+                            resale_gram_only,
+                        ) = if sent_type == Some("sentGiftUpgraded") {
+                            let ug = sent.get("gift");
+                            let rp = ug.and_then(|g| g.get("resale_parameters"));
+                            (
+                                ug.and_then(|g| g.get("name"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                ug.and_then(|g| g.get("gift_address"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string(),
+                                ug.and_then(|g| g.get("uses_on_chain_resale"))
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false),
+                                rp.and_then(|p| p.get("star_count"))
+                                    .and_then(|v| v.as_i64())
+                                    .unwrap_or(0),
+                                rp.and_then(|p| p.get("gram_cent_count"))
+                                    .and_then(|v| v.as_i64())
+                                    .unwrap_or(0),
+                                rp.and_then(|p| p.get("gram_amount"))
+                                    .and_then(|v| {
+                                        v.as_i64()
+                                            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                                    })
+                                    .unwrap_or(0),
+                                rp.and_then(|p| p.get("gram_only"))
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false),
+                            )
+                        } else {
+                            (String::new(), String::new(), false, 0, 0, 0, false)
+                        };
                         let emoji = sticker
                             .and_then(|s| s.get("emoji"))
                             .and_then(|v| v.as_str())
@@ -2088,6 +2178,13 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                             max_upgraded_count,
                             value_currency,
                             value_amount,
+                            slug_name,
+                            gift_address,
+                            uses_on_chain_resale,
+                            resale_star_price,
+                            resale_gram_cent_price,
+                            resale_gram_amount,
+                            resale_gram_only,
                         });
                     }
                 }

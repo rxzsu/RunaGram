@@ -8,6 +8,8 @@ use rune::{
     open_path, row, text, text_input,
 };
 
+pub use self::icons::gram_gem_icon;
+
 pub fn status_emoji_el(
     s: &State,
     user_id: Option<i64>,
@@ -931,7 +933,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                         .hover(tg_blue().alpha(0.14))
                         .radius(4.0)
                         .on_press(move |s: &mut State, _tx: &mut rune::Tx| {
-                            s.open_profile_by_username(&copy_u);
+                            s.open_collectible_info(chat_id, copy_u.clone(), true);
                         })
                         .child(
                             text(label_u)

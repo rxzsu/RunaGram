@@ -1,5 +1,26 @@
 use super::*;
 
+/// Faceted TON/GRAM gem icon matching Telegram's native gift marketplace diamond.
+pub fn gram_gem_icon(size: f32, color: Color) -> El {
+    let s = Shape::new()
+        .view_box(24.0, 24.0)
+        .fill_svg(
+            "M6.5 3.5 L17.5 3.5 L22.0 9.0 L12.0 21.0 L2.0 9.0 Z",
+            color,
+        )
+        .fill_svg(
+            "M7.4 4.8 L16.6 4.8 L19.8 8.8 L12.0 18.4 L4.2 8.8 Z",
+            Color::srgba_u8(0x00, 0x00, 0x00, 0x08),
+        )
+        .stroke_svg(
+            "M2.6 9.0 L21.4 9.0 M8.5 9.0 L12.0 20.2 L15.5 9.0 M8.5 9.0 L10.2 3.8 M15.5 9.0 L13.8 3.8",
+            1.1,
+            LineCap::Round,
+            Color::srgba_u8(0x00, 0x00, 0x00, 0x22),
+        );
+    el().size(size, size).shape(s).a11y_hidden()
+}
+
 pub(super) fn back_icon(color: Color) -> El {
     let s = Shape::new().stroke_svg("M12 4 L6 10 L12 16", 1.8, LineCap::Round, color);
     el().size(20.0, 20.0).shape(s)

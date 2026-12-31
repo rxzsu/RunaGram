@@ -32,6 +32,89 @@ pub fn sidebar(s: &State, t: Theme) -> El {
     };
 
     let mut scroll_body = col().w_full();
+    let compact = s.prefs.sidebar_width < 130.0;
+    if compact {
+        let mut rail = col()
+            .key("sidebar")
+            .w(72.0)
+            .h_full()
+            .min_h(0.0)
+            .fill(Color::srgb_u8(0x14, 0x15, 0x19))
+            .child(
+                el().w_full()
+                    .h(54.0)
+                    .center()
+                    .child(
+                        el().key("sidebar-menu-btn")
+                            .role("button")
+                            .label("Меню")
+                            .size(38.0, 38.0)
+                            .radius(19.0)
+                            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                            .press_scale(0.92)
+                            .motion(motion::SNAPPY)
+                            .center()
+                            .on_press(|s: &mut State| s.accounts_open = !s.accounts_open)
+                            .child(
+                                el().size(18.0, 18.0).shape(
+                                    Shape::new()
+                                        .stroke_svg("M3.0 5.0 L15.0 5.0", 1.7, LineCap::Round, t.text_secondary)
+                                        .stroke_svg("M3.0 9.0 L15.0 9.0", 1.7, LineCap::Round, t.text_secondary)
+                                        .stroke_svg("M3.0 13.0 L15.0 13.0", 1.7, LineCap::Round, t.text_secondary),
+                                ),
+                            ),
+                    ),
+            );
+
+        let archived_count = s.sidebar.chats.values().filter(|c| c.is_archived).count();
+        let mut compact_scroll = col().w_full().items_center().gap(2.0);
+        if s.sidebar.show_archive || (archived_count > 0 && s.sidebar.chat_filter == ChatFilter::All) {
+            let archive_icon = el().size(20.0, 20.0).shape(
+                Shape::new()
+                    .fill_svg("M3.0 4.5 L17.0 4.5 L17.0 7.5 L3.0 7.5 Z", Color::WHITE)
+                    .fill_svg(
+                        "M4.0 8.5 L16.0 8.5 L16.0 15.5 C16.0 16.05 15.55 16.5 15.0 16.5 L5.0 16.5 C4.45 16.5 4.0 16.05 4.0 15.5 Z",
+                        Color::WHITE,
+                    )
+                    .stroke_svg("M7.8 11.3 L12.2 11.3", 1.6, LineCap::Round, tg_blue()),
+            );
+            compact_scroll = compact_scroll.child(
+                el().key("archive-row-compact")
+                    .role("button")
+                    .label("Архив")
+                    .w_full()
+                    .h(54.0)
+                    .center()
+                    .on_press(|s: &mut State| s.toggle_archive_view())
+                    .child(
+                        el().size(44.0, 44.0)
+                            .radius(22.0)
+                            .fill(if s.sidebar.show_archive {
+                                Color::srgb_u8(0x2F, 0x35, 0x42)
+                            } else {
+                                tg_blue()
+                            })
+                            .center()
+                            .child(if s.sidebar.show_archive {
+                                text("←").font(TextStyle::new(18.0, 600.0)).color(Color::WHITE)
+                            } else {
+                                archive_icon
+                            }),
+                    ),
+            );
+        }
+        compact_scroll = compact_scroll.child(chat_list);
+        rail = rail.child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .shrink()
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(compact_scroll),
+        );
+        return rail;
+    }
     let archived_chats: Vec<&crate::tdlib::ChatSummary> = s
         .sidebar
         .chats
@@ -169,7 +252,7 @@ pub fn sidebar(s: &State, t: Theme) -> El {
 
     let mut root = col()
         .key("sidebar")
-        .w(s.prefs.sidebar_width.clamp(220.0, 540.0))
+        .w(s.prefs.sidebar_width.clamp(72.0, 540.0))
         .h_full()
         .min_h(0.0)
         .fill(Color::srgb_u8(0x14, 0x15, 0x19))
@@ -543,6 +626,51 @@ fn chat_row_view(s: &State, id: i64) -> El {
             .get(&fid)
             .is_some_and(|&(_, p)| p),
     };
+    if s.prefs.sidebar_width < 130.0 {
+        let mut cell = el()
+            .key(format!("chat-compact-{id}"))
+            .role("button")
+            .label(chat.title.clone())
+            .w_full()
+            .h(row_h)
+            .radius(12.0)
+            .fill(if selected {
+                tg_blue().alpha(0.24)
+            } else {
+                Color::TRANSPARENT
+            })
+            .hover(if selected {
+                tg_blue().alpha(0.30)
+            } else {
+                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07)
+            })
+            .center()
+            .on_press(move |s: &mut State| {
+                s.select_chat(id);
+            })
+            .child(avatar);
+        if chat.unread_count > 0 && s.prefs.show_unread_badges {
+            let badge_txt = if chat.unread_count > 99 {
+                "99+".into()
+            } else {
+                chat.unread_count.to_string()
+            };
+            cell = cell.child(
+                el().absolute(30.0, 6.0)
+                    .px(5.0)
+                    .h(16.0)
+                    .radius(8.0)
+                    .fill(tg_blue())
+                    .center()
+                    .child(
+                        text(badge_txt)
+                            .font(TextStyle::new(9.5, 700.0))
+                            .color(Color::WHITE),
+                    ),
+            );
+        }
+        return cell;
+    }
     let is_muted = if chat.notif.use_default_mute_for {
         let scope_key = if chat.is_channel {
             "channels"

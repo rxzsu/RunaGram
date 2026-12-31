@@ -314,6 +314,183 @@ pub fn gift_modal(s: &State, chat_id: i64, idx: usize) -> Option<El> {
         );
     }
 
+    let on_sale_gram = if g.resale_gram_amount > 0 {
+        Some(g.resale_gram_amount as f64 / 1_000_000_000.0)
+    } else if g.resale_gram_cent_price > 0 {
+        Some(g.resale_gram_cent_price as f64 / 100.0)
+    } else {
+        None
+    };
+    let on_sale_stars = (g.resale_star_price > 0 && !g.resale_gram_only).then_some(g.resale_star_price);
+    if let Some(grams) = on_sale_gram {
+        let gtxt = if (grams - grams.round()).abs() < 0.001 {
+            format!("{:.0}", grams.round())
+        } else {
+            format!("{grams:.2}")
+        };
+        header_hero = header_hero.child(
+            row()
+                .px(10.0)
+                .h(22.0)
+                .gap(4.0)
+                .radius(11.0)
+                .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x38))
+                .center_y()
+                .child(text("В продаже за").font(TextStyle::new(11.5, 600.0)).color(Color::WHITE))
+                .child(crate::profile_panel::gram_gem_icon(12.0, Color::WHITE))
+                .child(text(gtxt).font(TextStyle::new(11.5, 700.0)).color(Color::WHITE)),
+        );
+    } else if let Some(st) = on_sale_stars {
+        header_hero = header_hero.child(
+            el().px(10.0)
+                .h(22.0)
+                .radius(11.0)
+                .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x38))
+                .center()
+                .child(
+                    text(format!("В продаже за ★ {st}"))
+                        .font(TextStyle::new(11.5, 700.0))
+                        .color(Color::WHITE),
+                ),
+        );
+    }
+
+    let mut inner_col = col()
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec::default())
+        .px(16.0)
+        .py(14.0)
+        .gap(10.0)
+        .child(table);
+    if !g.gift_address.is_empty() {
+        let ton_url = format!("https://tonviewer.com/{}", g.gift_address);
+        inner_col = inner_col.child(
+            row()
+                .w_full()
+                .center()
+                .gap(4.0)
+                .child(
+                    text("Подарок хранится в блокчейне TON.")
+                        .font(TextStyle::new(11.5, 400.0))
+                        .color(t.text_secondary),
+                )
+                .child(
+                    el().key("gift-tonviewer-link")
+                        .role("button")
+                        .label("Посмотреть в блокчейне TON")
+                        .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
+                            let _ = tx.open_url(&ton_url);
+                        })
+                        .child(
+                            text("Посмотреть ›")
+                                .font(TextStyle::new(11.5, 600.0))
+                                .color(tg_blue()),
+                        ),
+                ),
+        );
+    }
+
+    let slug_name = g.slug_name.clone();
+    let uses_on_chain = g.uses_on_chain_resale;
+    let gram_amt = g.resale_gram_amount;
+    let gram_cent = g.resale_gram_cent_price;
+    let star_price = g.resale_star_price;
+    let gram_only = g.resale_gram_only;
+
+    let footer_btn = if let Some(grams) = on_sale_gram
+        && !slug_name.is_empty()
+    {
+        let gtxt = if (grams - grams.round()).abs() < 0.001 {
+            format!("{:.0} GRAM", grams.round())
+        } else {
+            format!("{grams:.2} GRAM")
+        };
+        let buy_lbl = format!("Купить за {gtxt}");
+        el().key("gift-modal-buy-gram")
+            .role("button")
+            .label(buy_lbl)
+            .w_full()
+            .h(38.0)
+            .radius(10.0)
+            .fill(tg_blue())
+            .hover(tg_blue().alpha(0.88))
+            .press_scale(0.97)
+            .motion(motion::SNAPPY)
+            .center()
+            .on_press(move |s: &mut State| {
+                let Some(me_id) = s.settings.me.as_ref().map(|m| m.id) else {
+                    s.toast("Войдите в аккаунт для покупки.".into());
+                    return;
+                };
+                if uses_on_chain && gram_amt > 0 {
+                    if let Some(td) = &s.td {
+                        td.get_gift_on_chain_purchase_transaction(
+                            &slug_name, me_id, gram_amt, "", false,
+                        );
+                    }
+                    s.toast("Запрос ончейн-счёта TON…".into());
+                } else if gram_cent > 0 {
+                    if let Some(td) = &s.td {
+                        td.send_resold_gift_gram(&slug_name, me_id, gram_cent, "", false);
+                    }
+                } else if !gram_only
+                    && star_price > 0
+                    && let Some(td) = &s.td
+                {
+                    td.send_resold_gift(&slug_name, me_id, star_price, "", false);
+                }
+            })
+            .child(
+                row()
+                    .gap(5.0)
+                    .center_y()
+                    .child(text("Купить за").font(TextStyle::new(13.5, 600.0)).color(Color::WHITE))
+                    .child(crate::profile_panel::gram_gem_icon(14.0, Color::WHITE))
+                    .child(text(gtxt).font(TextStyle::new(13.5, 700.0)).color(Color::WHITE)),
+            )
+    } else if let Some(st) = on_sale_stars
+        && !slug_name.is_empty()
+    {
+        let buy_lbl = format!("Купить за ★ {st}");
+        el().key("gift-modal-buy-stars")
+            .role("button")
+            .label(buy_lbl.clone())
+            .w_full()
+            .h(38.0)
+            .radius(10.0)
+            .fill(tg_blue())
+            .hover(tg_blue().alpha(0.88))
+            .press_scale(0.97)
+            .motion(motion::SNAPPY)
+            .center()
+            .on_press(move |s: &mut State| {
+                let Some(me_id) = s.settings.me.as_ref().map(|m| m.id) else {
+                    s.toast("Войдите в аккаунт для покупки.".into());
+                    return;
+                };
+                if let Some(td) = &s.td {
+                    td.send_resold_gift(&slug_name, me_id, st, "", false);
+                }
+            })
+            .child(text(buy_lbl).font(TextStyle::new(13.5, 600.0)).color(Color::WHITE))
+    } else {
+        el().key("gift-modal-ok")
+            .role("button")
+            .label("OK")
+            .w_full()
+            .h(38.0)
+            .radius(10.0)
+            .fill(tg_blue())
+            .hover(tg_blue().alpha(0.88))
+            .press_scale(0.97)
+            .motion(motion::SNAPPY)
+            .center()
+            .child(text("OK").font(type_::BODY).color(Color::WHITE))
+            .on_press(|s: &mut State| s.profile.selected_gift = None)
+    };
+
     let card = col()
         .key("gift-modal-card")
         .w(376.0)
@@ -327,37 +504,13 @@ pub fn gift_modal(s: &State, chat_id: i64, idx: usize) -> Option<El> {
         .motion(motion::SNAPPY)
         .on_press(|_s: &mut State| {})
         .child(header_hero)
-        .child(
-            col()
-                .w_full()
-                .shrink()
-                .min_h(0.0)
-                .scroll(rune::ScrollSpec::default())
-                .px(16.0)
-                .py(14.0)
-                .gap(10.0)
-                .child(table),
-        )
+        .child(inner_col)
         .child(
             el().w_full()
                 .px(16.0)
                 .py(12.0)
                 .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x18))
-                .child(
-                    el().key("gift-modal-ok")
-                        .role("button")
-                        .label("OK")
-                        .w_full()
-                        .h(38.0)
-                        .radius(10.0)
-                        .fill(tg_blue())
-                        .hover(tg_blue().alpha(0.88))
-                        .press_scale(0.97)
-                        .motion(motion::SNAPPY)
-                        .center()
-                        .child(text("OK").font(type_::BODY).color(Color::WHITE))
-                        .on_press(|s: &mut State| s.profile.selected_gift = None),
-                ),
+                .child(footer_btn),
         );
 
     Some(

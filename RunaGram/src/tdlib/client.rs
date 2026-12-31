@@ -2190,6 +2190,26 @@ impl TdClient {
         }));
     }
 
+    pub fn get_collectible_item_info(&self, value: &str, is_username: bool) {
+        let kind = if is_username { "u" } else { "p" };
+        let item_type = if is_username {
+            json!({
+                "@type": "collectibleItemTypeUsername",
+                "username": value.trim_start_matches('@')
+            })
+        } else {
+            json!({
+                "@type": "collectibleItemTypePhoneNumber",
+                "phone_number": value
+            })
+        };
+        self.send_json(json!({
+            "@type": "getCollectibleItemInfo",
+            "@extra": format!("collectible:{kind}:{value}"),
+            "type": item_type
+        }));
+    }
+
     pub fn get_storage_statistics(&self, chat_limit: i32) {
         self.send_json(json!({
             "@type": "getStorageStatistics",

@@ -100,6 +100,13 @@ pub struct GiftItem {
     pub max_upgraded_count: i32,
     pub value_currency: String,
     pub value_amount: i64,
+    pub slug_name: String,
+    pub gift_address: String,
+    pub uses_on_chain_resale: bool,
+    pub resale_star_price: i64,
+    pub resale_gram_cent_price: i64,
+    pub resale_gram_amount: i64,
+    pub resale_gram_only: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -877,6 +884,20 @@ pub struct PremiumPromoItem {
 }
 
 #[derive(Debug, Clone)]
+pub struct CollectibleModalData {
+    pub chat_id: i64,
+    pub value: String,
+    pub is_username: bool,
+    pub purchase_date: i64,
+    pub currency: String,
+    pub amount: i64,
+    pub cryptocurrency: String,
+    pub cryptocurrency_amount: i64,
+    pub url: String,
+    pub loaded: bool,
+}
+
+#[derive(Debug, Clone)]
 pub struct SponsoredMsg {
     pub message_id: i64,
     pub title: String,
@@ -1322,6 +1343,16 @@ pub enum TdEvent {
     StorageStatisticsLoaded {
         size: i64,
         count: i32,
+    },
+    CollectibleItemInfoLoaded {
+        value: String,
+        is_username: bool,
+        purchase_date: i64,
+        currency: String,
+        amount: i64,
+        cryptocurrency: String,
+        cryptocurrency_amount: i64,
+        url: String,
     },
     PremiumGiftPaymentFormReady {
         form_id: i64,

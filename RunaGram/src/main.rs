@@ -120,14 +120,16 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .center()
                 .on_drag(|s: &mut State, d: &mut rune::Drag, _tx: &mut rune::Tx| match d.phase {
                     rune::Phase::Down => {
-                        d.data = s.prefs.sidebar_width.clamp(220.0, 540.0);
+                        d.data = s.prefs.sidebar_width.clamp(72.0, 540.0);
                         if d.clicks >= 2 {
                             s.prefs.sidebar_width = 300.0;
                             let _ = prefs::save_prefs(&s.prefs);
                         }
                     }
                     rune::Phase::Move => {
-                        s.prefs.sidebar_width = (d.data + d.dx).clamp(220.0, 540.0);
+                        let raw = (d.data + d.dx).clamp(72.0, 540.0);
+                        // Snap smoothly into compact avatar-only rail below 140px.
+                        s.prefs.sidebar_width = if raw < 140.0 { 72.0 } else { raw };
                     }
                     rune::Phase::Up => {
                         let _ = prefs::save_prefs(&s.prefs);
@@ -205,6 +207,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if s.sidebar.peek_chat_id.is_some() {
         body_stack = body_stack.child(overlays::chat_peek_modal(s, t));
+    }
+    if s.profile.collectible_modal.is_some() {
+        body_stack = body_stack.child(overlays::collectible_modal(s, t));
     }
     if let Some(toast) = overlays::status_toast_pill(s) {
         body_stack = body_stack.child(toast);
@@ -603,6 +608,16 @@ fn main() {
                     s.auth.code_feedback = 0;
                 }
                 changed = true;
+            }
+        }
+        if let Some(spin_at) = s.profile.collectible_spin_start
+            && s.profile.collectible_modal.is_some()
+        {
+            if spin_at.elapsed() < std::time::Duration::from_millis(1200) {
+                changed = true;
+                tx.wake_after(std::time::Duration::from_millis(16));
+            } else {
+                s.profile.collectible_spin_start = None;
             }
         }
         let load_older_cid = s

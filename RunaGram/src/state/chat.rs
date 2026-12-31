@@ -820,6 +820,48 @@ impl State {
             .map(|c| (c.is_pinned, c.is_archived))
             .unwrap_or((false, false));
         let next = !is_pinned;
+        if next {
+            let max_pins: usize = if is_archived {
+                self.settings
+                    .string_options
+                    .get("pinned_archived_chat_count_max")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(100)
+            } else {
+                let default_max = if self
+                    .settings
+                    .me
+                    .as_ref()
+                    .is_some_and(|me| self.profile.user_is_premium.contains(&me.id))
+                {
+                    10
+                } else {
+                    5
+                };
+                self.settings
+                    .string_options
+                    .get("pinned_chat_count_max")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(default_max)
+            };
+            let current_pins = self
+                .sidebar
+                .chats
+                .values()
+                .filter(|c| c.is_archived == is_archived && c.is_pinned)
+                .count();
+            if current_pins >= max_pins {
+                let msg = if is_archived {
+                    format!("Достигнут лимит закреплённых чатов в архиве ({max_pins}).")
+                } else {
+                    format!(
+                        "Достигнут лимит закреплённых чатов ({max_pins}). С Telegram Premium можно закрепить больше."
+                    )
+                };
+                self.toast(msg);
+                return;
+            }
+        }
         if let Some(td) = &self.td {
             td.toggle_chat_is_pinned(chat_id, next, is_archived);
         }
@@ -1372,6 +1414,35 @@ impl State {
         if let Some(td) = &self.td {
             td.get_sticker_set(set_id);
         }
+    }
+
+    pub fn open_collectible_info(&mut self, chat_id: i64, value: String, is_username: bool) {
+        let clean = value.trim_start_matches('@').to_string();
+        self.profile.collectible_modal = Some(crate::tdlib::CollectibleModalData {
+            chat_id,
+            value: clean.clone(),
+            is_username,
+            purchase_date: 0,
+            currency: String::new(),
+            amount: 0,
+            cryptocurrency: String::new(),
+            cryptocurrency_amount: 0,
+            url: if is_username {
+                format!("https://fragment.com/username/{clean}")
+            } else {
+                String::new()
+            },
+            loaded: false,
+        });
+        self.profile.collectible_spin_start = Some(std::time::Instant::now());
+        if let Some(td) = &self.td {
+            td.get_collectible_item_info(&clean, is_username);
+        }
+    }
+
+    pub fn close_collectible_modal(&mut self) {
+        self.profile.collectible_modal = None;
+        self.profile.collectible_spin_start = None;
     }
 
     pub fn open_premium_showcase(&mut self) {

@@ -247,26 +247,44 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
         );
     }
 
-    // Top-right diagonal supply ribbon for upgraded NFT gifts.
+    let sale_gram = if g.resale_gram_amount > 0 {
+        Some(g.resale_gram_amount as f64 / 1_000_000_000.0)
+    } else if g.resale_gram_cent_price > 0 {
+        Some(g.resale_gram_cent_price as f64 / 100.0)
+    } else {
+        None
+    };
+    let sale_stars = (g.resale_star_price > 0 && !g.resale_gram_only).then_some(g.resale_star_price);
+    let is_for_sale = sale_gram.is_some() || sale_stars.is_some();
+
+    // Top-right diagonal ribbon for upgraded NFT gifts ("продаётся" or supply count).
     if g.is_upgraded {
-        let ribbon_txt = if g.total_upgraded_count > 0 {
-            format!("1 из {}", format_compact_count(g.total_upgraded_count))
+        let (ribbon_txt, ribbon_bg) = if is_for_sale {
+            ("продаётся".to_string(), Color::srgb_u8(0x4C, 0xB9, 0x63))
+        } else if g.total_upgraded_count > 0 {
+            (
+                format!("1 из {}", format_compact_count(g.total_upgraded_count)),
+                Color::srgba_u8(0x00, 0x00, 0x00, 0x36),
+            )
         } else if g.number > 0 {
-            format!("#{}", g.number)
+            (
+                format!("#{}", g.number),
+                Color::srgba_u8(0x00, 0x00, 0x00, 0x36),
+            )
         } else {
-            "NFT".into()
+            ("NFT".into(), Color::srgba_u8(0x00, 0x00, 0x00, 0x36))
         };
         card = card.child(
             el().absolute(92.0, 14.0)
                 .w(88.0)
                 .h(18.0)
-                .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x36))
+                .fill(ribbon_bg)
                 .rotate(std::f32::consts::FRAC_PI_4)
                 .center()
                 .a11y_hidden()
                 .child(
                     text(ribbon_txt)
-                        .font(TextStyle::new(10.0, 600.0))
+                        .font(TextStyle::new(10.0, 700.0))
                         .color(Color::WHITE),
                 ),
         );
@@ -274,7 +292,56 @@ fn gift_card(s: &State, t: Theme, g: &GiftItem, idx: usize) -> El {
 
     card = card.child(visual);
 
-    if !g.is_upgraded && g.star_count > 0 {
+    if let Some(grams) = sale_gram {
+        let fmt_gram = {
+            let n = grams.round() as i64;
+            if (grams - n as f64).abs() < 0.001 {
+                let s = n.to_string();
+                let mut out = String::with_capacity(s.len() + s.len() / 3);
+                for (i, ch) in s.chars().rev().enumerate() {
+                    if i > 0 && i % 3 == 0 {
+                        out.push(' ');
+                    }
+                    out.push(ch);
+                }
+                out.chars().rev().collect()
+            } else {
+                format!("{grams:.2}")
+            }
+        };
+        card = card.child(
+            el().absolute(0.0, 104.0).w_full().center().child(
+                row()
+                    .px(8.0)
+                    .h(19.0)
+                    .gap(4.0)
+                    .radius(9.5)
+                    .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
+                    .center_y()
+                    .child(super::icons::gram_gem_icon(11.0, Color::WHITE))
+                    .child(
+                        text(fmt_gram)
+                            .font(TextStyle::new(10.5, 700.0))
+                            .color(Color::WHITE),
+                    ),
+            ),
+        );
+    } else if let Some(stars) = sale_stars {
+        card = card.child(
+            el().absolute(0.0, 104.0).w_full().center().child(
+                el().px(8.0)
+                    .h(19.0)
+                    .radius(9.5)
+                    .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x4E))
+                    .center()
+                    .child(
+                        text(format!("★ {stars}"))
+                            .font(TextStyle::new(10.5, 700.0))
+                            .color(Color::WHITE),
+                    ),
+            ),
+        );
+    } else if !g.is_upgraded && g.star_count > 0 {
         card = card.child(
             el().absolute(0.0, 104.0)
                 .w_full()

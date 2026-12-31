@@ -366,6 +366,8 @@ pub struct ProfileState {
     pub premium_showcase_idx: usize,
     pub premium_showcase_player: Option<(i32, rune::Player)>,
     pub can_post_story_err: Option<(bool, String)>,
+    pub collectible_modal: Option<crate::tdlib::CollectibleModalData>,
+    pub collectible_spin_start: Option<std::time::Instant>,
     pub gift_shop_user: Option<i64>,
     pub gift_shop_note: TextEdit,
     pub gift_shop_anon: bool,
