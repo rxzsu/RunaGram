@@ -24,7 +24,7 @@
 ## Стек
 
 - **Язык:** Rust (edition 2024)
-- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`, закреплён на коммите `347052ecd4466d5331358e427f3d615321d97fb1`)
+- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`, закреплён на коммите `c273722088c16852889a8c9355e4f05594d1220f`)
 - **Telegram API:** TDLib `1.8.73` (`libtdjson.dll`)
 - **Lottie / `.tgs`:** `rune-deflate` (gzip) + [`tlottie`](https://github.com/dkaraush/tlottie) (2× SSAA, `LottieCache`)
 - **Уведомления:** `rune-notify`
@@ -68,8 +68,8 @@ RunaGram/
 │   ├── chat_pane.rs      # Окно чата, плавающие пилюли, composer, пикер эмодзи/GIF/стикеров
 │   ├── bubble.rs         # Баблы, цитаты ответов, реакции, альбомы, inline-видео, голосовые
 │   ├── profile_panel/    # Профиль: mod.rs (страница), actions, cards, group, gifts, tabs, icons
-│   ├── overlays/         # Модалки: context_menu, lightbox, gift, accounts, video, comments, channel, connection (баннеры), wallet, playlist, rating, gram
-│   ├── settings_panel/   # Настройки: mod.rs (вход/роутинг), root, widgets, icons и разделы (account, appearance, chats, ...)
+│   ├── overlays/         # Модалки: context_menu, lightbox, gift, gift_shop, accounts, video, comments, channel, connection (баннеры), wallet, playlist, rating, gram, avatar_viewer, chat_peek, collectible, contacts, instant_view, photo_editor, premium, reactions_modal, scheduled, sticker_set, story
+│   ├── settings_panel/   # Настройки: mod.rs (вход/роутинг), root, widgets, icons и разделы (account, appearance, chats, stars, ...)
 │   ├── auth_view.rs      # Экраны входа (телефон, код, 2FA, QR)
 │   ├── title_bar.rs      # Кастомный frameless title bar с логотипом
 │   ├── format.rs         # Локальное время, даты, размеры файлов
@@ -79,7 +79,12 @@ RunaGram/
 │   ├── proxy.rs          # Загрузка/сохранение настроек прокси
 │   ├── accounts.rs       # Метаданные аккаунтов (runa_accounts.json)
 │   ├── demo.rs           # Фикстуры для headless-снепшотов (--snap/--scene)
-│   └── clipboard.rs      # Нативное чтение буфера обмена Windows (CF_HDROP / PNG / CF_DIB -> PNG)
+│   ├── clipboard.rs      # Нативное чтение буфера обмена Windows (CF_HDROP / PNG / CF_DIB -> PNG)
+│   ├── emoji_atlas.rs    # Атлас эмодзи для рендера пикера/реакций
+│   ├── i18n.rs           # Локализация UI (строки интерфейса)
+│   ├── miniapp.rs        # Хост Telegram Mini Apps (wry + tao, фича `miniapps`)
+│   ├── updater.rs        # Дельта-апдейтер (проверка/загрузка обновлений)
+│   └── wallet_sign.rs    # Ed25519 BOC-подпись TON (`SignedRequest<T>`) для `sendTonWalletTransfer`
 └── vendor/               # Локальные зависимости (rune, tdlib) — не в git
 ```
 
@@ -94,7 +99,7 @@ RunaGram/
      "files_directory": "tdlib_files"
    }
    ```
-2. Убедись, что `vendor/rune` (коммит `79f48673`) и `vendor/tdlib` (с `libtdjson.dll`) находятся в `RunaGram/vendor/`.
+2. Убедись, что `vendor/rune` (коммит `c2737220`) и `vendor/tdlib` (с `libtdjson.dll`) находятся в `RunaGram/vendor/`.
 3. Запусти:
    ```powershell
    cargo run --manifest-path RunaGram\Cargo.toml
@@ -109,7 +114,7 @@ cargo build --manifest-path RunaGram\Cargo.toml
 RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 ```
 
-Доступные сцены: `auth`, `chats`, `search`, `profile`, `gift`, `proxy`, `settings-list`, `settings`, `notifications`, `appearance`, `chats-settings`, `privacy`, `devices`, `data`, `accounts`, `video`, `channel-profile`, `group-edit`, `about`, `voice-recording`, `offline`, `proxy-down`, `voice-player`, `forum`.
+Доступные сцены: `auth`, `chats`, `search`, `profile`, `gift`, `proxy`, `settings-list`, `settings`, `notifications`, `appearance`, `chats-settings`, `privacy`, `devices`, `data`, `stars`, `accounts`, `video`, `channel-profile`, `group-edit`, `about`, `about-update`, `about-progress`, `voice-recording`, `offline`, `proxy-down`, `voice-player`, `forum`.
 
 ## Milestone и цели (Roadmap)
 
@@ -140,23 +145,24 @@ RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 - [x] Повседневные фичи: черновики (`setChatDraftMessage`), ПКМ-меню чата (закреп, звук, непрочитанное, архив, очистка/удаление), архив чатов (`chatListArchive`), контакты (`getContacts`/`addContact`/`removeContacts`), ссылки на сообщения (`getMessageLink`), отправка альбомом (`sendMessageAlbum`), отложенные сообщения (`getChatScheduledMessages` + `messageSchedulingStateSendAtDate`), автоподгрузка старой истории при скролле
 - [x] Профиль, звёзды и Gram: меню «Ещё» (автоудаление, блок, секретный чат, защита от копирования, отправка в кошелёк), карточка перевода `messageTonWalletTransfer` (гранёный кристалл, адрес по 4 символа), экран «Мои звёзды» (`updateOwnedStarCount`, `getStarTransactions`, `getStarSubscriptions`), `updateOwnedGramCount` и запрос seed-фразы `getTonWalletSecretPhrase`
 - [x] Настройки TDLib (#7): уведомления о реакциях и опросах (`reactionNotificationSettings`), акцент профиля (`setProfileAccentColor`), язык TDLib (`getLocalizationTargetInfo` / `language_pack_id`)
-- [x] Обновлён `vendor/rune` до `f45386f5` (+115 коммитов: D3D12 zero-copy видео на Windows, scroll/focus фиксы) и добавлена опциональная ленивая фича `miniapps` (`wry 0.57` + `tao 0.34`)
-
-### Следующие цели
+- [x] Обновлён `vendor/rune` до `c2737220` и добавлена опциональная ленивая фича `miniapps` (`wry` 0.57 + `tao` 0.34)
 - [x] **Перевод и расшифровка голоса** — `built` *(`translateMessageText`, `recognizeSpeech` в контекстном меню)*
 - [x] **Опросы (голосование и остановка)** — `built` *(`messagePoll` карточка с полосами процентов, `setPollAnswer`, `stopPoll`)*
-- [x] **Прочие вложения (клиент + превью)** — `built` *(`inputMessageDice`, `inputMessageLocation`, `inputMessageContact`)*
-- [x] **Теги Избранного** — `built` *(`getSavedMessagesTags` + `savedMessagesTags`)*
 - [x] **Управление папками** — `built` *(`createChatFolder`, `deleteChatFolder`, UI в Настройки → Чаты)*
-- [ ] **Реальная подпись переводов Gram (`WalletTg`)** — `in progress` *(UI, `getTonWalletSecretPhrase`, `sendTonWalletTransfer`, `updateOwnedGramCount`, `getTonWalletOwnershipProofChallenge`, `getTonWalletStakeTransaction`/`Unstake` готовы; осталась pure-Rust `SignedRequest<T>` Ed25519 BOC-подпись)*
-- [ ] **Подарки (отправка / продажа / улучшение)** — `in progress` *(просмотр, сетка, NFT-карточки, модалка, TDLib `getAvailableGifts`/`sendGift`/`sellGift`/`upgradeGift`/`mintGift` готовы; осталось UI магазина отправки)*
-- [ ] **Истории (Stories)** — `in progress` *(TDLib `getChatActiveStories`/`getStory`/`openStory`/`closeStory`, кольца сторис в сайдбаре готовы; осталось просмотрщик историй)*
+- [x] **Реальная подпись переводов Gram (`WalletTg`)** — `built` *(`wallet_sign.rs`: Ed25519 BOC-подпись `SignedRequest<T>`, `sendTonWalletTransfer` из `overlays/wallet.rs`)*
+- [x] **Подарки (отправка / продажа / улучшение)** — `built` *(`overlays/gift_shop.rs`: `sendGift`, `sendResoldGift`, `sendResoldGiftGram`, `getPremiumGiftPaymentForm`, `getGiftOnChainPurchaseTransaction`)*
+- [x] **Истории (Stories)** — `built` *(`overlays/story.rs`: просмотрщик, `setStoryReaction`, `deleteStory`, `toggleStoryIsPostedToChatPage`; кольца сторис в сайдбаре)*
+- [x] **v0.2.4: профиль и медиа** — редизайн профиля, фото профиля из TDLib (`getUserProfilePhotos`), просмотрщик аватаров (`overlays/avatar_viewer.rs`), разворачивание видеокружочков (`openMessageContent`), префетч аватаров видимой части списка (`ensure_visible_avatars`) и фиксы RAM/архива
+- [x] **Оптимизация idle-отрисовки (#22)** — `built` *(`wake_after` для видео/голоса/аудио/lottie/соединения в `main.rs`)*
+
+### Следующие цели
+- [ ] **Прочие вложения (отправка)** — `in progress` *(клиент `inputMessageDice`, `inputMessageLocation`, `inputMessageContact` и парсинг `messageDice`/`messageLocation` готовы; UI отправки нет)*
+- [ ] **Теги Избранного (UI)** — `in progress` *(`getSavedMessagesTags` + парсинг `savedMessagesTags` в `state/chat.rs` готовы; экрана тегов нет)*
 - [ ] **Звонки и голосовые чаты** — `не начато` *(`createCall` / `acceptCall`, `createGroupCall`)*
 - [ ] **Чек-листы** — `не начато` *(`inputMessageChecklist`)*
 - [ ] **Новое из Layer 238** — `не начато` *(Passkeys, суммаризация/AI-тон сообщений, бот-форумы, `audio_search_bot_username`)*
-- [ ] **Оптимизация idle-отрисовки (#22)** — `не начато` *(`wake_after` для спойлеров и видео, без предупреждений `idle window still drawing`)*
-- [ ] **Релиз 1.0 (#9)** — `не начато` *(версия `1.0.0` в `Cargo.toml` и UI, changelog)*
-- [ ] **Автотесты и headless-сценарии (#8)** — `не начато` *(unit-тесты аккаунтов/настроек, `--script`-сценарии в CI)*
+- [ ] **Релиз 1.0 (#9)** — `не начато` *(версия `1.0.0` в `Cargo.toml` и UI, changelog; сейчас `0.2.4`)*
+- [ ] **Автотесты и headless-сценарии (#8)** — `in progress` *(28 unit-тестов в 8 модулях (`wallet_sign`, `media`, `updater`, `state/voice`, `state/settings`, `tdlib/session`, `log`, `emoji_atlas`); `--script`-сценариев в CI нет)*
 
 Pre-release
 

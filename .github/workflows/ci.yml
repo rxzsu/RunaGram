@@ -5,8 +5,6 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       build_release:
@@ -19,145 +17,114 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   RUNE_COMMIT: "c273722088c16852889a8c9355e4f05594d1220f"
   TDLIB_REPO: "rxzsu/tdjson-builds"
+  TDLIB_TAG: "tdlib-v1.8.73-61f2c63"
   CARGO_TERM_COLOR: always
 
 jobs:
   check:
     name: Rust check (windows-latest)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout RunaGram
         uses: actions/checkout@v7
 
-      - name: Cache Rune vendor
-        id: rune-cache
-        uses: actions/cache@v6
+      - name: Prepare build environment
+        uses: ./.github/actions/prepare
         with:
-          path: RunaGram/vendor/rune
-          key: rune-${{ env.RUNE_COMMIT }}
-
-      - name: Fetch Rune (${{ env.RUNE_COMMIT }})
-        if: steps.rune-cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path RunaGram/vendor/rune | Out-Null
-          git init -q RunaGram/vendor/rune
-          git -C RunaGram/vendor/rune remote add origin https://github.com/anomalyco/rune.git
-          git -C RunaGram/vendor/rune fetch --depth 1 origin ${{ env.RUNE_COMMIT }}
-          git -C RunaGram/vendor/rune checkout -q FETCH_HEAD
-
-      - name: Setup Rust stable
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-
-      - name: Cache Cargo
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            RunaGram/target
-          key: cargo-windows-${{ env.RUNE_COMMIT }}-${{ hashFiles('RunaGram/Cargo.lock') }}
-          restore-keys: |
-            cargo-windows-${{ env.RUNE_COMMIT }}-
-            cargo-windows-
-
-      - name: Cargo check (deps quiet)
-        env:
-          RUSTFLAGS: "-Awarnings"
-        run: cargo check --manifest-path RunaGram/Cargo.toml --quiet
+          rune_commit: ${{ env.RUNE_COMMIT }}
+          profile: debug
 
       - name: Clippy on RunaGram (vendor warnings silenced, ours strict)
         env:
           RUSTFLAGS: "-Awarnings"
-        run: cargo clippy --no-deps --manifest-path RunaGram/Cargo.toml -- -D warnings
+        run: cargo clippy --locked --no-deps --manifest-path RunaGram/Cargo.toml -- -D warnings
+
+      - name: Check without optional features (no miniapps)
+        env:
+          RUSTFLAGS: "-Awarnings"
+        run: cargo check --locked --no-default-features --manifest-path RunaGram/Cargo.toml --quiet
 
   release:
     name: Release Windows x64
-    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_release)
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_release)
     needs: [check]
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
       - name: Checkout RunaGram
         uses: actions/checkout@v7
 
-      - name: Cache Rune vendor
-        id: rune-cache
-        uses: actions/cache@v6
+      - name: Prepare build environment
+        uses: ./.github/actions/prepare
         with:
-          path: RunaGram/vendor/rune
-          key: rune-${{ env.RUNE_COMMIT }}
-
-      - name: Fetch Rune (${{ env.RUNE_COMMIT }})
-        if: steps.rune-cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path RunaGram/vendor/rune | Out-Null
-          git init -q RunaGram/vendor/rune
-          git -C RunaGram/vendor/rune remote add origin https://github.com/anomalyco/rune.git
-          git -C RunaGram/vendor/rune fetch --depth 1 origin ${{ env.RUNE_COMMIT }}
-          git -C RunaGram/vendor/rune checkout -q FETCH_HEAD
-
-      - name: Setup Rust stable
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-
-      - name: Cache Cargo (release)
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            RunaGram/target
-          key: cargo-release-windows-${{ env.RUNE_COMMIT }}-${{ hashFiles('RunaGram/Cargo.lock') }}
-          restore-keys: |
-            cargo-release-windows-${{ env.RUNE_COMMIT }}-
-            cargo-release-windows-
+          rune_commit: ${{ env.RUNE_COMMIT }}
+          profile: release
 
       - name: Build release binary
         env:
           RUSTFLAGS: "-Awarnings"
           RUNAGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           RUNAGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
-        run: cargo build --manifest-path RunaGram/Cargo.toml --release --quiet
+        run: cargo build --locked --manifest-path RunaGram/Cargo.toml --release --quiet
 
-      - name: Download latest prebuilt TDLib (with SHA256 check)
+      - name: Cache TDLib
+        id: tdlib-cache
+        uses: actions/cache@v6
+        with:
+          path: tdlib_extract
+          key: tdlib-win64-${{ env.TDLIB_TAG }}
+
+      - name: Download prebuilt TDLib (with SHA256 check)
+        if: steps.tdlib-cache.outputs.cache-hit != 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $meta = gh release view --repo ${{ env.TDLIB_REPO }} --json tagName,assets | ConvertFrom-Json
-          $asset = $meta.assets | Where-Object { $_.name -like "tdlib-v*-windows-x64.zip" } | Select-Object -First 1
-          if (-not $asset) { throw "No windows-x64 zip found in $($meta.tagName)" }
-          Write-Host "Using TDLib release: $($meta.tagName) ($($asset.name))"
-          gh release download $meta.tagName --repo ${{ env.TDLIB_REPO }} --pattern $asset.name --pattern "SHA256SUMS" --dir tdlib_dl
-          $zipPath = Join-Path "tdlib_dl" $asset.name
-          $sumsLine = Get-Content "tdlib_dl/SHA256SUMS" | Where-Object { $_ -match [regex]::Escape($asset.name) } | Select-Object -First 1
-          if (-not $sumsLine) { throw "Missing SHA256 entry for $($asset.name)" }
+          $tag = "${{ env.TDLIB_TAG }}"
+          $repo = "${{ env.TDLIB_REPO }}"
+          $dir = "tdlib_dl"
+          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          gh release download $tag --repo $repo --pattern "tdlib-v*-windows-x64.zip" --pattern "SHA256SUMS" --dir $dir
+          $zip = Get-ChildItem -Path $dir -Filter "tdlib-v*-windows-x64.zip" | Select-Object -First 1
+          if (-not $zip) { throw "No windows-x64 zip found in $tag" }
+          Write-Host "Using TDLib release: $tag ($($zip.Name))"
+          $sumsLine = Get-Content (Join-Path $dir "SHA256SUMS") | Where-Object { $_ -match [regex]::Escape($zip.Name) } | Select-Object -First 1
+          if (-not $sumsLine) { throw "Missing SHA256 entry for $($zip.Name)" }
           $expected = ($sumsLine -split '\s+')[0].ToUpper()
-          $actual = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToUpper()
+          $actual = (Get-FileHash -Path $zip.FullName -Algorithm SHA256).Hash.ToUpper()
           if ($expected -ne $actual) { throw "SHA256 mismatch: expected $expected, got $actual" }
           Write-Host "SHA256 verified: $actual"
-          Expand-Archive -Path $zipPath -DestinationPath tdlib_extract -Force
-          "TDLIB_TAG=$($meta.tagName)" | Add-Content -Path $env:GITHUB_ENV
+          if (Test-Path "tdlib_extract") { Remove-Item "tdlib_extract" -Recurse -Force }
+          Expand-Archive -Path $zip.FullName -DestinationPath tdlib_extract -Force
+
+      - name: Cache Inno Setup
+        id: iscc-cache
+        uses: actions/cache@v6
+        with:
+          path: C:\Program Files (x86)\Inno Setup 6
+          key: innosetup-6
+
+      - name: Install Inno Setup
+        if: steps.iscc-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
 
       - name: Build Windows installer (.exe) & SHA256
         id: pkg
         shell: pwsh
         run: |
-          $tag = if ("${{ github.ref }}" -like "refs/tags/v*") { "${{ github.ref_name }}" } else { "v0.2.0-dev" }
-          $ver = $tag.TrimStart('v')
+          $ver = (Select-String -Path "RunaGram/Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if (-not $ver) { throw "Cannot read version from RunaGram/Cargo.toml" }
+          $tag = if ("${{ github.ref }}" -like "refs/tags/v*") { "${{ github.ref_name }}" } else { "v$ver-dev" }
           $stage = Join-Path $env:RUNNER_TEMP "RunaGram-stage"
           if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
@@ -204,7 +171,7 @@ jobs:
             $fs.Dispose()
             $sha.Dispose()
           }
-          $baseUrl = "https://github.com/rxzsu/RunaGram/releases/download/$tag"
+          $baseUrl = "${{ github.server_url }}/${{ github.repository }}/releases/download/$tag"
           $manifest = [ordered]@{
             version = $ver
             tag = $tag
@@ -237,7 +204,7 @@ jobs:
           retention-days: 14
 
       - name: Upload to GitHub Release
-        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

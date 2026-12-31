@@ -11,10 +11,10 @@
 - Готовые компоненты: `RunaGram/vendor/rune/crates/rune-kit-core/src/lib.rs`
 - Рабочие примеры: `RunaGram/vendor/rune/examples/`
 
-`vendor/rune` закреплён на конкретном коммите ветки `dev` (`anomalyco/rune`). Не обновляй его без явного запроса.
+`vendor/rune` закреплён на коммите `c273722088c16852889a8c9355e4f05594d1220f` ветки `dev` (`anomalyco/rune`), он же прописан как `RUNE_COMMIT` в `.github/workflows/ci.yml`. Не обновляй его без явного запроса.
 
 ## 2. Всегда сверяйся с TL-схемой TDLib
-Перед добавлением/изменением любого метода, типа или апдейта TDLib в `RunaGram/src/tdlib/` (`client.rs`, `types.rs`, `parse.rs`, `parse/updates.rs`) — **обязательно проверяй точные имена полей и типов в TL-схеме**:
+Перед добавлением/изменением любого метода, типа или апдейта TDLib в `RunaGram/src/tdlib/` (`client.rs`, `types.rs`, `parse.rs`, `parse/updates/{chats,profiles,appearance,settings,wallet}.rs`) — **обязательно проверяй точные имена полей и типов в TL-схеме**:
 - Основная TL-схема в репозитории: `RunaGram/docs/td_api.tl`
 - Библиотека TDLib: `RunaGram/vendor/tdlib/tdlib-v1.8.73-windows-x64/bin/libtdjson.dll` (слой проверяется по логу запуска `Create Td with layer ...`).
 
