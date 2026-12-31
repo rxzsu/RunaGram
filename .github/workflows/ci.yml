@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
-  RUNE_COMMIT: "c273722088c16852889a8c9355e4f05594d1220f"
+  RUNE_COMMIT: "9b0ee9a1aa80e23db2d9da5c6f182f015519182f"
   TDLIB_REPO: "rxzsu/tdjson-builds"
   TDLIB_TAG: "tdlib-v1.8.73-61f2c63"
   CARGO_TERM_COLOR: always

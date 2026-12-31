@@ -28,7 +28,7 @@
 ## Стек
 
 - **Язык:** Rust (edition 2024)
-- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`, закреплён на коммите `c273722088c16852889a8c9355e4f05594d1220f`)
+- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`, закреплён на коммите `9b0ee9a1aa80e23db2d9da5c6f182f015519182f`)
 - **Telegram API:** TDLib `1.8.73` (`libtdjson.dll`)
 - **Lottie / `.tgs`:** `rune-deflate` (gzip) + [`tlottie`](https://github.com/dkaraush/tlottie) (2× SSAA, `LottieCache`)
 - **Уведомления:** `rune-notify`
@@ -103,7 +103,7 @@ RunaGram/
      "files_directory": "tdlib_files"
    }
    ```
-2. Убедись, что `vendor/rune` (коммит `c2737220`) и `vendor/tdlib` (с `libtdjson.dll`) находятся в `RunaGram/vendor/`.
+2. Убедись, что `vendor/rune` (коммит `9b0ee9a1`) и `vendor/tdlib` (с `libtdjson.dll`) находятся в `RunaGram/vendor/`.
 3. Запусти:
    ```powershell
    cargo run --manifest-path RunaGram\Cargo.toml
@@ -149,7 +149,7 @@ RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 - [x] Повседневные фичи: черновики (`setChatDraftMessage`), ПКМ-меню чата (закреп, звук, непрочитанное, архив, очистка/удаление), архив чатов (`chatListArchive`), контакты (`getContacts`/`addContact`/`removeContacts`), ссылки на сообщения (`getMessageLink`), отправка альбомом (`sendMessageAlbum`), отложенные сообщения (`getChatScheduledMessages` + `messageSchedulingStateSendAtDate`), автоподгрузка старой истории при скролле
 - [x] Профиль, звёзды и Gram: меню «Ещё» (автоудаление, блок, секретный чат, защита от копирования, отправка в кошелёк), карточка перевода `messageTonWalletTransfer` (гранёный кристалл, адрес по 4 символа), экран «Мои звёзды» (`updateOwnedStarCount`, `getStarTransactions`, `getStarSubscriptions`), `updateOwnedGramCount` и запрос seed-фразы `getTonWalletSecretPhrase`
 - [x] Настройки TDLib (#7): уведомления о реакциях и опросах (`reactionNotificationSettings`), акцент профиля (`setProfileAccentColor`), язык TDLib (`getLocalizationTargetInfo` / `language_pack_id`)
-- [x] Обновлён `vendor/rune` до `c2737220` и добавлена опциональная ленивая фича `miniapps` (`wry` 0.57 + `tao` 0.34)
+- [x] Обновлён `vendor/rune` до `9b0ee9a1` и добавлена опциональная ленивая фича `miniapps` (`wry` 0.57 + `tao` 0.34)
 - [x] **Перевод и расшифровка голоса** — `built` *(`translateMessageText`, `recognizeSpeech` в контекстном меню)*
 - [x] **Опросы (голосование и остановка)** — `built` *(`messagePoll` карточка с полосами процентов, `setPollAnswer`, `stopPoll`)*
 - [x] **Управление папками** — `built` *(`createChatFolder`, `deleteChatFolder`, UI в Настройки → Чаты)*
