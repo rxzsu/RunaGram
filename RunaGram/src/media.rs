@@ -68,7 +68,7 @@ struct RenderedAnim {
 type RasterCacheKey = (PathBuf, RasterKind);
 /// Persistent LRU cache of rendered gift loops (survives closing/reopening the profile).
 /// Weighted budget: a grid loop (64px, ~1.1 MB) costs 1, a modal loop (128px, ~4.6 MB) costs 4.
-const MAX_CACHE_WEIGHT: usize = 32;
+const MAX_CACHE_WEIGHT: usize = 12;
 
 struct RasterWorker {
     stop: Arc<AtomicBool>,
@@ -625,7 +625,7 @@ impl EmojiAnimStore {
         if !is_tgs || self.workers.contains_key(path) || self.failed.contains(path) || !path.exists() {
             return;
         }
-        const MAX_EMOJI_ANIMS: usize = 128;
+        const MAX_EMOJI_ANIMS: usize = 64;
         while self.order.len() >= MAX_EMOJI_ANIMS {
             let old = self.order.remove(0);
             if let Some(stop) = self.workers.remove(&old) {
@@ -920,9 +920,14 @@ pub struct DecodedImage {
 type Job = (PathBuf, bool);
 type JobResult = Result<DecodedImage, Job>;
 
+const MAX_CACHED_PHOTOS: usize = 64;
+const MAX_CACHED_AVATARS: usize = 256;
+
 pub struct ImageCache {
     avatars: HashMap<PathBuf, DecodedImage>,
+    avatar_order: std::collections::VecDeque<PathBuf>,
     photos: HashMap<PathBuf, DecodedImage>,
+    photo_order: std::collections::VecDeque<PathBuf>,
     pending: HashSet<Job>,
     failed: HashSet<Job>,
     job_tx: mpsc::Sender<Job>,
@@ -956,7 +961,9 @@ impl Default for ImageCache {
 
         Self {
             avatars: HashMap::new(),
+            avatar_order: std::collections::VecDeque::new(),
             photos: HashMap::new(),
+            photo_order: std::collections::VecDeque::new(),
             pending: HashSet::new(),
             failed: HashSet::new(),
             job_tx,
@@ -1006,9 +1013,27 @@ impl ImageCache {
                     let key = (img.path.clone(), img.is_avatar);
                     self.pending.remove(&key);
                     if img.is_avatar {
-                        self.avatars.insert(img.path.clone(), img);
+                        let p = img.path.clone();
+                        if !self.avatars.contains_key(&p) {
+                            while self.avatar_order.len() >= MAX_CACHED_AVATARS {
+                                if let Some(old) = self.avatar_order.pop_front() {
+                                    self.avatars.remove(&old);
+                                }
+                            }
+                            self.avatar_order.push_back(p.clone());
+                        }
+                        self.avatars.insert(p, img);
                     } else {
-                        self.photos.insert(img.path.clone(), img);
+                        let p = img.path.clone();
+                        if !self.photos.contains_key(&p) {
+                            while self.photo_order.len() >= MAX_CACHED_PHOTOS {
+                                if let Some(old) = self.photo_order.pop_front() {
+                                    self.photos.remove(&old);
+                                }
+                            }
+                            self.photo_order.push_back(p.clone());
+                        }
+                        self.photos.insert(p, img);
                     }
                     changed = true;
                 }
@@ -1087,7 +1112,7 @@ fn decode_file(path: &Path, is_avatar: bool) -> Option<DecodedImage> {
             pixels,
         })
     } else {
-        let (w, h, rgba) = raster_rgba_contain(&bytes, 960, 780, limits).ok()?;
+        let (w, h, rgba) = raster_rgba_contain(&bytes, 720, 580, limits).ok()?;
         let pixels = Pixels::from_rgba(w, h, rgba);
         Some(DecodedImage {
             path: path.to_path_buf(),

@@ -1647,7 +1647,7 @@ dependencies = [
 
 [[package]]
 name = "runagram"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64",
  "ed25519-dalek",
