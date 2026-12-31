@@ -181,10 +181,34 @@ pub fn location_modal(s: &State, t: Theme) -> El {
                 .on_edit(|s: &mut State| &mut s.chat.location_draft.as_mut().expect("loc").lon),
         )
         .child(
-            row().w_full().justify_end().child(
-                action_btn("loc-send", "Отправить геолокацию", "Отправить", true, t)
-                    .on_press(|s: &mut State| s.send_location_draft()),
-            ),
+            row().w_full().justify_between().center_y()
+                .child(
+                    el().key("loc-geo-btn")
+                        .role("button")
+                        .label("Моё местоположение")
+                        .h(36.0)
+                        .px(14.0)
+                        .radius(10.0)
+                        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
+                        .press_scale(0.97)
+                        .motion(motion::SNAPPY)
+                        .center()
+                        .on_press(|s: &mut State| s.request_current_location())
+                        .child(
+                            text(if s.media.geo_rx.is_some() {
+                                "Определяем…"
+                            } else {
+                                "📍 Моё местоположение"
+                            })
+                            .font(TextStyle::new(12.5, 500.0))
+                            .color(t.text),
+                        ),
+                )
+                .child(
+                    action_btn("loc-send", "Отправить геолокацию", "Отправить", true, t)
+                        .on_press(|s: &mut State| s.send_location_draft()),
+                ),
         );
     shell(
         "loc-modal",
@@ -236,11 +260,40 @@ pub fn poll_modal(s: &State, t: Theme) -> El {
     let mut opts = col().w_full().gap(8.0);
     for (idx, opt) in d.options.iter().enumerate() {
         let mut r = row().w_full().gap(6.0).center_y().child(
-            input_row(opt, &format!("poll-opt-{idx}"), "Вариант ответа", &format!("Вариант {}", idx + 1), t)
-                .on_edit(move |s: &mut State| {
-                    &mut s.chat.poll_draft.as_mut().expect("poll").options[idx]
-                }),
+            el().grow(1.0).shrink().min_w(0.0).child(
+                input_row(opt, &format!("poll-opt-{idx}"), "Вариант ответа", &format!("Вариант {}", idx + 1), t)
+                    .on_edit(move |s: &mut State| {
+                        &mut s.chat.poll_draft.as_mut().expect("poll").options[idx]
+                    }),
+            ),
         );
+        if d.quiz {
+            let chosen = d.correct == Some(idx);
+            r = r.child(
+                el().key(format!("poll-opt-correct-{idx}"))
+                    .role("button")
+                    .label("Правильный вариант")
+                    .size(28.0, 28.0)
+                    .radius(14.0)
+                    .fill(if chosen {
+                        tg_blue().alpha(0.35)
+                    } else {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A)
+                    })
+                    .hover(tg_blue().alpha(0.24))
+                    .center()
+                    .on_press(move |s: &mut State| {
+                        if let Some(p) = s.chat.poll_draft.as_mut() {
+                            p.correct = if p.correct == Some(idx) { None } else { Some(idx) };
+                        }
+                    })
+                    .child(
+                        text("✓")
+                            .font(TextStyle::new(12.0, 700.0))
+                            .color(if chosen { tg_blue() } else { t.text_secondary }),
+                    ),
+            );
+        }
         if d.options.len() > 2 {
             let idx_c = idx;
             r = r.child(
@@ -263,7 +316,7 @@ pub fn poll_modal(s: &State, t: Theme) -> El {
         }
         opts = opts.child(r);
     }
-    let toggle = |key: &str, label: &str, on: bool, anonymous: bool| -> El {
+    let toggle = |key: &str, label: &str, on: bool, kind: u8| -> El {
         el().key(key)
             .role("button")
             .label(label)
@@ -278,10 +331,18 @@ pub fn poll_modal(s: &State, t: Theme) -> El {
             .center()
             .on_press(move |s: &mut State| {
                 if let Some(p) = s.chat.poll_draft.as_mut() {
-                    if anonymous {
-                        p.anonymous = !p.anonymous;
-                    } else {
-                        p.multiple = !p.multiple;
+                    match kind {
+                        0 => p.anonymous = !p.anonymous,
+                        1 => p.multiple = !p.multiple,
+                        _ => {
+                            p.quiz = !p.quiz;
+                            if p.quiz {
+                                p.multiple = false;
+                                p.anonymous = true;
+                            } else {
+                                p.correct = None;
+                            }
+                        }
                     }
                 }
             })
@@ -291,7 +352,7 @@ pub fn poll_modal(s: &State, t: Theme) -> El {
                     .color(if on { tg_blue() } else { t.text }),
             )
     };
-    let body = col()
+    let mut body_col = col()
         .w_full()
         .gap(10.0)
         .child(
@@ -327,9 +388,23 @@ pub fn poll_modal(s: &State, t: Theme) -> El {
         )
         .child(
             row().w_full().gap(6.0)
-                .child(toggle("poll-anon", "Анонимный", d.anonymous, true))
-                .child(toggle("poll-multi", "Несколько ответов", d.multiple, false)),
-        )
+                .child(toggle("poll-anon", "Анонимный", d.anonymous, 0))
+                .child(toggle("poll-multi", "Несколько ответов", d.multiple, 1))
+                .child(toggle("poll-quiz", "Викторина", d.quiz, 2)),
+        );
+    if d.quiz {
+        body_col = body_col.child(
+            input_row(
+                &d.explanation,
+                "poll-explanation",
+                "Пояснение к ответу",
+                "Пояснение (необязательно)",
+                t,
+            )
+            .on_edit(|s: &mut State| &mut s.chat.poll_draft.as_mut().expect("poll").explanation),
+        );
+    }
+    let body = body_col
         .child(
             row().w_full().justify_end().child(
                 action_btn("poll-send", "Отправить опрос", "Отправить опрос", true, t)
@@ -346,16 +421,18 @@ pub fn checklist_modal(s: &State, t: Theme) -> El {
     let mut tasks = col().w_full().gap(8.0);
     for (idx, task) in d.tasks.iter().enumerate() {
         let mut r = row().w_full().gap(6.0).center_y().child(
-            input_row(
-                task,
-                &format!("chk-task-{idx}"),
-                "Пункт чек-листа",
-                &format!("Пункт {}", idx + 1),
-                t,
-            )
-            .on_edit(move |s: &mut State| {
-                &mut s.chat.checklist_draft.as_mut().expect("chk").tasks[idx]
-            }),
+            el().grow(1.0).shrink().min_w(0.0).child(
+                input_row(
+                    task,
+                    &format!("chk-task-{idx}"),
+                    "Пункт чек-листа",
+                    &format!("Пункт {}", idx + 1),
+                    t,
+                )
+                .on_edit(move |s: &mut State| {
+                    &mut s.chat.checklist_draft.as_mut().expect("chk").tasks[idx]
+                }),
+            ),
         );
         if d.tasks.len() > 1 {
             let idx_c = idx;

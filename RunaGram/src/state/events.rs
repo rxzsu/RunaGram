@@ -1496,15 +1496,41 @@ impl State {
             TdEvent::SavedTagsLoaded(tags) => {
                 self.chat.saved_tags = tags;
             }
-            TdEvent::SavedSearchResults { tag, messages } => {
+            TdEvent::SavedSearchResults {
+                tag,
+                from_message_id,
+                messages,
+            } => {
                 // Only apply results for the currently selected tag filter.
                 let current = self.chat.saved_tag_filter.clone().unwrap_or_default();
                 if current == tag
                     && let Some(cid) = self.chat.selected_chat
                 {
-                    self.chat.messages.insert(cid, messages);
-                    self.chat.history_exhausted.insert(cid);
+                    self.chat.loading_more.remove(&cid);
+                    let page_empty = messages.is_empty();
+                    let page_len = messages.len();
+                    if from_message_id == 0 {
+                        self.chat.messages.insert(cid, messages);
+                    } else {
+                        // Older page: prepend, skipping ids already loaded.
+                        let existing = self.chat.messages.remove(&cid).unwrap_or_default();
+                        let mut merged = messages;
+                        let seen: HashSet<i64> = merged.iter().map(|m| m.id).collect();
+                        merged.extend(
+                            existing.into_iter().filter(|m| !seen.contains(&m.id)),
+                        );
+                        self.chat.messages.insert(cid, merged);
+                    }
+                    if page_empty || page_len < 50 {
+                        self.chat.history_exhausted.insert(cid);
+                    } else {
+                        self.chat.history_exhausted.remove(&cid);
+                    }
                 }
+            }
+            TdEvent::SavedSearchError(msg) => {
+                self.chat.saved_tag_filter = None;
+                self.toast(msg);
             }
             TdEvent::MessageReadDate {
                 chat_id,

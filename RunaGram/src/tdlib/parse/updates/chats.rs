@@ -737,7 +737,9 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     message_ids,
                     messages,
                 });
-            } else if let Some(tag) = extra.strip_prefix("saved_search:") {
+            } else if let Some(rest) = extra.strip_prefix("saved_search:") {
+                let (tag, from_s) = rest.rsplit_once(':').unwrap_or((rest, "0"));
+                let from_message_id = from_s.parse::<i64>().unwrap_or(0);
                 let messages: Vec<ChatMessage> = val
                     .get("messages")
                     .and_then(|v| v.as_array())
@@ -745,6 +747,7 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .unwrap_or_default();
                 events.push(TdEvent::SavedSearchResults {
                     tag: tag.to_string(),
+                    from_message_id,
                     messages,
                 });
             } else if let Some(rest) = extra.strip_prefix("ptab:") {

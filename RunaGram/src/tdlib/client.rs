@@ -1990,9 +1990,29 @@ impl TdClient {
         options: &[String],
         anonymous: bool,
         allows_multiple_answers: bool,
+        quiz: bool,
+        correct_option: Option<i32>,
+        explanation: &str,
         reply_to_message_id: Option<i64>,
         disable_notification: bool,
     ) {
+        let poll_type = if quiz {
+            json!({
+                "@type": "inputPollTypeQuiz",
+                "correct_option_ids": [correct_option.unwrap_or(0)],
+                "explanation": {
+                    "@type": "formattedText",
+                    "text": explanation.trim(),
+                    "entities": []
+                },
+                "explanation_media": null
+            })
+        } else {
+            json!({
+                "@type": "inputPollTypeRegular",
+                "allow_adding_options": false
+            })
+        };
         let opts: Vec<Value> = options
             .iter()
             .filter(|o| !o.trim().is_empty())
@@ -2032,10 +2052,7 @@ impl TdClient {
                 "country_codes": [],
                 "shuffle_options": false,
                 "hide_results_until_closes": false,
-                "type": {
-                    "@type": "inputPollTypeRegular",
-                    "allow_adding_options": false
-                },
+                "type": poll_type,
                 "open_period": 0,
                 "close_date": 0,
                 "is_closed": false
@@ -2170,7 +2187,7 @@ impl TdClient {
         }));
     }
 
-    pub fn search_saved_messages(&self, tag_emoji: Option<&str>, query: &str) {
+    pub fn search_saved_messages(&self, tag_emoji: Option<&str>, query: &str, from_message_id: i64) {
         let tag = match tag_emoji {
             Some(emoji) if !emoji.is_empty() => json!({
                 "@type": "reactionTypeEmoji",
@@ -2181,11 +2198,11 @@ impl TdClient {
         let tag_key = tag_emoji.unwrap_or("");
         self.send_json(json!({
             "@type": "searchSavedMessages",
-            "@extra": format!("saved_search:{tag_key}"),
+            "@extra": format!("saved_search:{tag_key}:{from_message_id}"),
             "saved_messages_topic_id": 0,
             "tag": tag,
             "query": query,
-            "from_message_id": 0,
+            "from_message_id": from_message_id,
             "offset": 0,
             "limit": 50
         }));

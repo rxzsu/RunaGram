@@ -759,17 +759,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .growth(GrowthSpec::default());
 
     // Saved Messages: tag filter chips above the message list.
-    let is_saved_chat = s
-        .settings
-        .me
-        .as_ref()
-        .is_some_and(|me| {
-            me.id == chat_id
-                || s.sidebar
-                    .chats
-                    .get(&chat_id)
-                    .is_some_and(|c| c.user_id == Some(me.id))
-        });
+    let is_saved_chat = s.is_saved_chat(chat_id);
     if is_saved_chat && !s.chat.saved_tags.is_empty() {
         let current = s.chat.saved_tag_filter.clone().unwrap_or_default();
         let mut chips = row().key("saved-tags-bar").w_full().gap(6.0).py(4.0);

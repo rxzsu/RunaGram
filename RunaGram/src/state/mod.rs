@@ -293,6 +293,9 @@ pub struct PollDraft {
     pub options: Vec<TextEdit>,
     pub anonymous: bool,
     pub multiple: bool,
+    pub quiz: bool,
+    pub correct: Option<usize>,
+    pub explanation: TextEdit,
 }
 
 impl PollDraft {
@@ -302,6 +305,9 @@ impl PollDraft {
             options: vec![TextEdit::new(""), TextEdit::new("")],
             anonymous: true,
             multiple: false,
+            quiz: false,
+            correct: None,
+            explanation: TextEdit::new(""),
         }
     }
 }
@@ -570,6 +576,8 @@ pub struct MediaState {
     pub photo_editor_bake: Option<mpsc::Receiver<Result<PathBuf, String>>>,
     /// Clipboard image (DIB -> PNG) being encoded on a worker thread.
     pub clipboard_rx: Option<mpsc::Receiver<Option<Vec<PathBuf>>>>,
+    /// Windows Geolocation lookup running on a worker thread.
+    pub geo_rx: Option<mpsc::Receiver<Result<(f64, f64), String>>>,
     pub animated_emoji_files: HashMap<String, i32>,
     pub animated_emoji_paths: HashMap<String, PathBuf>,
     pub animated_emoji_requested: HashSet<String>,

@@ -415,6 +415,15 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 crate::log::td(format!(
                     "error: {raw_msg} (code={code}, extra={extra:?})"
                 ));
+                if extra.is_some_and(|e| e.starts_with("saved_search:")) {
+                    let friendly = if raw_msg.to_lowercase().contains("premium") {
+                        "Теги Избранного доступны только с Telegram Premium".to_string()
+                    } else {
+                        format!("Не удалось загрузить теги: {msg}")
+                    };
+                    events.push(TdEvent::SavedSearchError(friendly));
+                    return true;
+                }
                 if extra == Some("openprofile") {
                     events.push(TdEvent::ProfileResolveFailed { message: msg.clone() });
                 }

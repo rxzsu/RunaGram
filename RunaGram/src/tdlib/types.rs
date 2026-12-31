@@ -871,6 +871,7 @@ pub struct PollInfo {
     pub is_closed: bool,
     pub is_anonymous: bool,
     pub allows_multiple_answers: bool,
+    pub is_quiz: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1382,8 +1383,11 @@ pub enum TdEvent {
     /// Result of `searchSavedMessages` filtered by a Saved Messages tag emoji ("" = all).
     SavedSearchResults {
         tag: String,
+        from_message_id: i64,
         messages: Vec<ChatMessage>,
     },
+    /// `searchSavedMessages` failed (e.g. tags require Telegram Premium).
+    SavedSearchError(String),
     /// Result of `getMessageReadDate` for an outgoing message (human-readable status).
     MessageReadDate {
         chat_id: i64,

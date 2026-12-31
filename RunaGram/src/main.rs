@@ -590,6 +590,8 @@ fn main() {
         }
         let (clip_changed, _clip_wake) = s.poll_clipboard_paste();
         changed |= clip_changed;
+        let (geo_changed, _geo_wake) = s.poll_geolocation();
+        changed |= geo_changed;
         let (wal_changed, _wal_wake) = s.poll_wallet_transfer();
         changed |= wal_changed;
         let (pe_changed, pe_wake) = s.poll_photo_editor();

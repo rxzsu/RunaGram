@@ -1,8 +1,14 @@
 //! Headless screenshot fixtures used exclusively via `--snap <path>.png --scene <name>`.
 //! Never called during normal app startup.
 
-use crate::state::{Screen, SettingsTab, State};
-use crate::tdlib::{ProfileTab, ChatFolderInfo, ChatMessage, ChatSummary, GiftItem, MeProfile, ReactionInfo};
+use crate::state::{
+    ChecklistDraft, ContactDraft, LocationDraft, PollDraft, Screen, SettingsTab, State,
+};
+use crate::tdlib::{
+    ChatFolderInfo, ChatMessage, ChatSummary, ChecklistTaskItem, GiftItem, MeProfile,
+    MessageExtra, ProfileTab, ReactionInfo,
+};
+use rune::TextEdit;
 
 pub type SceneFn = fn(&mut State);
 pub const SCENES: &[(&str, SceneFn)] = &[
@@ -33,6 +39,12 @@ pub const SCENES: &[(&str, SceneFn)] = &[
     ("proxy-down", proxy_down_scene),
     ("voice-player", voice_player_scene),
     ("forum", forum_scene),
+    ("attach-menu", attach_menu_scene),
+    ("poll-modal", poll_modal_scene),
+    ("checklist-modal", checklist_modal_scene),
+    ("location-modal", location_modal_scene),
+    ("contact-modal", contact_modal_scene),
+    ("new-cards", new_cards_scene),
 ];
 
 fn offline_scene(s: &mut State) {
@@ -585,6 +597,150 @@ fn appearance_scene(s: &mut State) {
             rgb: 0x20_B8_A6,
         },
     ];
+}
+
+fn attach_menu_scene(s: &mut State) {
+    demo_chats(s);
+    s.chat.attach_menu_open = true;
+}
+
+fn poll_modal_scene(s: &mut State) {
+    demo_chats(s);
+    let mut d = PollDraft::new();
+    d.question = TextEdit::new("Какой UI-фреймворк использует RunaGram?");
+    d.options = vec![
+        TextEdit::new("Rune"),
+        TextEdit::new("Skia"),
+        TextEdit::new("Qt"),
+    ];
+    d.quiz = true;
+    d.correct = Some(0);
+    d.explanation = TextEdit::new("Интерфейс рисуется на GPU через Rune.");
+    s.chat.poll_draft = Some(d);
+}
+
+fn checklist_modal_scene(s: &mut State) {
+    demo_chats(s);
+    let mut d = ChecklistDraft::new();
+    d.title = TextEdit::new("План релиза");
+    d.tasks = vec![
+        TextEdit::new("Собрать установщик"),
+        TextEdit::new("Проверить обновление"),
+        TextEdit::new("Опубликовать релиз"),
+    ];
+    s.chat.checklist_draft = Some(d);
+}
+
+fn location_modal_scene(s: &mut State) {
+    demo_chats(s);
+    s.chat.location_draft = Some(LocationDraft {
+        lat: TextEdit::new("55.7558"),
+        lon: TextEdit::new("37.6173"),
+    });
+}
+
+fn contact_modal_scene(s: &mut State) {
+    demo_chats(s);
+    s.chat.contact_draft = Some(ContactDraft {
+        phone: TextEdit::new("+7 999 000-00-00"),
+        first: TextEdit::new("Pavel"),
+        last: TextEdit::new("Durov"),
+    });
+}
+
+fn demo_extra_card(
+    template: &ChatMessage,
+    id: i64,
+    now: i64,
+    kind: &str,
+    extra: MessageExtra,
+) -> ChatMessage {
+    let mut m = template.clone();
+    m.id = id;
+    m.chat_id = 2;
+    m.sender_user_id = Some(100);
+    m.sender_chat_id = None;
+    m.is_outgoing = false;
+    m.text = String::new();
+    m.media_kind = Some(kind.to_string());
+    m.extra = Some(extra);
+    m.reactions = Vec::new();
+    m.entities = Vec::new();
+    m.reply_to_message_id = None;
+    m.link_preview = None;
+    m.date = now;
+    m
+}
+
+fn new_cards_scene(s: &mut State) {
+    demo_chats(s);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(1_797_970_000);
+    let Some(template) = s.chat.messages.get(&2).and_then(|l| l.first().cloned()) else {
+        return;
+    };
+    let cards = vec![
+        demo_extra_card(
+            &template,
+            9001,
+            now - 40,
+            "location",
+            MessageExtra::Location {
+                latitude: 55.7558,
+                longitude: 37.6173,
+                title: "Кремль".into(),
+                address: "Москва, Красная площадь".into(),
+            },
+        ),
+        demo_extra_card(
+            &template,
+            9002,
+            now - 30,
+            "contact",
+            MessageExtra::Contact {
+                phone_number: "+7 999 000-00-00".into(),
+                first_name: "Pavel".into(),
+                last_name: "Durov".into(),
+                user_id: 100,
+            },
+        ),
+        demo_extra_card(
+            &template,
+            9003,
+            now - 20,
+            "dice",
+            MessageExtra::Dice {
+                emoji: "🎲".into(),
+                value: 6,
+            },
+        ),
+        demo_extra_card(
+            &template,
+            9004,
+            now - 10,
+            "checklist",
+            MessageExtra::Checklist {
+                title: "План релиза".into(),
+                tasks: vec![
+                    ChecklistTaskItem {
+                        text: "Собрать установщик".into(),
+                        done: true,
+                    },
+                    ChecklistTaskItem {
+                        text: "Проверить обновление".into(),
+                        done: true,
+                    },
+                    ChecklistTaskItem {
+                        text: "Опубликовать релиз".into(),
+                        done: false,
+                    },
+                ],
+            },
+        ),
+    ];
+    s.chat.messages.insert(2, cards);
 }
 
 fn demo_chats(s: &mut State) {

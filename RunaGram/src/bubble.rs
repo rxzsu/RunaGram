@@ -438,7 +438,9 @@ pub fn message_bubble_block(
         let meta = format!(
             "{} · {} голос.",
             if poll.is_closed {
-                "Опрос закрыт"
+                if poll.is_quiz { "Викторина закрыта" } else { "Опрос закрыт" }
+            } else if poll.is_quiz {
+                "Викторина"
             } else if poll.is_anonymous {
                 "Анонимный опрос"
             } else {

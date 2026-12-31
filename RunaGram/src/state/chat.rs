@@ -131,7 +131,12 @@ impl State {
         };
         if let Some(td) = &self.td {
             self.chat.loading_more.insert(chat_id);
-            if let Some(tid) = self.active_topic_for(chat_id) {
+            if self.is_saved_chat(chat_id)
+                && let Some(tag) = self.chat.saved_tag_filter.clone()
+            {
+                // Next page of the tag-filtered Saved Messages search.
+                td.search_saved_messages(Some(tag.as_str()), "", oldest_id - 1);
+            } else if let Some(tid) = self.active_topic_for(chat_id) {
                 td.get_forum_topic_history(chat_id, tid, oldest_id, 40);
             } else {
                 td.get_chat_history(chat_id, oldest_id, 40);
@@ -1764,6 +1769,25 @@ impl State {
         }
         let anonymous = d.anonymous;
         let multiple = d.multiple;
+        let quiz = d.quiz;
+        let explanation = d.explanation.text.trim().to_string();
+        // Map the draft option index to the filtered (non-empty) option index.
+        let correct = d.correct.and_then(|ci| {
+            let mut filtered_idx = 0usize;
+            for (i, o) in d.options.iter().enumerate() {
+                if !o.text.trim().is_empty() {
+                    if i == ci {
+                        return Some(filtered_idx as i32);
+                    }
+                    filtered_idx += 1;
+                }
+            }
+            None
+        });
+        if quiz && correct.is_none() {
+            self.toast("Отметьте правильный вариант викторины".into());
+            return;
+        }
         let Some(chat_id) = self.chat.selected_chat else {
             return;
         };
@@ -1772,7 +1796,17 @@ impl State {
         let silent = self.chat.silent_send;
         if let Some(td) = &self.td {
             td.send_poll_message(
-                chat_id, topic, &question, &options, anonymous, multiple, reply, silent,
+                chat_id,
+                topic,
+                &question,
+                &options,
+                anonymous,
+                multiple,
+                quiz,
+                correct,
+                &explanation,
+                reply,
+                silent,
             );
         }
         self.chat.poll_draft = None;
@@ -1841,10 +1875,26 @@ impl State {
 
     // ---- Saved Messages tags / read date / t.me links ----
 
+    /// True when the chat is the account's own Saved Messages chat.
+    pub fn is_saved_chat(&self, chat_id: i64) -> bool {
+        self.settings.me.as_ref().is_some_and(|me| {
+            me.id == chat_id
+                || self
+                    .sidebar
+                    .chats
+                    .get(&chat_id)
+                    .is_some_and(|c| c.user_id == Some(me.id))
+        })
+    }
+
     pub fn set_saved_tag_filter(&mut self, tag: Option<String>) {
         self.chat.saved_tag_filter = tag.clone();
+        if let Some(cid) = self.chat.selected_chat {
+            self.chat.loading_more.remove(&cid);
+            self.chat.history_exhausted.remove(&cid);
+        }
         if let Some(td) = &self.td {
-            td.search_saved_messages(tag.as_deref(), "");
+            td.search_saved_messages(tag.as_deref(), "", 0);
         }
     }
 
@@ -1861,4 +1911,110 @@ impl State {
             self.toast("Нет подключения к TDLib".into());
         }
     }
+
+    /// Resolves the current coordinates via the Windows Geolocation API (WinRT through
+    /// PowerShell) on a worker thread; `poll_geolocation` fills the location draft.
+    pub fn request_current_location(&mut self) {
+        if self.media.geo_rx.is_some() {
+            return;
+        }
+        if self.chat.location_draft.is_none() {
+            self.chat.location_draft = Some(LocationDraft {
+                lat: TextEdit::new(""),
+                lon: TextEdit::new(""),
+            });
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let waker = self.td_waker.clone();
+        std::thread::spawn(move || {
+            let res = query_windows_location();
+            let _ = tx.send(res);
+            if let Some(w) = waker {
+                w();
+            }
+        });
+        self.media.geo_rx = Some(rx);
+    }
+
+    pub fn poll_geolocation(&mut self) -> (bool, bool) {
+        let Some(rx) = self.media.geo_rx.as_ref() else {
+            return (false, false);
+        };
+        match rx.try_recv() {
+            Ok(Ok((lat, lon))) => {
+                self.media.geo_rx = None;
+                if let Some(d) = self.chat.location_draft.as_mut() {
+                    d.lat = TextEdit::new(format!("{lat:.6}"));
+                    d.lon = TextEdit::new(format!("{lon:.6}"));
+                }
+                (true, false)
+            }
+            Ok(Err(e)) => {
+                self.media.geo_rx = None;
+                self.toast(e);
+                (true, false)
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => (false, false),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.media.geo_rx = None;
+                (true, false)
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn query_windows_location() -> Result<(f64, f64), String> {
+    // WinRT Geolocator has no pure-Rust binding in our dependency set, so query it through
+    // Windows PowerShell (built into Windows) on a worker thread.
+    const SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null
+$null = [Windows.Devices.Geolocation.Geolocator, Windows.Devices.Geolocation, ContentType = WindowsRuntime]
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+})[0]
+$locator = New-Object Windows.Devices.Geolocation.Geolocator
+$locator.DesiredAccuracy = [Windows.Devices.Geolocation.PositionAccuracy]::Default
+$task = $asTask.MakeGenericMethod([Windows.Devices.Geolocation.Geoposition]).Invoke($null, @($locator.GetGeopositionAsync()))
+if (-not $task.Wait(15000)) { throw 'timeout' }
+$pos = $task.Result
+Write-Output ("{0};{1}" -f $pos.Coordinate.Point.Position.Latitude, $pos.Coordinate.Point.Position.Longitude)
+"#;
+    let out = std::process::Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            SCRIPT,
+        ])
+        .output()
+        .map_err(|e| format!("Не удалось запустить геолокацию: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let line = stdout
+        .lines()
+        .rev()
+        .find(|l| l.contains(';'))
+        .map(str::trim)
+        .unwrap_or("");
+    let (lat_s, lon_s) = line.split_once(';').ok_or_else(|| {
+        "Не удалось определить местоположение. Разрешите доступ к геолокации в параметрах Windows."
+            .to_string()
+    })?;
+    let lat = lat_s
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| "Некорректный ответ геолокации".to_string())?;
+    let lon = lon_s
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| "Некорректный ответ геолокации".to_string())?;
+    Ok((lat, lon))
+}
+
+#[cfg(not(windows))]
+fn query_windows_location() -> Result<(f64, f64), String> {
+    Err("Определение геолокации поддерживается только в Windows".into())
 }

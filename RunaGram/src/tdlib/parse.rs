@@ -1047,6 +1047,11 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
                         .collect()
                 })
                 .unwrap_or_default();
+            let is_quiz = p
+                .get("type")
+                .and_then(|ty| ty.get("@type"))
+                .and_then(|v| v.as_str())
+                == Some("pollTypeQuiz");
             PollInfo {
                 question,
                 options,
@@ -1054,6 +1059,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
                 is_closed,
                 is_anonymous,
                 allows_multiple_answers,
+                is_quiz,
             }
         });
     let reply_to_message_id = msg
