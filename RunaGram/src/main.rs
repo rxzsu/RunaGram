@@ -271,9 +271,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 && is_paste
             {
                 eprintln!("[clipboard] paste shortcut detected: key={:?} mods={:?}", ev.key, ev.mods);
-                if let Some(paths) = clipboard::read_media_from_clipboard() {
-                    eprintln!("[clipboard] staging {} media file(s)", paths.len());
-                    s.stage_attachments(paths);
+                if s.start_clipboard_paste() {
                     return true;
                 }
             }
@@ -567,6 +565,10 @@ fn main() {
         if vrec_wake {
             tx.wake_after(std::time::Duration::from_millis(150));
         }
+        let (clip_changed, _clip_wake) = s.poll_clipboard_paste();
+        changed |= clip_changed;
+        let (wal_changed, _wal_wake) = s.poll_wallet_transfer();
+        changed |= wal_changed;
         let (pe_changed, pe_wake) = s.poll_photo_editor();
         changed |= pe_changed;
         if pe_wake {

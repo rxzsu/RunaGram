@@ -714,6 +714,60 @@ impl State {
         }
     }
 
+    /// Handles Ctrl+V: files are staged immediately; a clipboard screenshot is encoded to PNG
+    /// on a worker thread and staged from `poll_clipboard_paste`. Returns true if the paste
+    /// was consumed (so plain-text paste should not run).
+    pub fn start_clipboard_paste(&mut self) -> bool {
+        if self.media.clipboard_rx.is_some() {
+            return true;
+        }
+        let Some(payload) = crate::clipboard::read_clipboard_payload() else {
+            return false;
+        };
+        match payload {
+            crate::clipboard::ClipboardPayload::Files(paths) => {
+                eprintln!("[clipboard] staging {} media file(s)", paths.len());
+                self.stage_attachments(paths);
+            }
+            other => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let waker = self.td_waker.clone();
+                std::thread::spawn(move || {
+                    let res = crate::clipboard::resolve_clipboard_payload(other);
+                    let _ = tx.send(res);
+                    if let Some(w) = waker {
+                        w();
+                    }
+                });
+                self.media.clipboard_rx = Some(rx);
+            }
+        }
+        true
+    }
+
+    pub fn poll_clipboard_paste(&mut self) -> (bool, bool) {
+        let Some(rx) = self.media.clipboard_rx.as_ref() else {
+            return (false, false);
+        };
+        match rx.try_recv() {
+            Ok(Some(paths)) => {
+                self.media.clipboard_rx = None;
+                eprintln!("[clipboard] staging {} media file(s)", paths.len());
+                self.stage_attachments(paths);
+                (true, false)
+            }
+            Ok(None) => {
+                self.media.clipboard_rx = None;
+                (true, false)
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => (false, false),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.media.clipboard_rx = None;
+                (true, false)
+            }
+        }
+    }
+
     pub fn close_video(&mut self) {
         self.media.video_player_rx = None;
         if let Some(v) = self.video_overlay.take()

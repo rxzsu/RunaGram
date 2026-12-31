@@ -2,10 +2,19 @@
 
 use std::path::PathBuf;
 
-/// Reads files (`CF_HDROP`) or screenshots (`"PNG"` / `CF_DIB`) from the OS clipboard.
-/// Returns `None` when the clipboard holds plain text or is empty, so normal text paste proceeds.
+/// Raw clipboard media captured under the clipboard lock; heavy encoding happens later
+/// (off the UI thread) in [`resolve_clipboard_payload`].
+pub enum ClipboardPayload {
+    Files(Vec<PathBuf>),
+    Png(Vec<u8>),
+    Dib(Vec<u8>),
+}
+
+/// Reads files (`CF_HDROP`) or a screenshot (`"PNG"` / `CF_DIB`) from the OS clipboard.
+/// Only copies raw bytes while the clipboard is open; returns `None` when the clipboard
+/// holds plain text or is empty, so normal text paste proceeds.
 #[cfg(windows)]
-pub fn read_media_from_clipboard() -> Option<Vec<PathBuf>> {
+pub fn read_clipboard_payload() -> Option<ClipboardPayload> {
     use std::ffi::c_void;
     use std::ptr;
 
@@ -68,7 +77,7 @@ pub fn read_media_from_clipboard() -> Option<Vec<PathBuf>> {
                     }
                 }
                 if !paths.is_empty() {
-                    return Some(paths);
+                    return Some(ClipboardPayload::Files(paths));
                 }
             }
         }
@@ -84,28 +93,21 @@ pub fn read_media_from_clipboard() -> Option<Vec<PathBuf>> {
                 if !ptr_data.is_null() && size > 0 {
                     let bytes = std::slice::from_raw_parts(ptr_data, size).to_vec();
                     GlobalUnlock(handle);
-                    if let Some(path) = save_temp_media("png", &bytes) {
-                        return Some(vec![path]);
-                    }
+                    return Some(ClipboardPayload::Png(bytes));
                 }
             }
         }
 
-        // 3. Screenshot / copied image as standard Windows CF_DIB -> encode as valid PNG so TDLib sends it as a photo.
+        // 3. Screenshot / copied image as standard Windows CF_DIB.
         if IsClipboardFormatAvailable(CF_DIB) != 0 {
             let handle = GetClipboardData(CF_DIB);
             if !handle.is_null() {
                 let size = GlobalSize(handle);
                 let ptr_data = GlobalLock(handle) as *const u8;
                 if !ptr_data.is_null() && size >= 40 {
-                    let dib = std::slice::from_raw_parts(ptr_data, size);
-                    let png_bytes = encode_dib_to_png(dib);
+                    let dib = std::slice::from_raw_parts(ptr_data, size).to_vec();
                     GlobalUnlock(handle);
-                    if let Some(bytes) = png_bytes
-                        && let Some(path) = save_temp_media("png", &bytes)
-                    {
-                        return Some(vec![path]);
-                    }
+                    return Some(ClipboardPayload::Dib(dib));
                 }
             }
         }
@@ -115,7 +117,24 @@ pub fn read_media_from_clipboard() -> Option<Vec<PathBuf>> {
 }
 
 #[cfg(not(windows))]
-pub fn read_media_from_clipboard() -> Option<Vec<PathBuf>> {
+pub fn read_clipboard_payload() -> Option<ClipboardPayload> {
+    None
+}
+
+/// Turns a captured clipboard payload into staged temp files, encoding CF_DIB to PNG.
+#[cfg(windows)]
+pub fn resolve_clipboard_payload(payload: ClipboardPayload) -> Option<Vec<PathBuf>> {
+    match payload {
+        ClipboardPayload::Files(paths) => Some(paths),
+        ClipboardPayload::Png(bytes) => save_temp_media("png", &bytes).map(|p| vec![p]),
+        ClipboardPayload::Dib(dib) => encode_dib_to_png(&dib)
+            .and_then(|bytes| save_temp_media("png", &bytes))
+            .map(|p| vec![p]),
+    }
+}
+
+#[cfg(not(windows))]
+pub fn resolve_clipboard_payload(_payload: ClipboardPayload) -> Option<Vec<PathBuf>> {
     None
 }
 

@@ -470,6 +470,8 @@ pub struct MediaState {
     pub photo_editor: Option<crate::overlays::PhotoEditorState>,
     /// Photo-editor bake (decode/transform/PNG encode) running on a worker thread.
     pub photo_editor_bake: Option<mpsc::Receiver<Result<PathBuf, String>>>,
+    /// Clipboard image (DIB -> PNG) being encoded on a worker thread.
+    pub clipboard_rx: Option<mpsc::Receiver<Option<Vec<PathBuf>>>>,
     pub animated_emoji_files: HashMap<String, i32>,
     pub animated_emoji_paths: HashMap<String, PathBuf>,
     pub animated_emoji_requested: HashSet<String>,
@@ -671,6 +673,15 @@ pub struct SettingsState {
     pub startup_update_checked: bool,
     pub storage_stats: Option<(i64, i32)>,
     pub wallet_send_status: String,
+    /// TON transfer being signed off the UI thread: (to, amount, comment, sending_id, rx).
+    #[allow(clippy::type_complexity)]
+    pub wallet_send_rx: Option<(
+        String,
+        i64,
+        String,
+        i32,
+        mpsc::Receiver<Result<String, String>>,
+    )>,
     pub wallet_password_input: TextEdit,
     /// Unlocked 24-word seed phrase kept strictly in memory (never persisted or logged).
     pub wallet_seed_phrase: String,
@@ -747,6 +758,7 @@ impl Default for SettingsState {
             startup_update_checked: false,
             storage_stats: None,
             wallet_send_status: String::new(),
+            wallet_send_rx: None,
             wallet_password_input: TextEdit::new(""),
             wallet_seed_phrase: String::new(),
             wallet_state: None,

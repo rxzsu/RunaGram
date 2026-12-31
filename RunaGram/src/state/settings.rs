@@ -603,6 +603,131 @@ impl State {
         }
         self.proxy.status_is_error = false;
     }
+    /// Validates the wallet send form and signs the TON transfer (PBKDF2 seed derivation,
+    /// Ed25519 signature, BOC serialization) on a worker thread; `poll_wallet_transfer`
+    /// hands the signed BOC to TDLib once ready.
+    pub fn start_wallet_transfer(&mut self) {
+        if self.settings.wallet_send_rx.is_some() {
+            return;
+        }
+        let to = self.settings.wallet_send_to.text.trim().to_string();
+        let amt_s = self.settings.wallet_send_amount.text.trim().to_string();
+        let comment = self.settings.wallet_send_comment.text.trim().to_string();
+        let seqno_s = self.settings.wallet_seqno.text.trim().to_string();
+        let amount = match crate::wallet_sign::parse_gram_to_nanograms(&amt_s) {
+            Ok(a) => a,
+            Err(e) => {
+                self.settings.wallet_send_status = e.into();
+                return;
+            }
+        };
+        if let Err(e) = crate::wallet_sign::validate_address(&to) {
+            self.settings.wallet_send_status = e.into();
+            return;
+        }
+        if self.settings.wallet_seed_phrase.is_empty() {
+            self.settings.wallet_send_status =
+                "Сначала разблокируйте ключ (пароль 2FA выше).".into();
+            return;
+        }
+        let seqno: u32 = match seqno_s.parse() {
+            Ok(n) => n,
+            Err(_) => {
+                self.settings.wallet_send_status =
+                    "seqno должен быть целым неотрицательным числом".into();
+                return;
+            }
+        };
+        let valid_until = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as u32 + 300)
+            .unwrap_or(0);
+        let from_addr = self
+            .settings
+            .wallet_state
+            .as_ref()
+            .map(|w| w.address.clone())
+            .unwrap_or_default();
+        let pk_b64 = self
+            .settings
+            .wallet_state
+            .as_ref()
+            .map(|w| w.public_key_b64.clone())
+            .unwrap_or_default();
+        let seed = self.settings.wallet_seed_phrase.clone();
+        let sending_id = (valid_until & 0x7FFF_FFFF) as i32;
+        self.settings.wallet_send_status = "Подпись перевода…".into();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let waker = self.td_waker.clone();
+        let thread_to = to.clone();
+        let thread_comment = comment.clone();
+        std::thread::spawn(move || {
+            let pk_match =
+                crate::wallet_sign::verify_signing_key_matches_b64(&seed, &pk_b64);
+            crate::log::td(format!(
+                "ton wallet send: seqno={seqno} amount={amount} pubkey_match={pk_match:?}"
+            ));
+            let res = crate::wallet_sign::build_wallet_tg_transfer_boc(
+                &seed,
+                &from_addr,
+                &thread_to,
+                amount,
+                &thread_comment,
+                seqno,
+                crate::wallet_sign::WALLET_TG_MAINNET_SUBWALLET_ID,
+                valid_until,
+            )
+            .map_err(str::to_string);
+            let _ = tx.send(res);
+            if let Some(w) = waker {
+                w();
+            }
+        });
+        self.settings.wallet_send_rx = Some((to, amount, comment, sending_id, rx));
+    }
+
+    pub fn poll_wallet_transfer(&mut self) -> (bool, bool) {
+        let Some((_, _, _, _, rx)) = self.settings.wallet_send_rx.as_ref() else {
+            return (false, false);
+        };
+        match rx.try_recv() {
+            Ok(Ok(boc_b64)) => {
+                let Some((to, amount, comment, sending_id, _)) =
+                    self.settings.wallet_send_rx.take()
+                else {
+                    return (false, false);
+                };
+                if let Some(td) = &self.td {
+                    td.send_ton_wallet_transfer(
+                        0,
+                        &to,
+                        amount,
+                        &comment,
+                        false,
+                        sending_id,
+                        &boc_b64,
+                        "",
+                    );
+                    self.settings.wallet_send_status =
+                        "Подписанный перевод отправлен в TDLib…".into();
+                } else {
+                    self.settings.wallet_send_status = "Нет подключения к TDLib".into();
+                }
+                (true, false)
+            }
+            Ok(Err(e)) => {
+                self.settings.wallet_send_rx = None;
+                self.settings.wallet_send_status = e;
+                (true, false)
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => (false, false),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.settings.wallet_send_rx = None;
+                self.settings.wallet_send_status = "Не удалось подписать перевод".into();
+                (true, false)
+            }
+        }
+    }
 }
 
 
@@ -670,4 +795,5 @@ mod tests {
         assert!(parse_birthdate("1899.01.01").is_err());
         assert!(parse_birthdate("abc").is_err());
     }
+
 }
