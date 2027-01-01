@@ -1,5 +1,5 @@
 use super::*;
-use crate::state::{ChecklistDraft, ContactDraft, LocationDraft, PollDraft};
+use crate::state::{ChecklistDraft, ContactDraft, LocationDraft};
 use rune::{ScrollSpec, TextEdit, text_input};
 
 fn shell(key: &str, title: &str, t: Theme, body: El, close: fn(&mut State)) -> El {
@@ -86,36 +86,65 @@ fn action_btn(key: &str, label: &str, text_label: &str, accent: bool, t: Theme) 
         )
 }
 
-/// Popup menu shown above the composer after pressing "+".
-pub fn attach_menu(_s: &State, t: Theme) -> El {
-    let items: [(&str, &str, u8); 6] = [
-        ("file", "📎 Фото или файл", 5),
-        ("loc", "📍 Геолокация", 0),
-        ("contact", "👤 Контакт", 1),
-        ("dice", "🎲 Кубик", 2),
-        ("poll", "📊 Опрос", 3),
-        ("check", "☑️ Чек-лист", 4),
+fn menu_icon(kind: u8, color: Color) -> El {
+    let path: &str = match kind {
+        0 => "M3 5.5 L15 5.5 C15.6 5.5 16 5.9 16 6.5 L16 14.5 C16 15.1 15.6 15.5 15 15.5 L3 15.5 C2.4 15.5 2 15.1 2 14.5 L2 6.5 C2 5.9 2.4 5.5 3 5.5 Z M2.5 13 L6.5 9.5 L9.5 12 L12 10 L15.5 13 M12 8 A0.9 0.9 0 1 0 12 8.2",
+        1 => "M4.5 3 L11 3 L14.5 6.5 L14.5 16 L4.5 16 Z M11 3 L11 6.5 L14.5 6.5",
+        2 => "M9 3.2 L14.2 8.4 L9 13.6 L3.8 8.4 Z M9 6.2 L11.2 8.4 L9 10.6 L6.8 8.4 Z",
+        3 => "M7 14.5 L7 4.5 L14 3 L14 13 M7 6.5 L14 5 M4.5 14.5 A2 2 0 1 0 8.5 14.5 A2 2 0 1 0 4.5 14.5 M11.5 13 A2 2 0 1 0 15.5 13 A2 2 0 1 0 11.5 13",
+        4 => "M3 4.5 L15 4.5 L15 15 L3 15 Z M5 8 L10 8 M5 11 L13 11 M5 13 L11 13",
+        5 => "M9 16 C9 16 14.5 11.5 14.5 7.5 A5.5 5.5 0 1 0 3.5 7.5 C3.5 11.5 9 16 9 16 Z M9 7.5 A1.8 1.8 0 1 0 9 7.6",
+        6 => "M3.5 3.5 L14.5 3.5 L14.5 14.5 L3.5 14.5 Z M6 9.5 L8.2 11.8 L12.5 6.8",
+        _ => "M9 9 A3.5 3.5 0 1 0 9 9.1 M3.5 16 C3.8 12.8 6 11.2 9 11.2 C12 11.2 14.2 12.8 14.5 16",
+    };
+    el().size(22.0, 22.0).center().child(
+        el().size(18.0, 18.0).shape(Shape::new().stroke_svg(path, 1.35, LineCap::Round, color)),
+    )
+}
+
+/// Vertical attachment menu shown above the composer after pressing "+" (Telegram-style),
+/// followed by bot entries received via `updateAttachmentMenuBots`.
+pub fn attach_menu(s: &State, t: Theme) -> El {
+    let items: [(&str, &str, u8); 8] = [
+        ("photo", "Фото или видео", 0),
+        ("file", "Файл", 1),
+        ("money", "Деньги", 2),
+        ("music", "Музыка", 3),
+        ("article", "Статья", 4),
+        ("loc", "Геопозиция", 5),
+        ("check", "Список", 6),
+        ("contact", "Контакт", 7),
     ];
-    let mut bar = row().gap(6.0).px(8.0).py(8.0);
+    let mut menu = col().w(236.0).padding(6.0).gap(1.0);
     for (id, label, kind) in items {
-        bar = bar.child(
-            el().key(format!("attach-menu-{id}"))
+        menu = menu.child(
+            row()
+                .key(format!("attach-menu-{id}"))
                 .role("button")
                 .label(label)
-                .h(32.0)
-                .px(12.0)
-                .radius(10.0)
-                .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
-                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16))
-                .press_scale(0.96)
+                .w_full()
+                .h(42.0)
+                .px(10.0)
+                .gap(12.0)
+                .radius(9.0)
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0D))
+                .press_scale(0.985)
                 .motion(motion::SNAPPY)
-                .center()
+                .center_y()
                 .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                     s.chat.attach_menu_open = false;
                     match kind {
-                        5 => {
+                        0 => {
                             let options = rune::FileDialogOptions {
-                                title: "Отправить фото или файл".into(),
+                                title: "Фото или видео".into(),
+                                filters: vec![(
+                                    "Фото и видео".into(),
+                                    vec![
+                                        "png".into(), "jpg".into(), "jpeg".into(), "webp".into(),
+                                        "gif".into(), "mp4".into(), "mov".into(), "mkv".into(),
+                                        "webm".into(),
+                                    ],
+                                )],
                                 ..Default::default()
                             };
                             tx.open_files(options, |s: &mut State, result, tx: &mut rune::Tx| {
@@ -126,38 +155,189 @@ pub fn attach_menu(_s: &State, t: Theme) -> El {
                                 }
                             });
                         }
-                        0 => {
+                        1 => {
+                            let options = rune::FileDialogOptions {
+                                title: "Файл".into(),
+                                ..Default::default()
+                            };
+                            tx.open_files(options, |s: &mut State, result, tx: &mut rune::Tx| {
+                                if let Ok(Some(paths)) = result
+                                    && !paths.is_empty()
+                                {
+                                    s.send_attached_files(paths, tx);
+                                }
+                            });
+                        }
+                        2 => s.settings.wallet_open = true,
+                        3 => {
+                            let options = rune::FileDialogOptions {
+                                title: "Музыка".into(),
+                                filters: vec![(
+                                    "Аудио".into(),
+                                    vec![
+                                        "mp3".into(), "flac".into(), "wav".into(), "ogg".into(),
+                                        "m4a".into(), "aac".into(), "opus".into(),
+                                    ],
+                                )],
+                                ..Default::default()
+                            };
+                            tx.open_files(options, |s: &mut State, result, _tx: &mut rune::Tx| {
+                                if let Ok(Some(paths)) = result
+                                    && !paths.is_empty()
+                                {
+                                    s.send_music_files(paths);
+                                }
+                            });
+                        }
+                        4 => s.chat.article_draft = Some(crate::state::ArticleDraft::new()),
+                        5 => {
                             s.chat.location_draft = Some(LocationDraft {
                                 lat: TextEdit::new(""),
                                 lon: TextEdit::new(""),
                             })
                         }
-                        1 => {
+                        6 => s.chat.checklist_draft = Some(ChecklistDraft::new()),
+                        _ => {
                             s.chat.contact_draft = Some(ContactDraft {
                                 phone: TextEdit::new(""),
                                 first: TextEdit::new(""),
                                 last: TextEdit::new(""),
                             })
                         }
-                        2 => s.send_dice_emoji("🎲"),
-                        3 => s.chat.poll_draft = Some(PollDraft::new()),
-                        _ => s.chat.checklist_draft = Some(ChecklistDraft::new()),
                     }
                 })
+                .child(menu_icon(kind, t.text_secondary))
                 .child(
                     text(label.to_string())
-                        .font(TextStyle::new(12.0, 500.0))
+                        .font(TextStyle::new(13.5, 500.0))
                         .color(t.text),
                 ),
         );
     }
-    el().key("attach-menu")
+
+    let bots: Vec<_> = s
+        .chat
+        .attach_bots
+        .iter()
+        .filter(|b| b.show_in_attachment_menu)
+        .cloned()
+        .collect();
+    if !bots.is_empty() {
+        menu = menu.child(
+            el().w_full().px(8.0).py(4.0).child(
+                el().w_full().h(1.0).fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12)),
+            ),
+        );
+        for bot in bots {
+            let bot_id = bot.bot_user_id;
+            let icon = if let Some(path) = &bot.icon_path
+                && let Some(decoded) = s.media.images.get(path, false)
+            {
+                el().size(22.0, 22.0)
+                    .radius(11.0)
+                    .clip_rounded(11.0)
+                    .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
+            } else {
+                let initial = bot
+                    .name
+                    .chars()
+                    .next()
+                    .unwrap_or('?')
+                    .to_uppercase()
+                    .to_string();
+                el().size(22.0, 22.0)
+                    .radius(11.0)
+                    .fill(tg_blue().alpha(0.30))
+                    .center()
+                    .child(
+                        text(initial)
+                            .font(TextStyle::new(11.0, 700.0))
+                            .color(Color::WHITE),
+                    )
+            };
+            menu = menu.child(
+                row()
+                    .key(format!("attach-menu-bot-{bot_id}"))
+                    .role("button")
+                    .label(bot.name.clone())
+                    .w_full()
+                    .h(42.0)
+                    .px(10.0)
+                    .gap(12.0)
+                    .radius(9.0)
+                    .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0D))
+                    .press_scale(0.985)
+                    .motion(motion::SNAPPY)
+                    .center_y()
+                    .on_press(move |s: &mut State| s.open_attach_bot(bot_id))
+                    .child(el().size(22.0, 22.0).center().child(icon))
+                    .child(
+                        text(bot.name)
+                            .font(TextStyle::new(13.5, 500.0))
+                            .color(t.text)
+                            .truncate(),
+                    ),
+            );
+        }
+    }
+
+    row()
+        .key("attach-menu-row")
         .w_full()
-        .radius(14.0)
-        .fill(Color::srgba_u8(0x18, 0x1B, 0x22, 0xEE))
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
-        .shadow(12.0, 28.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x55))
-        .child(bar)
+        .px(12.0)
+        .pb(8.0)
+        .child(
+            el().key("attach-menu")
+                .radius(14.0)
+                .continuous_corners()
+                .fill(Color::srgba_u8(0x1E, 0x1F, 0x22, 0xF7))
+                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+                .shadow(14.0, 32.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x66))
+                .child(menu),
+        )
+}
+
+/// "Статья": composes a rich message (`inputMessageRichMessage`) with a heading and paragraphs.
+pub fn article_modal(s: &State, t: Theme) -> El {
+    let Some(d) = s.chat.article_draft.as_ref() else {
+        return el().size(0.0, 0.0);
+    };
+    let body_field = text_input(&d.body, type_::BODY)
+        .selection_style(crate::state::selection_style())
+        .key("article-body")
+        .label("Текст статьи")
+        .placeholder("Текст статьи (абзацы разделяйте пустой строкой)", t.text_secondary)
+        .color(t.text)
+        .w_full()
+        .on_edit(|s: &mut State| &mut s.chat.article_draft.as_mut().expect("article").body);
+    let body = col()
+        .w_full()
+        .gap(10.0)
+        .child(
+            input_row(&d.title, "article-title", "Заголовок", "Заголовок статьи", t)
+                .on_edit(|s: &mut State| &mut s.chat.article_draft.as_mut().expect("article").title),
+        )
+        .child(
+            el()
+                .w_full()
+                .padding(10.0)
+                .radius(10.0)
+                .fill(Color::srgba_u8(0x10, 0x12, 0x18, 0xE6))
+                .child(rune::auto_grow(body_field, 5, 12)),
+        )
+        .child(
+            row().w_full().justify_end().child(
+                action_btn("article-send", "Отправить статью", "Опубликовать", true, t)
+                    .on_press(|s: &mut State| s.send_article_draft()),
+            ),
+        );
+    shell(
+        "article-modal",
+        "Статья",
+        t,
+        body,
+        |s| s.chat.article_draft = None,
+    )
 }
 
 pub fn location_modal(s: &State, t: Theme) -> El {

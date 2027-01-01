@@ -1302,12 +1302,55 @@ impl TdClient {
         }));
     }
 
+    /// Loads one media tab of Saved Messages via `searchChatMessages` with a media filter.
+    pub fn search_saved_tab(&self, chat_id: i64, tab_key: &str) {
+        let filter_type = match tab_key {
+            "media" => "searchMessagesFilterPhotoAndVideo",
+            "files" => "searchMessagesFilterDocument",
+            "links" => "searchMessagesFilterUrl",
+            "music" => "searchMessagesFilterAudio",
+            "voice" => "searchMessagesFilterVoiceNote",
+            "gif" => "searchMessagesFilterAnimation",
+            _ => return,
+        };
+        self.send_json(json!({
+            "@type": "searchChatMessages",
+            "@extra": format!("saved_tab:{tab_key}"),
+            "chat_id": chat_id,
+            "topic_id": null,
+            "query": "",
+            "sender_id": null,
+            "from_message_id": 0,
+            "offset": 0,
+            "limit": 50,
+            "filter": { "@type": filter_type }
+        }));
+    }
+
+    pub fn toggle_bot_is_added_to_attachment_menu(
+        &self,
+        bot_user_id: i64,
+        chat_id: i64,
+        is_added: bool,
+        allow_write_access: bool,
+    ) {
+        self.send_json(json!({
+            "@type": "toggleBotIsAddedToAttachmentMenu",
+            "@extra": format!("attach_add:{bot_user_id}:{chat_id}"),
+            "bot_user_id": bot_user_id,
+            "is_added": is_added,
+            "allow_write_access": allow_write_access
+        }));
+    }
+
     pub fn search_profile_tab(&self, chat_id: i64, tab: ProfileTab) {
         let filter_type = match tab {
             ProfileTab::Media => "searchMessagesFilterPhotoAndVideo",
             ProfileTab::Files => "searchMessagesFilterDocument",
             ProfileTab::Voice => "searchMessagesFilterVoiceNote",
             ProfileTab::Links => "searchMessagesFilterUrl",
+            ProfileTab::Music => "searchMessagesFilterAudio",
+            ProfileTab::Polls => "searchMessagesFilterPoll",
             ProfileTab::Gifts => return,
         };
         self.send_json(json!({
@@ -1796,6 +1839,152 @@ impl TdClient {
         }));
     }
 
+    pub fn get_chat_star_transactions(&self, chat_id: i64, direction: u8, offset: &str, limit: i32) {
+        let mut req = json!({
+            "@type": "getStarTransactions",
+            "@extra": format!("chstar_tx:{chat_id}:{direction}"),
+            "owner_id": {
+                "@type": "messageSenderChat",
+                "chat_id": chat_id
+            },
+            "subscription_id": "",
+            "offset": offset,
+            "limit": limit
+        });
+        match direction {
+            1 => req["direction"] = json!({ "@type": "transactionDirectionIncoming" }),
+            2 => req["direction"] = json!({ "@type": "transactionDirectionOutgoing" }),
+            _ => {}
+        }
+        self.send_json(req);
+    }
+
+    pub fn get_star_revenue_statistics(&self, chat_id: i64, is_dark: bool) {
+        self.send_json(json!({
+            "@type": "getStarRevenueStatistics",
+            "@extra": format!("starrev:{chat_id}"),
+            "owner_id": {
+                "@type": "messageSenderChat",
+                "chat_id": chat_id
+            },
+            "is_dark": is_dark
+        }));
+    }
+
+    pub fn get_star_withdrawal_url(&self, chat_id: i64, star_count: i64, password: &str) {
+        self.send_json(json!({
+            "@type": "getStarWithdrawalUrl",
+            "@extra": format!("star_withdraw:{chat_id}"),
+            "owner_id": {
+                "@type": "messageSenderChat",
+                "chat_id": chat_id
+            },
+            "star_count": star_count,
+            "password": password
+        }));
+    }
+
+    pub fn get_chat_revenue_statistics(&self, chat_id: i64, is_dark: bool) {
+        self.send_json(json!({
+            "@type": "getChatRevenueStatistics",
+            "@extra": format!("chatrev:{chat_id}"),
+            "chat_id": chat_id,
+            "is_dark": is_dark
+        }));
+    }
+
+    pub fn get_chat_revenue_transactions(&self, chat_id: i64, offset: &str, limit: i32) {
+        self.send_json(json!({
+            "@type": "getChatRevenueTransactions",
+            "@extra": format!("chatrev_tx:{chat_id}"),
+            "chat_id": chat_id,
+            "offset": offset,
+            "limit": limit.clamp(1, 100)
+        }));
+    }
+
+    pub fn get_connected_affiliate_programs(&self, chat_id: i64, offset: &str, limit: i32) {
+        self.send_json(json!({
+            "@type": "getConnectedAffiliatePrograms",
+            "@extra": format!("affil:{chat_id}"),
+            "affiliate": {
+                "@type": "affiliateTypeChannel",
+                "chat_id": chat_id
+            },
+            "offset": offset,
+            "limit": limit
+        }));
+    }
+
+    pub fn load_chat_welcome_messages(&self, chat_id: i64) {
+        self.send_json(json!({
+            "@type": "loadChatWelcomeMessages",
+            "chat_id": chat_id
+        }));
+    }
+
+    pub fn add_chat_welcome_message(&self, chat_id: i64, text: &str) {
+        self.send_json(json!({
+            "@type": "addChatWelcomeMessage",
+            "chat_id": chat_id,
+            "input_message_content": {
+                "@type": "inputMessageText",
+                "text": {
+                    "@type": "formattedText",
+                    "text": text,
+                    "entities": []
+                },
+                "link_preview_options": null,
+                "clear_draft": false
+            }
+        }));
+    }
+
+    pub fn get_supergroup_banned(&self, chat_id: i64, supergroup_id: i64, limit: i32) {
+        self.send_json(json!({
+            "@type": "getSupergroupMembers",
+            "@extra": format!("banned:{chat_id}"),
+            "supergroup_id": supergroup_id,
+            "filter": { "@type": "supergroupMembersFilterBanned", "query": "" },
+            "offset": 0,
+            "limit": limit.clamp(1, 200)
+        }));
+    }
+
+    pub fn toggle_supergroup_automatic_translation(&self, supergroup_id: i64, value: bool) {
+        self.send_json(json!({
+            "@type": "toggleSupergroupHasAutomaticTranslation",
+            "@extra": format!("sg_toggle:{supergroup_id}"),
+            "supergroup_id": supergroup_id,
+            "has_automatic_translation": value
+        }));
+    }
+
+    pub fn set_chat_direct_messages_group(
+        &self,
+        chat_id: i64,
+        is_enabled: bool,
+        paid_message_star_count: i64,
+    ) {
+        self.send_json(json!({
+            "@type": "setChatDirectMessagesGroup",
+            "@extra": format!("dm_toggle:{chat_id}"),
+            "chat_id": chat_id,
+            "is_enabled": is_enabled,
+            "paid_message_star_count": paid_message_star_count
+        }));
+    }
+
+    pub fn set_chat_accent_color(&self, chat_id: i64, accent_color_id: i32) {
+        self.send_json(json!({
+            "@type": "setChatAccentColor",
+            "@extra": format!("chat_accent:{chat_id}"),
+            "chat_id": chat_id,
+            "accent_color_id": accent_color_id,
+            "background_custom_emoji_id": 0
+        }));
+    }
+
     pub fn get_star_transactions(&self, owner_user_id: i64, direction: u8, limit: i32) {
         let mut req = json!({
             "@type": "getStarTransactions",
@@ -1907,16 +2096,113 @@ impl TdClient {
         }));
     }
 
-    pub fn send_dice_message(&self, chat_id: i64, topic_id: Option<i32>, emoji: &str) {
+    pub fn send_audio_message(
+        &self,
+        chat_id: i64,
+        topic_id: Option<i32>,
+        path: &str,
+        title: &str,
+        performer: &str,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+    ) {
         let mut req = json!({
             "@type": "sendMessage",
             "chat_id": chat_id,
             "input_message_content": {
-                "@type": "inputMessageDice",
-                "emoji": emoji,
+                "@type": "inputMessageAudio",
+                "audio": {
+                    "@type": "inputAudio",
+                    "audio": { "@type": "inputFileLocal", "path": path },
+                    "album_cover_thumbnail": null,
+                    "duration": 0,
+                    "title": title,
+                    "performer": performer
+                },
+                "caption": { "@type": "formattedText", "text": "", "entities": [] }
+            }
+        });
+        if disable_notification {
+            req["options"] = json!({
+                "@type": "messageSendOptions",
+                "disable_notification": true
+            });
+        }
+        if let Some(reply_id) = reply_to_message_id {
+            req["reply_to"] = json!({
+                "@type": "inputMessageReplyToMessage",
+                "message_id": reply_id
+            });
+        }
+        if let Some(tid) = topic_id {
+            req["topic_id"] = json!({
+                "@type": "messageTopicForum",
+                "forum_topic_id": tid
+            });
+        }
+        self.send_json(req);
+    }
+
+    /// Sends a rich message ("article") built from a heading and plain-text paragraphs.
+    pub fn send_rich_message(
+        &self,
+        chat_id: i64,
+        topic_id: Option<i32>,
+        title: &str,
+        body: &str,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+    ) {
+        let mut blocks: Vec<Value> = Vec::new();
+        if !title.trim().is_empty() {
+            blocks.push(json!({
+                "@type": "inputPageBlockSectionHeading",
+                "text": { "@type": "richTextPlain", "text": title.trim() },
+                "size": 1
+            }));
+        }
+        for para in body.split("\n\n") {
+            let para = para.trim();
+            if para.is_empty() {
+                continue;
+            }
+            blocks.push(json!({
+                "@type": "inputPageBlockParagraph",
+                "text": { "@type": "richTextPlain", "text": para }
+            }));
+        }
+        if blocks.is_empty() {
+            return;
+        }
+        let mut req = json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "input_message_content": {
+                "@type": "inputMessageRichMessage",
+                "message": {
+                    "@type": "inputRichMessage",
+                    "source": {
+                        "@type": "richMessageSourceBlocks",
+                        "blocks": blocks
+                    },
+                    "is_rtl": false,
+                    "detect_automatic_blocks": true
+                },
                 "clear_draft": false
             }
         });
+        if disable_notification {
+            req["options"] = json!({
+                "@type": "messageSendOptions",
+                "disable_notification": true
+            });
+        }
+        if let Some(reply_id) = reply_to_message_id {
+            req["reply_to"] = json!({
+                "@type": "inputMessageReplyToMessage",
+                "message_id": reply_id
+            });
+        }
         if let Some(tid) = topic_id {
             req["topic_id"] = json!({
                 "@type": "messageTopicForum",

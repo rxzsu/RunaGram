@@ -18,6 +18,9 @@ impl State {
                     td.get_basic_group_full_info(chat_id, bgid);
                 }
                 td.get_received_gifts(chat_id, None);
+                if chat.is_channel {
+                    td.get_star_revenue_statistics(chat_id, true);
+                }
             }
             td.search_profile_tab(chat_id, self.profile.profile_tab);
         }

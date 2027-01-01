@@ -31,6 +31,7 @@ mod instant_view;
 mod reactions_modal;
 mod avatar_viewer;
 mod forms;
+mod channel_manage;
 
 pub use self::context_menu::{message_context_menu, chat_context_menu, forward_modal};
 pub use self::contacts::contacts_modal;
@@ -46,8 +47,8 @@ pub use self::instant_view::instant_view_modal;
 pub use self::reactions_modal::reactions_modal;
 pub use self::avatar_viewer::avatar_viewer_modal;
 pub use self::forms::{
-    attach_menu, checklist_modal, contact_send_modal, invite_edit_modal, location_modal,
-    poll_modal, read_date_modal,
+    article_modal, attach_menu, checklist_modal, contact_send_modal, invite_edit_modal,
+    location_modal, poll_modal, read_date_modal,
 };
 pub use self::lightbox::{photo_lightbox};
 pub use self::gift::{gift_modal};
@@ -55,6 +56,7 @@ pub use self::accounts::{account_switcher};
 pub use self::video::{video_player_modal};
 pub use self::comments::{comments_modal};
 pub use self::channel::{event_log_modal, channel_stats_modal};
+pub use self::channel_manage::{channel_edit_modal, monetization_modal};
 pub use self::connection::status_banners;
 pub use self::wallet::{wallet_modal};
 pub use self::playlist::{profile_playlist_modal, audio_mini_player, voice_mini_player};

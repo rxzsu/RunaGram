@@ -2,6 +2,43 @@ use super::*;
 
 pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
     match val.get("@type").and_then(|v| v.as_str()) {
+        Some("updateAttachmentMenuBots") => {
+            let mut bots = Vec::new();
+            if let Some(arr) = val.get("bots").and_then(|v| v.as_array()) {
+                for b in arr {
+                    let bot_user_id = b.get("bot_user_id").and_then(|v| v.as_i64()).unwrap_or(0);
+                    if bot_user_id == 0 {
+                        continue;
+                    }
+                    let name = b
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let (icon_file_id, icon_path, _) = b
+                        .get("default_icon")
+                        .and_then(|f| f.get("file"))
+                        .map(extract_td_file)
+                        .unwrap_or((None, None, None));
+                    bots.push(AttachBotItem {
+                        bot_user_id,
+                        name,
+                        is_added: b.get("is_added").and_then(|v| v.as_bool()).unwrap_or(false),
+                        request_write_access: b
+                            .get("request_write_access")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false),
+                        show_in_attachment_menu: b
+                            .get("show_in_attachment_menu")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(true),
+                        icon_file_id,
+                        icon_path,
+                    });
+                }
+            }
+            events.push(TdEvent::AttachMenuBots(bots));
+        }
         Some("updateChatAvailableReactions") => {
             let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
             if chat_id != 0 {
@@ -789,6 +826,17 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     from_message_id,
                     messages,
                 });
+            } else if let Some(tab) = extra.strip_prefix("saved_tab:") {
+                let mut messages: Vec<ChatMessage> = val
+                    .get("messages")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(parse_message).collect())
+                    .unwrap_or_default();
+                messages.reverse();
+                events.push(TdEvent::SavedTabResults {
+                    tab: tab.to_string(),
+                    messages,
+                });
             } else if let Some(rest) = extra.strip_prefix("ptab:") {
                 let mut parts = rest.splitn(2, ':');
                 if let (Some(cid_s), Some(tab_s)) = (parts.next(), parts.next())
@@ -911,6 +959,18 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
             }
         }
         Some("chatMembers") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(cid_s) = extra.strip_prefix("banned:")
+                && let Ok(chat_id) = cid_s.parse::<i64>()
+            {
+                let members = val
+                    .get("members")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(parse_member_item).collect())
+                    .unwrap_or_default();
+                events.push(TdEvent::BannedMembersLoaded { chat_id, members });
+                return true;
+            }
             if let Some(chat_id) = val
                 .get("@extra")
                 .and_then(|v| v.as_str())

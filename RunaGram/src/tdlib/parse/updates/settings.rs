@@ -344,6 +344,15 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
         }
         Some("ok") => {
             let extra = val.get("@extra").and_then(|v| v.as_str());
+            if let Some(rest) = extra.and_then(|e| e.strip_prefix("attach_add:"))
+                && let Some((b_s, c_s)) = rest.split_once(':')
+                && let (Ok(bot_user_id), Ok(chat_id)) = (b_s.parse::<i64>(), c_s.parse::<i64>())
+            {
+                events.push(TdEvent::AttachBotAdded {
+                    bot_user_id,
+                    chat_id,
+                });
+            }
             if let Some(rest) = extra.and_then(|e| e.strip_prefix("uname_set:"))
                 && let Some((sg_s, username)) = rest.split_once(':')
                 && let Ok(supergroup_id) = sg_s.parse::<i64>()

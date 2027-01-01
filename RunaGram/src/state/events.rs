@@ -79,6 +79,12 @@ impl State {
         if need_picker_thumb {
             self.media.images.request(path.clone(), false);
         }
+        for b in &mut self.chat.attach_bots {
+            if b.icon_file_id == Some(file_id) {
+                b.icon_path = Some(path.clone());
+                self.media.images.request(path.clone(), false);
+            }
+        }
         let mut need_story_media = false;
         for st in self.profile.loaded_stories.values_mut() {
             if st.photo_file_id == Some(file_id) {
@@ -1433,9 +1439,94 @@ impl State {
                 self.chat.scheduled_messages.insert(chat_id, messages);
             }
             TdEvent::MessageLinkReady { link, .. } => {
-                self.chat.status_toast =
-                    Some((format!("Ссылка: {link}"), std::time::Instant::now()));
-                self.contacts.status.clear();
+                self.chat.pending_copy = Some(link);
+                self.toast("Ссылка скопирована".into());
+            }
+            TdEvent::SavedTabResults { tab, messages } => {
+                let current = match self.chat.saved_tab {
+                    1 => "media",
+                    2 => "files",
+                    3 => "links",
+                    4 => "music",
+                    5 => "voice",
+                    6 => "gif",
+                    _ => "",
+                };
+                if current == tab
+                    && let Some(cid) = self.chat.selected_chat
+                {
+                    self.chat.messages.insert(cid, messages);
+                    self.chat.loading_more.remove(&cid);
+                }
+            }
+            TdEvent::AttachMenuBots(bots) => {
+                for b in &bots {
+                    if let Some(fid) = b.icon_file_id
+                        && b.icon_path.is_none()
+                    {
+                        self.request_file(fid, 20);
+                    }
+                }
+                self.chat.attach_bots = bots;
+            }
+            TdEvent::AttachBotAdded {
+                bot_user_id,
+                chat_id,
+            } => {
+                if let Some(td) = &self.td {
+                    td.open_web_app(chat_id, bot_user_id, "");
+                }
+            }
+            TdEvent::StarRevenueStatsLoaded { chat_id, info } => {
+                self.profile.star_revenue.insert(chat_id, info);
+            }
+            TdEvent::ChatRevenueStatsLoaded { chat_id, info } => {
+                self.profile.chat_revenue.insert(chat_id, info);
+            }
+            TdEvent::ChatRevenueTransactionsLoaded {
+                chat_id,
+                items,
+                next_offset: _,
+            } => {
+                self.profile.chat_revenue_txs.insert(chat_id, items);
+            }
+            TdEvent::ChannelStarTransactionsLoaded { chat_id, items } => {
+                for tx in &items {
+                    if tx.peer_user_id > 0
+                        && !self.profile.user_names.contains_key(&tx.peer_user_id)
+                        && let Some(td) = &self.td
+                    {
+                        td.get_user_by_id(tx.peer_user_id);
+                    }
+                }
+                self.profile.channel_star_txs.insert(chat_id, items);
+            }
+            TdEvent::ConnectedAffiliatesLoaded(items) => {
+                for it in &items {
+                    if it.bot_user_id > 0
+                        && !self.profile.user_names.contains_key(&it.bot_user_id)
+                        && let Some(td) = &self.td
+                    {
+                        td.get_user_by_id(it.bot_user_id);
+                    }
+                }
+                self.profile.affiliate_programs = items;
+            }
+            TdEvent::WelcomeMessagesLoaded { chat_id, items } => {
+                self.profile.welcome_messages.insert(chat_id, items);
+            }
+            TdEvent::BannedMembersLoaded { chat_id, members } => {
+                for m in &members {
+                    if !self.profile.user_names.contains_key(&m.user_id)
+                        && let Some(td) = &self.td
+                    {
+                        td.get_user_by_id(m.user_id);
+                    }
+                }
+                self.profile.banned_members.insert(chat_id, members);
+            }
+            TdEvent::WithdrawalUrlReady(url) => {
+                self.chat.pending_open_url = Some(url);
             }
             TdEvent::ContactsLoaded(ids) => {
                 for &uid in &ids {

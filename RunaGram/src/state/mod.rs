@@ -264,6 +264,15 @@ pub struct ChatState {
     pub pending_load_older: Arc<std::sync::atomic::AtomicI64>,
     pub saved_tags: Vec<crate::tdlib::SavedTagItem>,
     pub saved_tag_filter: Option<String>,
+    /// Active media tab in Saved Messages: 0 = all, 1 = media, 2 = files, 3 = links,
+    /// 4 = music, 5 = voice, 6 = GIF.
+    pub saved_tab: u8,
+    /// Text that must be copied to the OS clipboard on the next poll (e.g. message link).
+    pub pending_copy: Option<String>,
+    /// External URL that must be opened on the next poll (e.g. withdrawal URL).
+    pub pending_open_url: Option<String>,
+    /// Bots shown in the attachment menu (`updateAttachmentMenuBots`).
+    pub attach_bots: Vec<crate::tdlib::AttachBotItem>,
     /// `(chat_id, message_id)` of partial rich messages whose full version is being fetched.
     pub rich_pending: HashSet<(i64, i64)>,
     pub attach_menu_open: bool,
@@ -271,6 +280,7 @@ pub struct ChatState {
     pub contact_draft: Option<ContactDraft>,
     pub poll_draft: Option<PollDraft>,
     pub checklist_draft: Option<ChecklistDraft>,
+    pub article_draft: Option<ArticleDraft>,
     pub read_date_text: Option<String>,
     pub invite_edit: Option<InviteEditDraft>,
     /// Jump target requested by a t.me link: (chat_id, message_id), executed from poll once loaded.
@@ -310,6 +320,21 @@ impl PollDraft {
             quiz: false,
             correct: None,
             explanation: TextEdit::new(""),
+        }
+    }
+}
+
+/// Draft of a rich message ("Статья"): heading + paragraphs separated by blank lines.
+pub struct ArticleDraft {
+    pub title: TextEdit,
+    pub body: TextEdit,
+}
+
+impl ArticleDraft {
+    pub fn new() -> Self {
+        Self {
+            title: TextEdit::new(""),
+            body: TextEdit::new(""),
         }
     }
 }
@@ -434,12 +459,17 @@ impl Default for ChatState {
             pending_load_older: Arc::new(std::sync::atomic::AtomicI64::new(0)),
             saved_tags: Vec::new(),
             saved_tag_filter: None,
+            saved_tab: 0,
+            pending_copy: None,
+            pending_open_url: None,
+            attach_bots: Vec::new(),
             rich_pending: HashSet::new(),
             attach_menu_open: false,
             location_draft: None,
             contact_draft: None,
             poll_draft: None,
             checklist_draft: None,
+            article_draft: None,
             read_date_text: None,
             invite_edit: None,
             pending_jump: None,
@@ -573,6 +603,25 @@ pub struct ProfileState {
     pub stats_tab: u8,
     pub channel_stats: HashMap<i64, crate::tdlib::ChannelStats>,
     pub similar_chats: HashMap<i64, Vec<i64>>,
+    /// Full-screen channel editor ("Изменить").
+    pub channel_edit_open: bool,
+    /// Full-screen channel monetization screen.
+    pub monetization_open: bool,
+    /// Inline sub-sections inside the channel editor.
+    pub channel_username_edit_open: bool,
+    pub channel_discussion_edit_open: bool,
+    pub accent_picker_open: bool,
+    pub star_revenue: HashMap<i64, crate::tdlib::StarRevenueInfo>,
+    pub chat_revenue: HashMap<i64, crate::tdlib::ChatRevenueInfo>,
+    pub chat_revenue_txs: HashMap<i64, Vec<crate::tdlib::ChatRevenueTxItem>>,
+    pub channel_star_txs: HashMap<i64, Vec<crate::tdlib::StarTransactionItem>>,
+    pub affiliate_programs: Vec<crate::tdlib::ConnectedAffiliateItem>,
+    pub affiliate_open: bool,
+    pub welcome_messages: HashMap<i64, Vec<crate::tdlib::WelcomeMessageItem>>,
+    pub welcome_open: bool,
+    pub welcome_input: TextEdit,
+    pub banned_members: HashMap<i64, Vec<crate::tdlib::GroupMemberItem>>,
+    pub banned_open: bool,
 }
 
 /// Кэши медиа и файлов, лайтбокс.

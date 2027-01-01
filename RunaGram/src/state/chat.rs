@@ -11,6 +11,8 @@ impl State {
         }
         self.chat.voice_error.clear();
         self.chat.selected_chat = Some(chat_id);
+        self.chat.saved_tab = 0;
+        self.chat.saved_tag_filter = None;
         let unread_n = self
             .sidebar
             .chats
@@ -1696,15 +1698,56 @@ impl State {
 
     // ---- Composer attachment drafts (location / contact / poll / checklist) ----
 
-    pub fn send_dice_emoji(&mut self, emoji: &str) {
-        self.chat.attach_menu_open = false;
+    /// Sends the first picked audio file as a music message (`inputMessageAudio`).
+    pub fn send_music_files(&mut self, paths: Vec<PathBuf>) {
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        let Some(path) = paths.first() else {
+            return;
+        };
+        let title = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Аудио".into());
+        let topic = self.active_topic_for(chat_id);
+        let reply = self.chat.reply_to.take().map(|(id, _)| id);
+        let silent = self.chat.silent_send;
+        if let Some(td) = &self.td {
+            td.send_audio_message(
+                chat_id,
+                topic,
+                &path.to_string_lossy(),
+                &title,
+                "",
+                reply,
+                silent,
+            );
+        }
+        self.chat.composer = TextEdit::new("");
+    }
+
+    pub fn send_article_draft(&mut self) {
+        let Some(d) = self.chat.article_draft.as_ref() else {
+            return;
+        };
+        let title = d.title.text.trim().to_string();
+        let body = d.body.text.trim().to_string();
+        if title.is_empty() && body.is_empty() {
+            self.toast("Введите заголовок или текст статьи".into());
+            return;
+        }
         let Some(chat_id) = self.chat.selected_chat else {
             return;
         };
         let topic = self.active_topic_for(chat_id);
+        let reply = self.chat.reply_to.take().map(|(id, _)| id);
+        let silent = self.chat.silent_send;
         if let Some(td) = &self.td {
-            td.send_dice_message(chat_id, topic, emoji);
+            td.send_rich_message(chat_id, topic, &title, &body, reply, silent);
         }
+        self.chat.article_draft = None;
+        self.chat.attach_menu_open = false;
     }
 
     pub fn send_location_draft(&mut self) {
@@ -1891,6 +1934,60 @@ impl State {
                     .get(&chat_id)
                     .is_some_and(|c| c.user_id == Some(me.id))
         })
+    }
+
+    pub fn set_saved_tab(&mut self, tab: u8) {
+        self.chat.saved_tab = tab;
+        let Some(cid) = self.chat.selected_chat else {
+            return;
+        };
+        if tab == 0 {
+            // Back to the normal history view.
+            if let Some(td) = &self.td {
+                td.get_chat_history(cid, 0, 40);
+            }
+            return;
+        }
+        let key = match tab {
+            1 => "media",
+            2 => "files",
+            3 => "links",
+            4 => "music",
+            5 => "voice",
+            _ => "gif",
+        };
+        if let Some(td) = &self.td {
+            td.search_saved_tab(cid, key);
+        }
+    }
+
+    pub fn open_attach_bot(&mut self, bot_user_id: i64) {
+        self.chat.attach_menu_open = false;
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        let bot = self
+            .chat
+            .attach_bots
+            .iter()
+            .find(|b| b.bot_user_id == bot_user_id)
+            .cloned();
+        let Some(bot) = bot else {
+            return;
+        };
+        let Some(td) = &self.td else {
+            return;
+        };
+        if bot.is_added {
+            td.open_web_app(chat_id, bot_user_id, "");
+        } else {
+            td.toggle_bot_is_added_to_attachment_menu(
+                bot_user_id,
+                chat_id,
+                true,
+                bot.request_write_access,
+            );
+        }
     }
 
     pub fn set_saved_tag_filter(&mut self, tag: Option<String>) {

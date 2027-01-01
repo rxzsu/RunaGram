@@ -16,13 +16,17 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .map(|c| c.title.clone())
         .unwrap_or_else(|| "Чат".into());
     let forum_topic = s.active_topic_for(chat_id);
-    let title: String = if forum_topic.is_some() {
+    let is_saved_chat = s.is_saved_chat(chat_id);
+    let title: String = if is_saved_chat && forum_topic.is_none() {
+        "Избранное".into()
+    } else if forum_topic.is_some() {
         let n = s.forum.active_topic_name.clone();
         if n.is_empty() { "Тема".into() } else { n }
     } else {
         chat_title.clone()
     };
-    let header_online = s
+    let header_online = !is_saved_chat
+        && s
         .sidebar
         .chats
         .get(&chat_id)
@@ -34,7 +38,22 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             }
             matches!(st, Some("онлайн" | "в сети")) || s.chat.chat_actions.contains_key(&chat_id)
         });
-    let header_avatar = if let Some(chat) = s.sidebar.chats.get(&chat_id) {
+    let header_avatar = if is_saved_chat {
+        el().size(34.0, 34.0)
+            .radius(17.0)
+            .fill(tg_blue().alpha(0.26))
+            .center()
+            .child(
+                el().size(18.0, 18.0).shape(
+                    Shape::new().stroke_svg(
+                        "M6.0 3.5 L12.0 3.5 L12.0 14.5 L9.0 12.2 L6.0 14.5 Z",
+                        1.5,
+                        LineCap::Round,
+                        tg_blue(),
+                    ),
+                ),
+            )
+    } else if let Some(chat) = s.sidebar.chats.get(&chat_id) {
         let base = if let Some(path) = &chat.photo_path
             && let Some(decoded) = s.media.images.get(path, true)
         {
@@ -61,7 +80,17 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         el().size(0.0, 0.0)
     };
     let is_channel = s.sidebar.chats.get(&chat_id).is_some_and(|c| c.is_channel);
-    let status_info = if forum_topic.is_some() {
+    let status_info = if is_saved_chat {
+        let n = s.chat.messages.get(&chat_id).map_or(0, Vec::len);
+        Some((
+            if n > 0 {
+                format!("{} сообщений", n)
+            } else {
+                "Сохранённые сообщения".into()
+            },
+            false,
+        ))
+    } else if forum_topic.is_some() {
         Some((chat_title.clone(), false))
     } else {
         s.chat
@@ -90,7 +119,7 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
             }
         })
     };
-    let is_typing_header = s.chat.chat_actions.contains_key(&chat_id);
+    let is_typing_header = !is_saved_chat && s.chat.chat_actions.contains_key(&chat_id);
     let header_title_row = row().gap(6.0).center_y().child(
         text(title.clone()).font(type_::LABEL).color(t.text).truncate(),
     );
@@ -287,6 +316,64 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .pin(Some(12.0), Some(10.0), Some(12.0), None)
         .gap(8.0)
         .child(header_pill);
+    if is_saved_chat && forum_topic.is_none() {
+        let tabs: [(&str, u8); 7] = [
+            ("Чаты", 0),
+            ("Медиа", 1),
+            ("Файлы", 2),
+            ("Ссылки", 3),
+            ("Музыка", 4),
+            ("Голосовые", 5),
+            ("GIF", 6),
+        ];
+        let mut tabs_row = row()
+            .key("saved-tabs")
+            .w_full()
+            .gap(2.0)
+            .padding(4.0)
+            .radius(18.0)
+            .continuous_corners()
+            .backdrop_blur(glass_bar)
+            .fill(glass_fill)
+            .border(1.0, glass_border)
+            .center_y();
+        for (lbl, idx) in tabs {
+            let active = s.chat.saved_tab == idx;
+            tabs_row = tabs_row.child(
+                el().key(format!("saved-tab-{idx}"))
+                    .role("button")
+                    .label(lbl)
+                    .grow(1.0)
+                    .shrink()
+                    .h(30.0)
+                    .radius(13.0)
+                    .fill(if active {
+                        tg_blue().alpha(0.30)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .hover(if active {
+                        tg_blue().alpha(0.36)
+                    } else {
+                        Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08)
+                    })
+                    .press_scale(0.97)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .on_press(move |s: &mut State| s.set_saved_tab(idx))
+                    .child(
+                        text(lbl)
+                            .font(rune::TextStyle::new(12.0, if active { 600.0 } else { 500.0 }))
+                            .color(if active {
+                                Color::srgb_u8(0xD8, 0xEE, 0xFF)
+                            } else {
+                                t.text_secondary
+                            }),
+                    ),
+            );
+        }
+        top_overlay = top_overlay.child(tabs_row);
+    }
 
     let has_search = s.chat.chat_search_open;
     if has_search {
@@ -779,7 +866,6 @@ pub fn chat_pane(s: &State, t: Theme, chat_id: i64) -> El {
         .growth(GrowthSpec::default());
 
     // Saved Messages: tag filter chips above the message list.
-    let is_saved_chat = s.is_saved_chat(chat_id);
     if is_saved_chat && !s.chat.saved_tags.is_empty() {
         let current = s.chat.saved_tag_filter.clone().unwrap_or_default();
         let mut chips = row().key("saved-tags-bar").w_full().gap(6.0).py(4.0);

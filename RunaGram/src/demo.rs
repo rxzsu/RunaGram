@@ -46,6 +46,9 @@ pub const SCENES: &[(&str, SceneFn)] = &[
     ("contact-modal", contact_modal_scene),
     ("new-cards", new_cards_scene),
     ("channel-settings", channel_settings_scene),
+    ("saved-messages", saved_messages_scene),
+    ("channel-edit", channel_edit_scene),
+    ("channel-monetization", channel_monetization_scene),
 ];
 
 fn offline_scene(s: &mut State) {
@@ -523,6 +526,8 @@ fn stars_scene(s: &mut State) {
             date: now - 300,
             label: "Подарок Вам".into(),
             is_refund: false,
+            peer_user_id: 0,
+            peer_chat_id: 0,
         },
         crate::tdlib::StarTransactionItem {
             id: "2".into(),
@@ -531,6 +536,8 @@ fn stars_scene(s: &mut State) {
             date: now - 900,
             label: "Подарок".into(),
             is_refund: false,
+            peer_user_id: 0,
+            peer_chat_id: 0,
         },
         crate::tdlib::StarTransactionItem {
             id: "3".into(),
@@ -539,6 +546,8 @@ fn stars_scene(s: &mut State) {
             date: now - 3600,
             label: "Покупка в приложении".into(),
             is_refund: false,
+            peer_user_id: 0,
+            peer_chat_id: 0,
         },
     ];
     s.settings.star_subs = vec![crate::tdlib::StarSubscriptionItem {
@@ -649,6 +658,163 @@ fn channel_settings_scene(s: &mut State) {
 fn attach_menu_scene(s: &mut State) {
     demo_chats(s);
     s.chat.attach_menu_open = true;
+    s.chat.attach_bots = vec![
+        crate::tdlib::AttachBotItem {
+            bot_user_id: 501,
+            name: "TestAttach".into(),
+            is_added: true,
+            request_write_access: false,
+            show_in_attachment_menu: true,
+            icon_file_id: None,
+            icon_path: None,
+        },
+        crate::tdlib::AttachBotItem {
+            bot_user_id: 502,
+            name: "Walt".into(),
+            is_added: true,
+            request_write_access: true,
+            show_in_attachment_menu: true,
+            icon_file_id: None,
+            icon_path: None,
+        },
+    ];
+}
+
+fn saved_messages_scene(s: &mut State) {
+    demo_chats(s);
+    s.settings.me = Some(MeProfile {
+        id: 100,
+        first_name: "Pavel".into(),
+        last_name: "Durov".into(),
+        username: "durov".into(),
+        phone: "+7 999 000-00-00".into(),
+        photo_file_id: None,
+        photo_path: None,
+    });
+    s.chat.selected_chat = Some(1);
+    s.chat.saved_tab = 0;
+    s.profile.open = false;
+}
+
+fn channel_edit_scene(s: &mut State) {
+    demo_chats(s);
+    s.chat.selected_chat = Some(3);
+    if let Some(m) = s.profile.group_meta.get_mut(&3) {
+        m.status = "creator".into();
+        m.can_change_info = true;
+        m.has_automatic_translation = true;
+        m.has_direct_messages_group = false;
+    }
+    if let Some(g) = s.profile.group_full_profiles.get_mut(&3) {
+        g.linked_chat_id = Some(2);
+        g.member_count = 150;
+        g.admin_count = 3;
+        g.banned_count = 12;
+    }
+    s.profile.group_title_input = rune::TextEdit::new("Rune Updates");
+    s.profile.group_desc_input =
+        rune::TextEdit::new("Свежее из мира Rune и анонсы релизов.");
+    s.profile.group_username_input = rune::TextEdit::new("rune_updates");
+    s.profile.channel_edit_open = true;
+    s.profile.open = true;
+}
+
+fn channel_monetization_scene(s: &mut State) {
+    demo_chats(s);
+    s.chat.selected_chat = Some(3);
+    if let Some(m) = s.profile.group_meta.get_mut(&3) {
+        m.status = "creator".into();
+        m.can_change_info = true;
+    }
+    let labels: Vec<String> = (1..=20).map(|d| format!("дек. {d}")).collect();
+    let mut values = vec![0.0; 20];
+    values[0] = 11.0;
+    values[1] = 11.0;
+    values[5] = 3.0;
+    values[11] = 4.0;
+    values[18] = 2.0;
+    s.profile.star_revenue.insert(
+        3,
+        crate::tdlib::StarRevenueInfo {
+            graph: Some(crate::tdlib::StatGraph {
+                labels,
+                series: vec![crate::tdlib::StatGraphSeries {
+                    label: "Stars".into(),
+                    color_hex: "#FFC83D".into(),
+                    values,
+                }],
+                is_stacked_bar: false,
+                is_step: false,
+            }),
+            status: crate::tdlib::StarRevenueStatusInfo {
+                total_stars: 22,
+                total_nano: 0,
+                current_stars: 22,
+                current_nano: 0,
+                available_stars: 22,
+                available_nano: 0,
+                withdrawal_enabled: true,
+                next_withdrawal_in: 0,
+            },
+            usd_rate: 0.0127,
+        },
+    );
+    s.profile.user_names.insert(100, "Pavel Durov".into());
+    s.profile.user_names.insert(101, "Alex".into());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(1_797_970_000);
+    s.profile.channel_star_txs.insert(
+        3,
+        vec![
+            crate::tdlib::StarTransactionItem {
+                id: "tx1".into(),
+                star_count: 15,
+                nanostar_count: 0,
+                date: now - 3600,
+                label: "Платная реакция".into(),
+                is_refund: false,
+                peer_user_id: 100,
+                peer_chat_id: 0,
+            },
+            crate::tdlib::StarTransactionItem {
+                id: "tx2".into(),
+                star_count: 7,
+                nanostar_count: 0,
+                date: now - 7200,
+                label: "Платная подписка".into(),
+                is_refund: false,
+                peer_user_id: 101,
+                peer_chat_id: 0,
+            },
+        ],
+    );
+    s.profile.chat_revenue.insert(
+        3,
+        crate::tdlib::ChatRevenueInfo {
+            graph: None,
+            by_hour_graph: None,
+            amount: crate::tdlib::ChatRevenueAmountInfo {
+                cryptocurrency: "TON".into(),
+                total_amount: 1_500_000_000,
+                balance_amount: 500_000_000,
+                available_amount: 500_000_000,
+                withdrawal_enabled: false,
+            },
+            usd_rate: 5.2,
+        },
+    );
+    s.profile.chat_revenue_txs.insert(
+        3,
+        vec![crate::tdlib::ChatRevenueTxItem {
+            cryptocurrency: "TON".into(),
+            amount: 500_000_000,
+            label: "Доход от рекламы (спонсорские посты)".into(),
+        }],
+    );
+    s.profile.monetization_open = true;
+    s.profile.open = true;
 }
 
 fn poll_modal_scene(s: &mut State) {
@@ -977,6 +1143,8 @@ fn demo_chats(s: &mut State) {
             can_toggle_aggressive_anti_spam: true,
             has_hidden_members: false,
             can_hide_members: true,
+            can_get_star_revenue_statistics: true,
+            direct_messages_chat_id: 0,
         },
 
     );
@@ -998,6 +1166,8 @@ fn demo_chats(s: &mut State) {
             can_toggle_aggressive_anti_spam: true,
             has_hidden_members: false,
             can_hide_members: true,
+            can_get_star_revenue_statistics: true,
+            direct_messages_chat_id: 0,
         },
     );
     s.profile.group_meta.insert(
@@ -1012,6 +1182,8 @@ fn demo_chats(s: &mut State) {
                 show_message_sender: true,
                 join_by_request: false,
                 join_to_send_messages: false,
+                has_automatic_translation: false,
+                has_direct_messages_group: false,
         },
     );
     s.profile.group_meta.insert(
@@ -1026,6 +1198,8 @@ fn demo_chats(s: &mut State) {
                 show_message_sender: true,
                 join_by_request: false,
                 join_to_send_messages: false,
+                has_automatic_translation: false,
+                has_direct_messages_group: false,
         },
     );
     s.profile.group_members.insert(

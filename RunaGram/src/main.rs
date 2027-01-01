@@ -264,7 +264,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(overlays::poll_modal(s, t))
         .child(overlays::checklist_modal(s, t))
         .child(overlays::read_date_modal(s, t))
+        .child(overlays::article_modal(s, t))
         .child(overlays::invite_edit_modal(s, t));
+    body_stack = body_stack
+        .child(overlays::channel_edit_modal(s, t))
+        .child(overlays::monetization_modal(s, t));
     if let Some(toast) = overlays::status_toast_pill(s) {
         body_stack = body_stack.child(toast);
     }
@@ -569,6 +573,12 @@ fn main() {
             changed = true;
         }
         changed |= s.drain_events();
+        if let Some(text) = s.chat.pending_copy.take() {
+            tx.copy(text);
+        }
+        if let Some(url) = s.chat.pending_open_url.take() {
+            let _ = tx.open_url(&url);
+        }
         if let Some((cid, mid)) = s.chat.pending_jump {
             let selected = s.chat.selected_chat == Some(cid);
             let ready = selected

@@ -31,6 +31,8 @@ pub enum ProfileTab {
     Files,
     Voice,
     Links,
+    Music,
+    Polls,
 }
 
 impl ProfileTab {
@@ -41,6 +43,8 @@ impl ProfileTab {
             ProfileTab::Files => "files",
             ProfileTab::Voice => "voice",
             ProfileTab::Links => "links",
+            ProfileTab::Music => "music",
+            ProfileTab::Polls => "polls",
         }
     }
 
@@ -51,6 +55,8 @@ impl ProfileTab {
             "files" => Some(ProfileTab::Files),
             "voice" => Some(ProfileTab::Voice),
             "links" => Some(ProfileTab::Links),
+            "music" => Some(ProfileTab::Music),
+            "polls" => Some(ProfileTab::Polls),
             _ => None,
         }
     }
@@ -60,8 +66,10 @@ impl ProfileTab {
             ProfileTab::Gifts => "Подарки",
             ProfileTab::Media => "Медиа",
             ProfileTab::Files => "Файлы",
-            ProfileTab::Voice => "ГС",
+            ProfileTab::Voice => "Голосовые",
             ProfileTab::Links => "Ссылки",
+            ProfileTab::Music => "Музыка",
+            ProfileTab::Polls => "Опросы",
         }
     }
 }
@@ -163,6 +171,8 @@ pub struct GroupFullProfile {
     pub can_toggle_aggressive_anti_spam: bool,
     pub has_hidden_members: bool,
     pub can_hide_members: bool,
+    pub can_get_star_revenue_statistics: bool,
+    pub direct_messages_chat_id: i64,
 }
 
 /// One booster of a channel/supergroup (`chatBoost`).
@@ -541,6 +551,8 @@ pub struct GroupMeta {
     pub show_message_sender: bool,
     pub join_by_request: bool,
     pub join_to_send_messages: bool,
+    pub has_automatic_translation: bool,
+    pub has_direct_messages_group: bool,
 }
 
 impl GroupMeta {
@@ -875,6 +887,18 @@ pub struct ContentPatch {
     pub rich_partial: bool,
 }
 
+/// One bot from the attachment menu (`attachmentMenuBot`).
+#[derive(Debug, Clone)]
+pub struct AttachBotItem {
+    pub bot_user_id: i64,
+    pub name: String,
+    pub is_added: bool,
+    pub request_write_access: bool,
+    pub show_in_attachment_menu: bool,
+    pub icon_file_id: Option<i32>,
+    pub icon_path: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ChecklistTaskItem {
     pub text: String,
@@ -1067,6 +1091,78 @@ pub struct StarTransactionItem {
     pub date: i64,
     pub label: String,
     pub is_refund: bool,
+    /// User who paid/received (for "who donated" in channel monetization).
+    pub peer_user_id: i64,
+    /// Chat/channel involved in the transaction, if any.
+    pub peer_chat_id: i64,
+}
+
+/// Telegram Star revenue status of a user or chat (`starRevenueStatus`).
+#[derive(Debug, Clone, Default)]
+pub struct StarRevenueStatusInfo {
+    pub total_stars: i64,
+    pub total_nano: i32,
+    pub current_stars: i64,
+    pub current_nano: i32,
+    pub available_stars: i64,
+    pub available_nano: i32,
+    pub withdrawal_enabled: bool,
+    pub next_withdrawal_in: i32,
+}
+
+/// Star revenue statistics of a chat/user (`starRevenueStatistics`).
+#[derive(Debug, Clone, Default)]
+pub struct StarRevenueInfo {
+    pub graph: Option<StatGraph>,
+    pub status: StarRevenueStatusInfo,
+    pub usd_rate: f64,
+}
+
+/// Ad revenue amount of a chat (`chatRevenueAmount`).
+#[derive(Debug, Clone, Default)]
+pub struct ChatRevenueAmountInfo {
+    pub cryptocurrency: String,
+    pub total_amount: i64,
+    pub balance_amount: i64,
+    pub available_amount: i64,
+    pub withdrawal_enabled: bool,
+}
+
+/// Ad revenue statistics of a chat (`chatRevenueStatistics`).
+#[derive(Debug, Clone, Default)]
+pub struct ChatRevenueInfo {
+    pub graph: Option<StatGraph>,
+    pub by_hour_graph: Option<StatGraph>,
+    pub amount: ChatRevenueAmountInfo,
+    pub usd_rate: f64,
+}
+
+/// One ad revenue transaction (`chatRevenueTransaction`).
+#[derive(Debug, Clone)]
+pub struct ChatRevenueTxItem {
+    pub cryptocurrency: String,
+    pub amount: i64,
+    pub label: String,
+}
+
+/// Affiliate program connected to a channel (`connectedAffiliateProgram`).
+#[derive(Debug, Clone)]
+pub struct ConnectedAffiliateItem {
+    pub bot_user_id: i64,
+    pub url: String,
+    pub commission_per_mille: i32,
+    pub month_count: i32,
+    pub connection_date: i64,
+    pub is_disconnected: bool,
+    pub user_count: i64,
+    pub revenue_stars: i64,
+}
+
+/// Welcome message of a chat (`welcomeMessage`).
+#[derive(Debug, Clone)]
+pub struct WelcomeMessageItem {
+    pub id: i32,
+    pub text: String,
 }
 
 #[derive(Debug, Clone)]
@@ -1456,6 +1552,53 @@ pub enum TdEvent {
         message_id: i64,
         patch: ContentPatch,
     },
+    /// Results of a Saved Messages media tab (`searchChatMessages` with a media filter).
+    SavedTabResults {
+        tab: String,
+        messages: Vec<ChatMessage>,
+    },
+    /// Bot entries of the attachment menu (`updateAttachmentMenuBots`).
+    AttachMenuBots(Vec<AttachBotItem>),
+    /// Bot was just added to the attachment menu (`toggleBotIsAddedToAttachmentMenu` ok).
+    AttachBotAdded {
+        bot_user_id: i64,
+        chat_id: i64,
+    },
+    /// `getStarRevenueStatistics` result for a chat.
+    StarRevenueStatsLoaded {
+        chat_id: i64,
+        info: StarRevenueInfo,
+    },
+    /// `getChatRevenueStatistics` result (ad revenue in TON).
+    ChatRevenueStatsLoaded {
+        chat_id: i64,
+        info: ChatRevenueInfo,
+    },
+    /// `getChatRevenueTransactions` result.
+    ChatRevenueTransactionsLoaded {
+        chat_id: i64,
+        items: Vec<ChatRevenueTxItem>,
+        next_offset: String,
+    },
+    /// `getStarTransactions` result for a channel/supergroup owner.
+    ChannelStarTransactionsLoaded {
+        chat_id: i64,
+        items: Vec<StarTransactionItem>,
+    },
+    /// `getConnectedAffiliatePrograms` result.
+    ConnectedAffiliatesLoaded(Vec<ConnectedAffiliateItem>),
+    /// Welcome messages of a chat (`updateChatWelcomeMessages`).
+    WelcomeMessagesLoaded {
+        chat_id: i64,
+        items: Vec<WelcomeMessageItem>,
+    },
+    /// Banned members of a supergroup/channel (`getSupergroupMembers` banned filter).
+    BannedMembersLoaded {
+        chat_id: i64,
+        members: Vec<GroupMemberItem>,
+    },
+    /// URL for revenue/star withdrawal (`httpUrl` response).
+    WithdrawalUrlReady(String),
     UsernameChecked {
         chat_id: i64,
         username: String,

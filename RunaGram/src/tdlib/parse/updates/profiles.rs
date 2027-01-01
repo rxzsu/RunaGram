@@ -1626,6 +1626,223 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 });
             }
         }
+        Some("starRevenueStatistics") => {
+            if let Some(chat_id) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("starrev:"))
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                let st = val.get("status");
+                let sa = |key: &str| -> (i64, i32) {
+                    let obj = st.and_then(|s| s.get(key));
+                    (
+                        obj.and_then(|o| o.get("star_count"))
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(0),
+                        obj.and_then(|o| o.get("nanostar_count"))
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(0) as i32,
+                    )
+                };
+                let (total_stars, total_nano) = sa("total_amount");
+                let (current_stars, current_nano) = sa("current_amount");
+                let (available_stars, available_nano) = sa("available_amount");
+                events.push(TdEvent::StarRevenueStatsLoaded {
+                    chat_id,
+                    info: StarRevenueInfo {
+                        graph: parse_stat_graph(val.get("revenue_by_day_graph"), false, false),
+                        status: StarRevenueStatusInfo {
+                            total_stars,
+                            total_nano,
+                            current_stars,
+                            current_nano,
+                            available_stars,
+                            available_nano,
+                            withdrawal_enabled: st
+                                .and_then(|s| s.get("withdrawal_enabled"))
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false),
+                            next_withdrawal_in: st
+                                .and_then(|s| s.get("next_withdrawal_in"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0) as i32,
+                        },
+                        usd_rate: val.get("usd_rate").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    },
+                });
+            }
+        }
+        Some("chatRevenueStatistics") => {
+            if let Some(chat_id) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("chatrev:"))
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                let amt = val.get("revenue_amount");
+                events.push(TdEvent::ChatRevenueStatsLoaded {
+                    chat_id,
+                    info: ChatRevenueInfo {
+                        graph: parse_stat_graph(val.get("revenue_graph"), false, false),
+                        by_hour_graph: parse_stat_graph(
+                            val.get("revenue_by_hour_graph"),
+                            false,
+                            true,
+                        ),
+                        amount: ChatRevenueAmountInfo {
+                            cryptocurrency: amt
+                                .and_then(|a| a.get("cryptocurrency"))
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("TON")
+                                .to_string(),
+                            total_amount: amt
+                                .and_then(|a| a.get("total_amount"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0),
+                            balance_amount: amt
+                                .and_then(|a| a.get("balance_amount"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0),
+                            available_amount: amt
+                                .and_then(|a| a.get("available_amount"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0),
+                            withdrawal_enabled: amt
+                                .and_then(|a| a.get("withdrawal_enabled"))
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false),
+                        },
+                        usd_rate: val.get("usd_rate").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    },
+                });
+            }
+        }
+        Some("chatRevenueTransactions") => {
+            if let Some(chat_id) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("chatrev_tx:"))
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                let mut items = Vec::new();
+                if let Some(arr) = val.get("transactions").and_then(|v| v.as_array()) {
+                    for tx in arr {
+                        let ty = tx.get("type");
+                        let tt = ty
+                            .and_then(|x| x.get("@type"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        let label = match tt {
+                            "chatRevenueTransactionTypeSponsoredMessageEarnings" => {
+                                "Доход от рекламы (спонсорские посты)"
+                            }
+                            "chatRevenueTransactionTypeSuggestedPostEarnings" => {
+                                "Доход от предложенного поста"
+                            }
+                            "chatRevenueTransactionTypeFragmentWithdrawal" => {
+                                "Вывод через Fragment"
+                            }
+                            "chatRevenueTransactionTypeFragmentRefund" => "Возврат вывода",
+                            _ => "Операция",
+                        }
+                        .to_string();
+                        items.push(ChatRevenueTxItem {
+                            cryptocurrency: tx
+                                .get("cryptocurrency")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("TON")
+                                .to_string(),
+                            amount: tx
+                                .get("cryptocurrency_amount")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0),
+                            label,
+                        });
+                    }
+                }
+                events.push(TdEvent::ChatRevenueTransactionsLoaded {
+                    chat_id,
+                    items,
+                    next_offset: val
+                        .get("next_offset")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                });
+            }
+        }
+        Some("connectedAffiliatePrograms") => {
+            if val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| s.starts_with("affil:"))
+            {
+                let mut items = Vec::new();
+                if let Some(arr) = val.get("programs").and_then(|v| v.as_array()) {
+                    for pr in arr {
+                        let params = pr.get("parameters");
+                        items.push(ConnectedAffiliateItem {
+                            bot_user_id: pr
+                                .get("bot_user_id")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0),
+                            url: pr.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            commission_per_mille: params
+                                .and_then(|p| p.get("commission_per_mille"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0) as i32,
+                            month_count: params
+                                .and_then(|p| p.get("month_count"))
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0) as i32,
+                            connection_date: pr
+                                .get("connection_date")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0),
+                            is_disconnected: pr
+                                .get("is_disconnected")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false),
+                            user_count: pr.get("user_count").and_then(|v| v.as_i64()).unwrap_or(0),
+                            revenue_stars: pr
+                                .get("revenue_star_count")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0),
+                        });
+                    }
+                }
+                events.push(TdEvent::ConnectedAffiliatesLoaded(items));
+            }
+        }
+        Some("updateChatWelcomeMessages") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0 {
+                let items = val
+                    .get("messages")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|m| {
+                                let id = m.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                                let content = m.get("content")?;
+                                let text = parse_content_patch(content).text;
+                                Some(WelcomeMessageItem { id, text })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                events.push(TdEvent::WelcomeMessagesLoaded { chat_id, items });
+            }
+        }
+        Some("httpUrl") => {
+            if let Some(extra) = val.get("@extra").and_then(|v| v.as_str())
+                && extra.starts_with("star_withdraw:")
+                && let Some(url) = val.get("url").and_then(|v| v.as_str())
+            {
+                events.push(TdEvent::WithdrawalUrlReady(url.to_string()));
+            }
+        }
         Some("webAppInfo") => {
             if let Some(url) = val
                 .get("url")
@@ -1738,6 +1955,14 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                             .get("can_hide_members")
                             .and_then(|v| v.as_bool())
                             .unwrap_or(false),
+                        can_get_star_revenue_statistics: val
+                            .get("can_get_star_revenue_statistics")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false),
+                        direct_messages_chat_id: val
+                            .get("direct_messages_chat_id")
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(0),
                     },
                 });
             }
@@ -1780,6 +2005,8 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                         can_toggle_aggressive_anti_spam: false,
                         has_hidden_members: false,
                         can_hide_members: false,
+                        can_get_star_revenue_statistics: false,
+                        direct_messages_chat_id: 0,
                     },
                 });
                 let members: Vec<GroupMemberItem> = member_arr

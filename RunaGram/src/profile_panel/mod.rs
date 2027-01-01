@@ -315,6 +315,8 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         .and_then(|uid| s.profile.user_identities.get(&uid));
     let group_meta = s.profile.group_meta.get(&chat_id);
     let is_group = chat.user_id.is_none();
+    let is_channel_now =
+        is_group && (chat.is_channel || group_meta.is_some_and(|m| m.is_channel));
 
     let status_text = if let Some(uid) = chat.user_id {
         s.profile
@@ -466,7 +468,36 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                 s.chat.chat_search_open = true;
             },
         ));
-    if is_group {
+    if is_channel_now {
+        let can_edit = group_meta.is_some_and(|m| m.can_change_info);
+        let is_member = group_meta.map(GroupMeta::is_member).unwrap_or(true);
+        if can_edit {
+            action_bar = action_bar.child(action_tile(
+                "profile-act-edit",
+                "Изменить",
+                info_icon(t.text),
+                t,
+                false,
+                move |s: &mut State| s.open_channel_edit(chat_id),
+            ));
+        }
+        action_bar = action_bar.child(action_tile(
+            "profile-act-mute",
+            if muted { "Вкл. звук" } else { "Убрать звук" },
+            bell_icon(if muted { t.text_secondary } else { t.text }),
+            t,
+            false,
+            move |s: &mut State| s.toggle_chat_notif_mute(chat_id),
+        ));
+        action_bar = action_bar.child(action_tile(
+            "profile-act-member",
+            if is_member { "Покинуть" } else { "Вступить" },
+            info_icon(if !is_member { tg_blue() } else { t.text }),
+            t,
+            !is_member,
+            move |s: &mut State| s.toggle_chat_membership(chat_id),
+        ));
+    } else if is_group {
         let is_member = group_meta.map(GroupMeta::is_member).unwrap_or(true);
         if let Some(linked) = group_info.and_then(|g| g.linked_chat_id) {
             action_bar = action_bar.child(action_tile(
@@ -1066,6 +1097,81 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
                 ),
         );
     }
+    if is_channel_now {
+        let member_count = group_info.map(|g| g.member_count).unwrap_or(0);
+        let admin_count = group_info.map(|g| g.admin_count).unwrap_or(0);
+        let star_bal = s
+            .profile
+            .star_revenue
+            .get(&chat_id)
+            .map(|r| r.status.available_stars.max(r.status.total_stars))
+            .unwrap_or(0);
+        let nav = |key: String, label: &'static str, right: String, icon: El, on_press: Box<dyn Fn(&mut State)>| {
+            row()
+                .key(key)
+                .role("button")
+                .label(label)
+                .w_full()
+                .px(14.0)
+                .py(11.0)
+                .gap(12.0)
+                .radius(10.0)
+                .fill(card_bg())
+                .border(1.0, hairline_color())
+                .hover(card_hover())
+                .press_scale(0.99)
+                .motion(motion::SNAPPY)
+                .center_y()
+                .on_press(move |s: &mut State| on_press(s))
+                .child(el().size(22.0, 22.0).center().child(icon))
+                .child(
+                    text(label)
+                        .font(TextStyle::new(14.0, 500.0))
+                        .color(t.text)
+                        .grow(1.0),
+                )
+                .child(
+                    text(right)
+                        .font(TextStyle::new(13.0, 400.0))
+                        .color(t.text_secondary),
+                )
+                .child(text("›").font(TextStyle::new(17.0, 400.0)).color(t.text_secondary))
+        };
+        content = content.child(nav(
+            format!("ch-row-subs-{chat_id}"),
+            "Подписчики",
+            format_spaced_int(member_count),
+            info_icon(t.text_secondary),
+            Box::new(move |s: &mut State| s.open_group_members_list()),
+        ));
+        content = content.child(nav(
+            format!("ch-row-admins-{chat_id}"),
+            "Администраторы",
+            format_spaced_int(admin_count),
+            info_icon(t.text_secondary),
+            Box::new(move |s: &mut State| s.open_group_members_list()),
+        ));
+        content = content.child(nav(
+            format!("ch-row-balance-{chat_id}"),
+            "Баланс",
+            if star_bal > 0 {
+                format!("★ {}", format_spaced_int(star_bal as i32))
+            } else {
+                "★ —".into()
+            },
+            info_icon(t.text_secondary),
+            Box::new(move |s: &mut State| s.open_monetization(chat_id)),
+        ));
+        if group_meta.is_some_and(|m| m.can_change_info) {
+            content = content.child(nav(
+                format!("ch-row-settings-{chat_id}"),
+                "Настройки канала",
+                String::new(),
+                info_icon(t.text_secondary),
+                Box::new(move |s: &mut State| s.open_channel_edit(chat_id)),
+            ));
+        }
+    }
     if !birthdate.is_empty() {
         content = content.child(info_card_row(
             "profile-info-birthdate",
@@ -1246,13 +1352,23 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
     }
 
     // ── Centered Pill Tabs Bar ──
-    let tabs = [
-        ProfileTab::Gifts,
-        ProfileTab::Media,
-        ProfileTab::Files,
-        ProfileTab::Voice,
-        ProfileTab::Links,
-    ];
+    let tabs: &[ProfileTab] = if is_channel_now {
+        &[
+            ProfileTab::Media,
+            ProfileTab::Links,
+            ProfileTab::Music,
+            ProfileTab::Polls,
+            ProfileTab::Voice,
+        ]
+    } else {
+        &[
+            ProfileTab::Gifts,
+            ProfileTab::Media,
+            ProfileTab::Files,
+            ProfileTab::Voice,
+            ProfileTab::Links,
+        ]
+    };
     let mut tab_bar = row()
         .key("profile-tabs")
         .gap(2.0)
@@ -1261,7 +1377,7 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         .fill(card_bg())
         .border(1.0, hairline_color())
         .center();
-    for tab in tabs {
+    for &tab in tabs {
         let active = s.profile.profile_tab == tab;
         tab_bar = tab_bar.child(
             el().key(format!("ptab-{}", tab.key()))
@@ -1311,6 +1427,8 @@ pub fn profile_panel(s: &State, t: Theme, chat_id: i64) -> Option<El> {
         ProfileTab::Files => files_list(s, t, chat_id),
         ProfileTab::Voice => voice_list(s, t, chat_id),
         ProfileTab::Links => links_list(s, t, chat_id),
+        ProfileTab::Music => music_list(s, t, chat_id),
+        ProfileTab::Polls => polls_list(s, t, chat_id),
     };
     content = content.child(
         col()
@@ -1408,4 +1526,4 @@ use self::icons::{
     at_icon, back_icon, bell_icon, cake_icon, chat_icon, gift_icon, info_icon, phone_icon,
     search_icon,
 };
-use self::tabs::{files_list, links_list, media_grid, voice_list};
+use self::tabs::{files_list, links_list, media_grid, music_list, polls_list, voice_list};

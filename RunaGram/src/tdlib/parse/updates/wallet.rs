@@ -13,63 +13,25 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
             }
         }
         Some("starTransactions") => {
-            let direction = val
-                .get("@extra")
-                .and_then(|v| v.as_str())
-                .and_then(|s| s.strip_prefix("stars_tx:"))
-                .and_then(|s| s.parse::<u8>().ok())
-                .unwrap_or(0);
-            let sa = val.get("star_amount");
-            let star_count = sa.and_then(|x| x.get("star_count")).and_then(|v| v.as_i64()).unwrap_or(0);
-            let nanostar_count = sa.and_then(|x| x.get("nanostar_count")).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let mut items = Vec::new();
-            if let Some(arr) = val.get("transactions").and_then(|v| v.as_array()) {
-                for tx in arr {
-                    let id = tx.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let t_sa = tx.get("star_amount");
-                    let t_stars = t_sa.and_then(|x| x.get("star_count")).and_then(|v| v.as_i64()).unwrap_or(0);
-                    let t_nano = t_sa.and_then(|x| x.get("nanostar_count")).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-                    let date = tx.get("date").and_then(|v| v.as_i64()).unwrap_or(0);
-                    let is_refund = tx.get("is_refund").and_then(|v| v.as_bool()).unwrap_or(false);
-                    let ty = tx.get("type").and_then(|t| t.get("@type")).and_then(|v| v.as_str()).unwrap_or("");
-                    let label = match ty {
-                        "starTransactionTypeGiftPurchase" => "Подарок",
-                        "starTransactionTypeGiftSale" => "Продажа подарка",
-                        "starTransactionTypeUpgradedGiftPurchase" => "NFT-подарок",
-                        "starTransactionTypeUpgradedGiftSale" => "Продажа NFT",
-                        "starTransactionTypeGiftTransfer" => "Передача подарка",
-                        "starTransactionTypeTelegramBotPurchase" => "Покупка в приложении",
-                        "starTransactionTypePaidMessageSend" => "Платное сообщение",
-                        "starTransactionTypePaidMessageReceive" => "Платное сообщение",
-                        "starTransactionTypeChannelPaidMediaPurchase" => "Платный контент",
-                        "starTransactionTypeChannelPaidMediaReceive" => "Доход с контента",
-                        "starTransactionTypeFragmentDeposit" => "Пополнение",
-                        "starTransactionTypeAppStoreDeposit" => "Пополнение (App Store)",
-                        "starTransactionTypeGooglePlayDeposit" => "Пополнение (Google Play)",
-                        "starTransactionTypePremiumBotDeposit" => "Пополнение",
-                        "starTransactionTypeChannelSubscriptionPurchase" => "Подписка",
-                        "starTransactionTypeChannelSubscriptionReceive" => "Оплата подписки",
-                        "starTransactionTypeStarGiveawayDeposit" => "Розыгрыш звёзд",
-                        _ if t_stars >= 0 => "Зачисление",
-                        _ => "Списание",
-                    }
-                    .to_string();
-                    items.push(StarTransactionItem {
-                        id,
-                        star_count: t_stars,
-                        nanostar_count: t_nano,
-                        date,
-                        label,
-                        is_refund,
-                    });
-                }
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            let (star_count, nanostar_count, items) = parse_star_transactions(val);
+            if let Some(rest) = extra.strip_prefix("chstar_tx:")
+                && let Some((cid_s, _dir)) = rest.split_once(':')
+                && let Ok(chat_id) = cid_s.parse::<i64>()
+            {
+                events.push(TdEvent::ChannelStarTransactionsLoaded { chat_id, items });
+            } else {
+                let direction = extra
+                    .strip_prefix("stars_tx:")
+                    .and_then(|s| s.parse::<u8>().ok())
+                    .unwrap_or(0);
+                events.push(TdEvent::StarTransactionsLoaded {
+                    direction,
+                    star_count,
+                    nanostar_count,
+                    items,
+                });
             }
-            events.push(TdEvent::StarTransactionsLoaded {
-                direction,
-                star_count,
-                nanostar_count,
-                items,
-            });
         }
         Some("starSubscriptions") => {
             let mut subs = Vec::new();
@@ -362,4 +324,114 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
         _ => return false,
     }
     true
+}
+
+fn parse_star_transactions(val: &Value) -> (i64, i32, Vec<StarTransactionItem>) {
+    let sa = val.get("star_amount");
+    let star_count = sa
+        .and_then(|x| x.get("star_count"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let nanostar_count = sa
+        .and_then(|x| x.get("nanostar_count"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0) as i32;
+    let mut items = Vec::new();
+    let sender_peer = |v: Option<&Value>| -> (i64, i64) {
+        let Some(ms) = v else {
+            return (0, 0);
+        };
+        match ms.get("@type").and_then(|t| t.as_str()) {
+            Some("messageSenderUser") => {
+                (ms.get("user_id").and_then(|v| v.as_i64()).unwrap_or(0), 0)
+            }
+            Some("messageSenderChat") => {
+                (0, ms.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0))
+            }
+            _ => (0, 0),
+        }
+    };
+    if let Some(arr) = val.get("transactions").and_then(|v| v.as_array()) {
+        for tx in arr {
+            let id = tx.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let t_sa = tx.get("star_amount");
+            let t_stars = t_sa
+                .and_then(|x| x.get("star_count"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let t_nano = t_sa
+                .and_then(|x| x.get("nanostar_count"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32;
+            let date = tx.get("date").and_then(|v| v.as_i64()).unwrap_or(0);
+            let is_refund = tx.get("is_refund").and_then(|v| v.as_bool()).unwrap_or(false);
+            let ty = tx.get("type");
+            let ttype = ty
+                .and_then(|t| t.get("@type"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let label = match ttype {
+                "starTransactionTypeGiftPurchase" => "Подарок",
+                "starTransactionTypeGiftSale" => "Продажа подарка",
+                "starTransactionTypeUpgradedGiftPurchase" => "NFT-подарок",
+                "starTransactionTypeUpgradedGiftSale" => "Продажа NFT-подарка",
+                "starTransactionTypeGiftTransfer" => "Передача подарка",
+                "starTransactionTypeGiftAuctionBid" => "Ставка на аукционе подарков",
+                "starTransactionTypeGiftUpgrade" => "Улучшение подарка",
+                "starTransactionTypeTelegramBotPurchase" => "Покупка в приложении",
+                "starTransactionTypeBotInvoiceSale" => "Оплата счёта бота",
+                "starTransactionTypeBotPaidMediaSale" => "Продажа платного контента бота",
+                "starTransactionTypeBotSubscriptionSale" => "Оплата подписки бота",
+                "starTransactionTypePaidMessageSend" => "Платное сообщение",
+                "starTransactionTypePaidMessageReceive" => "Платное сообщение",
+                "starTransactionTypeChannelPaidMediaPurchase" => "Платный контент",
+                "starTransactionTypeChannelPaidMediaSale" => "Продажа платного контента",
+                "starTransactionTypeChannelSubscriptionPurchase" => "Подписка",
+                "starTransactionTypeChannelSubscriptionSale" => "Оплата подписки",
+                "starTransactionTypeChannelPaidReactionSend" => "Платная реакция",
+                "starTransactionTypeChannelPaidReactionReceive" => "Платная реакция",
+                "starTransactionTypeSuggestedPostPaymentSend" => "Оплата поста",
+                "starTransactionTypeSuggestedPostPaymentReceive" => "Оплата поста",
+                "starTransactionTypeAffiliateProgramCommission" => "Партнёрская комиссия",
+                "starTransactionTypeFragmentDeposit" => "Пополнение",
+                "starTransactionTypeAppStoreDeposit" => "Пополнение (App Store)",
+                "starTransactionTypeGooglePlayDeposit" => "Пополнение (Google Play)",
+                "starTransactionTypePremiumBotDeposit" => "Пополнение",
+                "starTransactionTypeUserDeposit" => "Пополнение",
+                "starTransactionTypeGiveawayDeposit" => "Розыгрыш звёзд",
+                "starTransactionTypeFragmentWithdrawal" => "Вывод через Fragment",
+                "starTransactionTypeTelegramAdsWithdrawal" => "Вывод в Telegram Ads",
+                _ if t_stars >= 0 => "Зачисление",
+                _ => "Списание",
+            }
+            .to_string();
+            // Who paid / received: explicit user_id, sender_id or owner_id.
+            let (mut peer_user_id, mut peer_chat_id) = (0i64, 0i64);
+            if let Some(uid) = ty.and_then(|t| t.get("user_id")).and_then(|v| v.as_i64()) {
+                peer_user_id = uid;
+            }
+            if peer_user_id == 0
+                && let (u, c) = sender_peer(ty.and_then(|t| t.get("sender_id")))
+            {
+                peer_user_id = u;
+                peer_chat_id = c;
+            }
+            if peer_user_id == 0 && peer_chat_id == 0 {
+                let (u, c) = sender_peer(ty.and_then(|t| t.get("owner_id")));
+                peer_user_id = u;
+                peer_chat_id = c;
+            }
+            items.push(StarTransactionItem {
+                id,
+                star_count: t_stars,
+                nanostar_count: t_nano,
+                date,
+                label,
+                is_refund,
+                peer_user_id,
+                peer_chat_id,
+            });
+        }
+    }
+    (star_count, nanostar_count, items)
 }

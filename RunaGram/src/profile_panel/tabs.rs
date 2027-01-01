@@ -20,6 +20,8 @@ fn tab_messages(s: &State, chat_id: i64, tab: ProfileTab) -> Vec<&ChatMessage> {
             }
             ProfileTab::Voice => m.media_kind.as_deref() == Some("voice"),
             ProfileTab::Links => extract_urls(&m.text).into_iter().next().is_some(),
+            ProfileTab::Music => m.media_kind.as_deref() == Some("audio"),
+            ProfileTab::Polls => m.poll.is_some(),
             ProfileTab::Gifts => false,
         })
         .collect()
@@ -219,6 +221,108 @@ pub(super) fn links_list(s: &State, t: Theme, chat_id: i64) -> El {
                 })
                 .child(text(url).font(type_::BODY).color(tg_blue()).truncate())
                 .child(text(time).font(type_::LABEL).color(t.text_secondary)),
+        );
+    }
+    list
+}
+
+pub(super) fn music_list(s: &State, t: Theme, chat_id: i64) -> El {
+    let items = tab_messages(s, chat_id, ProfileTab::Music);
+    if items.is_empty() {
+        return empty_state("Нет музыки", t);
+    }
+    let mut list = col().w_full().gap(6.0);
+    for m in items {
+        let title = if m.text.trim().is_empty() {
+            m.file_name.clone().unwrap_or_else(|| "Аудио".into())
+        } else {
+            m.text.clone()
+        };
+        let meta = format::format_time(m.date);
+        let fid = m.photo_file_id;
+        let path = m.photo_path.clone();
+        list = list.child(
+            row()
+                .key(format!("pmusic-{}", m.id))
+                .role("button")
+                .label(title.clone())
+                .w_full()
+                .padding(10.0)
+                .gap(12.0)
+                .radius(10.0)
+                .fill(Color::srgb_u8(0x16, 0x19, 0x22))
+                .hover(Color::srgb_u8(0x23, 0x26, 0x2E))
+                .press_scale(0.99)
+                .motion(motion::SNAPPY)
+                .center_y()
+                .on_press(move |s: &mut State| {
+                    s.open_document(fid, path.clone());
+                })
+                .child(
+                    el().size(40.0, 40.0)
+                        .radius(20.0)
+                        .fill(tg_blue())
+                        .center()
+                        .child(text("♪").font(type_::LABEL).color(Color::WHITE)),
+                )
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(text(title).font(type_::BODY).color(t.text).truncate())
+                        .child(text(meta).font(type_::LABEL).color(t.text_secondary)),
+                ),
+        );
+    }
+    list
+}
+
+pub(super) fn polls_list(s: &State, t: Theme, chat_id: i64) -> El {
+    let items = tab_messages(s, chat_id, ProfileTab::Polls);
+    if items.is_empty() {
+        return empty_state("Нет опросов", t);
+    }
+    let mut list = col().w_full().gap(6.0);
+    for m in items {
+        let question = m
+            .poll
+            .as_ref()
+            .map(|p| p.question.clone())
+            .filter(|q| !q.is_empty())
+            .unwrap_or_else(|| m.text.clone());
+        let meta = m
+            .poll
+            .as_ref()
+            .map(|p| {
+                format!(
+                    "{} · {} голосов",
+                    if p.is_quiz { "Викторина" } else { "Опрос" },
+                    p.total_voter_count
+                )
+            })
+            .unwrap_or_default();
+        let mid = m.id;
+        list = list.child(
+            col()
+                .key(format!("ppoll-{mid}"))
+                .role("button")
+                .label(question.clone())
+                .w_full()
+                .padding(12.0)
+                .gap(2.0)
+                .radius(10.0)
+                .fill(Color::srgb_u8(0x16, 0x19, 0x22))
+                .hover(Color::srgb_u8(0x23, 0x26, 0x2E))
+                .press_scale(0.99)
+                .motion(motion::SNAPPY)
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                    s.profile.open = false;
+                    s.jump_to_message(mid, tx);
+                })
+                .child(text(question).font(type_::BODY).color(t.text).wrap())
+                .child(text(meta).font(type_::LABEL).color(t.text_secondary)),
         );
     }
     list

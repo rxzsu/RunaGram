@@ -52,7 +52,8 @@ pub(super) fn chat_extra_sections(
 
     if is_group {
         let gm = s.profile.group_meta.get(&chat_id);
-        let can_edit = gm.map(|m| m.can_change_info).unwrap_or(false);
+        let can_edit = gm.map(|m| m.can_change_info).unwrap_or(false)
+            && !gm.map(|m| m.is_channel).unwrap_or(false);
         if can_edit {
             let title_txt = if gm.map(|m| m.is_channel).unwrap_or(false) {
                 "Настройки канала"

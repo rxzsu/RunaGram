@@ -440,4 +440,172 @@ impl State {
             );
         }
     }
+
+    // ---- Channel editor, monetization and moderation helpers ----
+
+    pub fn open_channel_edit(&mut self, chat_id: i64) {
+        self.profile.channel_edit_open = true;
+        self.profile.channel_username_edit_open = false;
+        self.profile.channel_discussion_edit_open = false;
+        self.profile.accent_picker_open = false;
+        self.profile.discussion_picker = None;
+        if let Some(td) = &self.td {
+            td.get_chat(chat_id);
+        }
+    }
+
+    pub fn open_monetization(&mut self, chat_id: i64) {
+        self.profile.monetization_open = true;
+        if let Some(td) = &self.td {
+            td.get_star_revenue_statistics(chat_id, true);
+            td.get_chat_star_transactions(chat_id, 1, "", 50);
+            let can_ad = self
+                .profile
+                .group_full_profiles
+                .get(&chat_id)
+                .is_some_and(|g| g.can_get_revenue_statistics);
+            if can_ad {
+                td.get_chat_revenue_statistics(chat_id, true);
+                td.get_chat_revenue_transactions(chat_id, "", 50);
+            }
+        }
+    }
+
+    pub fn toggle_channel_auto_translation(&mut self, chat_id: i64) {
+        let Some(sgid) = self
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .and_then(|c| c.supergroup_id)
+        else {
+            return;
+        };
+        let cur = self
+            .profile
+            .group_meta
+            .get(&chat_id)
+            .is_some_and(|m| m.has_automatic_translation);
+        let new = !cur;
+        if let Some(td) = &self.td {
+            td.toggle_supergroup_automatic_translation(sgid, new);
+        }
+        if let Some(m) = self.profile.group_meta.get_mut(&chat_id) {
+            m.has_automatic_translation = new;
+        }
+        self.toast(
+            if new {
+                "Автоперевод сообщений включён"
+            } else {
+                "Автоперевод сообщений выключен"
+            }
+            .into(),
+        );
+    }
+
+    pub fn toggle_channel_direct_messages(&mut self, chat_id: i64) {
+        let cur = self
+            .profile
+            .group_meta
+            .get(&chat_id)
+            .is_some_and(|m| m.has_direct_messages_group);
+        let new = !cur;
+        if let Some(td) = &self.td {
+            td.set_chat_direct_messages_group(chat_id, new, 0);
+        }
+        if let Some(m) = self.profile.group_meta.get_mut(&chat_id) {
+            m.has_direct_messages_group = new;
+        }
+        self.toast(
+            if new {
+                "Сообщения каналу включены"
+            } else {
+                "Сообщения каналу выключены"
+            }
+            .into(),
+        );
+    }
+
+    pub fn set_chat_accent(&mut self, chat_id: i64, accent_color_id: i32) {
+        if let Some(td) = &self.td {
+            td.set_chat_accent_color(chat_id, accent_color_id);
+        }
+        if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {
+            c.accent_color_id = accent_color_id;
+            self.sidebar.cache_dirty = true;
+        }
+        self.profile.accent_picker_open = false;
+        self.toast("Оформление чата обновлено".into());
+    }
+
+    pub fn cycle_chat_reactions(&mut self, chat_id: i64) {
+        let cur = self
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .map(|c| c.reactions_mode)
+            .unwrap_or(0);
+        let next = (cur + 1) % 3;
+        self.set_chat_reactions_mode(chat_id, next);
+    }
+
+    pub fn load_banned_members(&mut self, chat_id: i64) {
+        self.profile.banned_open = true;
+        if let Some(sgid) = self
+            .sidebar
+            .chats
+            .get(&chat_id)
+            .and_then(|c| c.supergroup_id)
+            && let Some(td) = &self.td
+        {
+            td.get_supergroup_banned(chat_id, sgid, 100);
+        }
+    }
+
+    pub fn load_welcome_messages(&mut self, chat_id: i64) {
+        self.profile.welcome_open = true;
+        if let Some(td) = &self.td {
+            td.load_chat_welcome_messages(chat_id);
+        }
+    }
+
+    pub fn add_welcome_message(&mut self, chat_id: i64) {
+        let text = self.profile.welcome_input.text.trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        if let Some(td) = &self.td {
+            td.add_chat_welcome_message(chat_id, &text);
+            self.profile.welcome_input = TextEdit::new("");
+            self.toast("Приветствие добавлено".into());
+        }
+    }
+
+    pub fn load_affiliate_programs(&mut self, chat_id: i64) {
+        self.profile.affiliate_open = true;
+        if let Some(td) = &self.td {
+            td.get_connected_affiliate_programs(chat_id, "", 50);
+        }
+    }
+
+    pub fn request_star_withdrawal(&mut self, chat_id: i64) {
+        let Some(info) = self.profile.star_revenue.get(&chat_id) else {
+            return;
+        };
+        let count = info.status.available_stars;
+        if count <= 0 {
+            self.toast("Нет доступных для вывода звёзд".into());
+            return;
+        }
+        if let Some(td) = &self.td {
+            td.get_star_withdrawal_url(chat_id, count, "");
+            self.toast("Запрос ссылки на вывод…".into());
+        }
+    }
+
+    /// Opens the members list (loads it on first open) without toggling it closed.
+    pub fn open_group_members_list(&mut self) {
+        if !self.profile.group_members_open {
+            self.toggle_group_members_section();
+        }
+    }
 }

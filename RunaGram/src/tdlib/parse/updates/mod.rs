@@ -286,6 +286,14 @@ fn parse_supergroup_meta(sg: &Value) -> Option<(i64, GroupMeta)> {
                 .get("join_to_send_messages")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            has_automatic_translation: sg
+                .get("has_automatic_translation")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            has_direct_messages_group: sg
+                .get("has_direct_messages_group")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
         },
     ))
 }
