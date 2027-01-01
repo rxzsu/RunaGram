@@ -2433,6 +2433,15 @@ impl TdClient {
         }));
     }
 
+    pub fn get_full_rich_message(&self, chat_id: i64, message_id: i64) {
+        self.send_json(json!({
+            "@type": "getFullRichMessage",
+            "@extra": format!("fullrich:{chat_id}:{message_id}"),
+            "chat_id": chat_id,
+            "message_id": message_id
+        }));
+    }
+
     pub fn get_saved_messages_tags(&self, saved_messages_topic_id: i64) {
         self.send_json(json!({
             "@type": "getSavedMessagesTags",

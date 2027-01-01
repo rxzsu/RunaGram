@@ -264,6 +264,8 @@ pub struct ChatState {
     pub pending_load_older: Arc<std::sync::atomic::AtomicI64>,
     pub saved_tags: Vec<crate::tdlib::SavedTagItem>,
     pub saved_tag_filter: Option<String>,
+    /// `(chat_id, message_id)` of partial rich messages whose full version is being fetched.
+    pub rich_pending: HashSet<(i64, i64)>,
     pub attach_menu_open: bool,
     pub location_draft: Option<LocationDraft>,
     pub contact_draft: Option<ContactDraft>,
@@ -432,6 +434,7 @@ impl Default for ChatState {
             pending_load_older: Arc::new(std::sync::atomic::AtomicI64::new(0)),
             saved_tags: Vec::new(),
             saved_tag_filter: None,
+            rich_pending: HashSet::new(),
             attach_menu_open: false,
             location_draft: None,
             contact_draft: None,
@@ -1292,6 +1295,8 @@ impl State {
         }
         if !drained.is_empty() {
             changed = true;
+            // Queue `getFullRichMessage` for partial rich messages before applying events.
+            self.collect_rich_requests(&drained);
             for (account_id, ev) in drained {
                 self.route_event(account_id, ev);
             }

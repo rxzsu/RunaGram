@@ -450,6 +450,17 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     });
                     return true;
                 }
+                if let Some(rest) = extra.and_then(|e| e.strip_prefix("fullrich:"))
+                    && let Some((c_s, m_s)) = rest.split_once(':')
+                    && let (Ok(chat_id), Ok(message_id)) = (c_s.parse::<i64>(), m_s.parse::<i64>())
+                {
+                    crate::log::td(format!("getFullRichMessage failed: {raw_msg}"));
+                    events.push(TdEvent::RichMessageFailed {
+                        chat_id,
+                        message_id,
+                    });
+                    return true;
+                }
                 if extra.is_some_and(|e| e.starts_with("saved_search:")) {
                     let friendly = if raw_msg.to_lowercase().contains("premium") {
                         "Теги Избранного доступны только с Telegram Premium".to_string()

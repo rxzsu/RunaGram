@@ -306,6 +306,7 @@ impl State {
             reply_markup: Vec::new(),
             reply_keyboard: Vec::new(),
             rich_tables: Vec::new(),
+            rich_partial: false,
             has_spoiler: false,
             self_destruct_seconds: 0,
             via_bot_user_id: 0,

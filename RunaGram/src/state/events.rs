@@ -1,5 +1,5 @@
 use super::*;
-use crate::tdlib::{AuthStateEvent, TdEvent};
+use crate::tdlib::{AuthStateEvent, ContentPatch, TdEvent};
 use rune::open_path;
 
 impl State {
@@ -1532,6 +1532,33 @@ impl State {
                 self.chat.saved_tag_filter = None;
                 self.toast(msg);
             }
+            TdEvent::RichMessageFull {
+                chat_id,
+                message_id,
+                patch,
+            } => {
+                self.chat.rich_pending.remove(&(chat_id, message_id));
+                self.apply_message_patch(chat_id, message_id, &patch);
+            }
+            TdEvent::RichMessageFailed {
+                chat_id,
+                message_id,
+            } => {
+                self.chat.rich_pending.remove(&(chat_id, message_id));
+            }
+            TdEvent::MessageContentUpdated {
+                chat_id,
+                message_id,
+                patch,
+            } => {
+                self.apply_message_patch(chat_id, message_id, &patch);
+                if patch.rich_partial
+                    && self.chat.rich_pending.insert((chat_id, message_id))
+                    && let Some(td) = &self.td
+                {
+                    td.get_full_rich_message(chat_id, message_id);
+                }
+            }
             TdEvent::UsernameChecked {
                 chat_id,
                 username,
@@ -2312,6 +2339,71 @@ impl State {
         }
     }
 
+    /// Collects partial rich messages from incoming events and asks TDLib for their full
+    /// versions (`getFullRichMessage`), deduplicating in-flight requests.
+    pub(super) fn collect_rich_requests(&mut self, events: &[(u64, TdEvent)]) {
+        let mut need: Vec<(i64, i64)> = Vec::new();
+        for (_, ev) in events {
+            match ev {
+                TdEvent::NewMessage(m) => {
+                    if m.rich_partial {
+                        need.push((m.chat_id, m.id));
+                    }
+                }
+                TdEvent::MessageSendSucceeded { message, .. } => {
+                    if message.rich_partial {
+                        need.push((message.chat_id, message.id));
+                    }
+                }
+                TdEvent::PinnedMessage { message, .. } => {
+                    if message.rich_partial {
+                        need.push((message.chat_id, message.id));
+                    }
+                }
+                TdEvent::MessagesLoaded { messages, .. }
+                | TdEvent::MessageThreadLoaded { messages, .. }
+                | TdEvent::SavedSearchResults { messages, .. }
+                | TdEvent::ChatScheduledLoaded { messages, .. } => {
+                    for m in messages {
+                        if m.rich_partial {
+                            need.push((m.chat_id, m.id));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (chat_id, message_id) in need {
+            if self.chat.rich_pending.insert((chat_id, message_id))
+                && let Some(td) = &self.td
+            {
+                td.get_full_rich_message(chat_id, message_id);
+            }
+        }
+    }
+
+    /// Applies a content patch (edit, rich-message upgrade) to every copy of the message:
+    /// the open chat history, the pinned message and the comments thread.
+    fn apply_message_patch(&mut self, chat_id: i64, message_id: i64, patch: &ContentPatch) {
+        if let Some(list) = self.chat.messages.get_mut(&chat_id)
+            && let Some(m) = list.iter_mut().find(|m| m.id == message_id)
+        {
+            apply_patch_to_message(m, patch);
+        }
+        if let Some(m) = self.chat.pinned_messages.get_mut(&chat_id)
+            && m.id == message_id
+        {
+            apply_patch_to_message(m, patch);
+        }
+        if let Some((_, _, _, list)) = self.chat.comments_thread.as_mut()
+            && let Some(m) = list
+                .iter_mut()
+                .find(|m| m.id == message_id && m.chat_id == chat_id)
+        {
+            apply_patch_to_message(m, patch);
+        }
+    }
+
     fn merge_messages(&mut self, chat_id: i64, messages: Vec<ChatMessage>) {
         let mut to_download = Vec::new();
         let mut to_decode = Vec::new();
@@ -2359,5 +2451,37 @@ impl State {
         for fid in to_download {
             self.request_file(fid, 12);
         }
+    }
+}
+
+/// Applies a [`ContentPatch`] to a message, clearing stale media fields when the content kind
+/// changes (e.g. a photo message edited into plain text).
+fn apply_patch_to_message(m: &mut ChatMessage, p: &ContentPatch) {
+    let kind_changed = m.media_kind != p.media_kind;
+    m.text = p.text.clone();
+    m.entities = p.entities.clone();
+    m.link_preview = p.link_preview.clone();
+    m.extra = p.extra.clone();
+    m.rich_tables = p.rich_tables.clone();
+    m.rich_partial = p.rich_partial;
+    m.media_kind = p.media_kind.clone();
+    m.file_name = p.file_name.clone();
+    m.file_size = p.file_size;
+    m.duration = p.duration;
+    m.photo_file_id = p.photo_file_id;
+    m.photo_path = p.photo_path.clone();
+    if kind_changed {
+        m.video_file_id = None;
+        m.video_path = None;
+        m.voice_file_id = None;
+        m.voice_path = None;
+        m.waveform.clear();
+        m.sticker_file_id = None;
+        m.sticker_path = None;
+        m.sticker_is_tgs = false;
+        m.sticker_set_id = None;
+        m.poll = None;
+        m.gift_info = None;
+        m.ton_transfer = None;
     }
 }

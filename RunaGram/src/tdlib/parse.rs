@@ -669,6 +669,39 @@ pub(super) fn extract_reactions(interaction_info: &Value) -> Vec<ReactionInfo> {
 }
 
 /// Extracts structured payload (location / contact / dice / checklist) from message content.
+/// True if the content is a rich message that only carries a partial `richMessage`
+/// (`is_full == false`) and needs `getFullRichMessage`.
+fn is_partial_rich_content(content: &Value) -> bool {
+    content.get("@type").and_then(|v| v.as_str()) == Some("messageRichMessage")
+        && content
+            .get("message")
+            .and_then(|m| m.get("is_full"))
+            .and_then(|v| v.as_bool())
+            == Some(false)
+}
+
+/// Parses the fields of a message that can change via `updateMessageContent` (or that come
+/// with the full version of a rich message).
+pub(super) fn parse_content_patch(content: &Value) -> ContentPatch {
+    let fake = serde_json::json!({ "content": content });
+    let (photo_file_id, photo_path, media_kind, file_name, file_size, duration) =
+        extract_message_media(&fake);
+    ContentPatch {
+        text: extract_message_text(&fake),
+        entities: extract_message_entities(&fake),
+        link_preview: extract_link_preview(&fake),
+        media_kind,
+        file_name,
+        file_size,
+        duration,
+        photo_file_id,
+        photo_path,
+        extra: parse_message_extra(&fake),
+        rich_tables: extract_rich_tables(&fake),
+        rich_partial: is_partial_rich_content(content),
+    }
+}
+
 pub(super) fn parse_message_extra(msg: &Value) -> Option<MessageExtra> {
     let content = msg.get("content")?;
     match content.get("@type").and_then(|v| v.as_str())? {
@@ -1150,6 +1183,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
     let reply_markup = extract_reply_markup(msg);
     let reply_keyboard = extract_reply_keyboard(msg);
     let rich_tables = extract_rich_tables(msg);
+    let rich_partial = msg.get("content").is_some_and(is_partial_rich_content);
     let has_spoiler = msg
         .get("content")
         .and_then(|c| c.get("has_spoiler"))
@@ -1232,6 +1266,7 @@ pub(super) fn parse_message(msg: &Value) -> Option<ChatMessage> {
         reply_markup,
         reply_keyboard,
         rich_tables,
+        rich_partial,
         has_spoiler,
         self_destruct_seconds,
         via_bot_user_id,
@@ -1571,18 +1606,22 @@ fn decode_td_waveform(b64: &str) -> Vec<u8> {
 }
 
 fn extract_rich_tables(msg: &Value) -> Vec<Vec<Vec<String>>> {
-    let mut tables = Vec::new();
     let Some(content) = msg.get("content") else {
-        return tables;
+        return Vec::new();
     };
     if content.get("@type").and_then(|v| v.as_str()) != Some("messageRichMessage") {
-        return tables;
+        return Vec::new();
     }
-    if let Some(blocks) = content
+    content
         .get("message")
-        .and_then(|m| m.get("blocks"))
-        .and_then(|b| b.as_array())
-    {
+        .map(rich_message_tables_from)
+        .unwrap_or_default()
+}
+
+/// Extracts tables from a standalone `richMessage` object (used by `getFullRichMessage`).
+pub(super) fn rich_message_tables_from(rich: &Value) -> Vec<Vec<Vec<String>>> {
+    let mut tables = Vec::new();
+    if let Some(blocks) = rich.get("blocks").and_then(|b| b.as_array()) {
         for blk in blocks {
             collect_page_block_tables(blk, &mut tables);
         }
@@ -1638,11 +1677,15 @@ pub(super) fn collect_page_block_tables(blk: &Value, out: &mut Vec<Vec<Vec<Strin
 }
 
 fn extract_rich_message_text(content: &Value) -> String {
-    let Some(blocks) = content
+    content
         .get("message")
-        .and_then(|m| m.get("blocks"))
-        .and_then(|b| b.as_array())
-    else {
+        .map(rich_message_text_from)
+        .unwrap_or_default()
+}
+
+/// Flattens a standalone `richMessage` object into plain text (used by `getFullRichMessage`).
+pub(super) fn rich_message_text_from(rich: &Value) -> String {
+    let Some(blocks) = rich.get("blocks").and_then(|b| b.as_array()) else {
         return String::new();
     };
     let mut parts = Vec::new();

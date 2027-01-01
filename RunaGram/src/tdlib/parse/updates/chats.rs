@@ -1149,6 +1149,39 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 });
             }
         }
+        Some("richMessage") => {
+            let extra = val.get("@extra").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(rest) = extra.strip_prefix("fullrich:")
+                && let Some((c_s, m_s)) = rest.split_once(':')
+                && let (Ok(chat_id), Ok(message_id)) = (c_s.parse::<i64>(), m_s.parse::<i64>())
+            {
+                let content = serde_json::json!({
+                    "@type": "messageRichMessage",
+                    "message": val,
+                    "has_spoiler": false
+                });
+                let patch = parse_content_patch(&content);
+                events.push(TdEvent::RichMessageFull {
+                    chat_id,
+                    message_id,
+                    patch,
+                });
+            }
+        }
+        Some("updateMessageContent") => {
+            let chat_id = val.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            let message_id = val.get("message_id").and_then(|v| v.as_i64()).unwrap_or(0);
+            if chat_id != 0
+                && message_id != 0
+                && let Some(content) = val.get("new_content")
+            {
+                events.push(TdEvent::MessageContentUpdated {
+                    chat_id,
+                    message_id,
+                    patch: parse_content_patch(content),
+                });
+            }
+        }
         Some("messageReadDateRead")
         | Some("messageReadDateUnread")
         | Some("messageReadDateTooOld")

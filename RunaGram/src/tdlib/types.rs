@@ -848,10 +848,31 @@ pub struct ChatMessage {
     pub reply_markup: Vec<Vec<InlineKeyboardButtonData>>,
     pub reply_keyboard: Vec<Vec<String>>,
     pub rich_tables: Vec<Vec<Vec<String>>>,
+    /// True when the message is a rich message whose `is_full` is false and the full version
+    /// must be fetched via `getFullRichMessage`.
+    pub rich_partial: bool,
     pub has_spoiler: bool,
     pub self_destruct_seconds: i32,
     pub via_bot_user_id: i64,
     pub is_content_opened: bool,
+}
+
+/// Fields of a message that change on `updateMessageContent` (edits, partial→full rich
+/// messages, media replacement).
+#[derive(Debug, Clone)]
+pub struct ContentPatch {
+    pub text: String,
+    pub entities: Vec<TextEntity>,
+    pub link_preview: Option<LinkPreviewInfo>,
+    pub media_kind: Option<String>,
+    pub file_name: Option<String>,
+    pub file_size: Option<i64>,
+    pub duration: Option<i32>,
+    pub photo_file_id: Option<i32>,
+    pub photo_path: Option<PathBuf>,
+    pub extra: Option<MessageExtra>,
+    pub rich_tables: Vec<Vec<Vec<String>>>,
+    pub rich_partial: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1418,6 +1439,23 @@ pub enum TdEvent {
     },
     /// `searchSavedMessages` failed (e.g. tags require Telegram Premium).
     SavedSearchError(String),
+    /// Full version of a partial rich message (`getFullRichMessage` response).
+    RichMessageFull {
+        chat_id: i64,
+        message_id: i64,
+        patch: ContentPatch,
+    },
+    /// `getFullRichMessage` failed; stop waiting for the full version.
+    RichMessageFailed {
+        chat_id: i64,
+        message_id: i64,
+    },
+    /// Message content changed (`updateMessageContent`): edit or partial→full rich message.
+    MessageContentUpdated {
+        chat_id: i64,
+        message_id: i64,
+        patch: ContentPatch,
+    },
     UsernameChecked {
         chat_id: i64,
         username: String,
