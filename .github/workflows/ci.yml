@@ -22,7 +22,7 @@ concurrency:
 env:
   RUNE_COMMIT: "45c8ed15007fc86cc2dbfc76eb2cc37d8cc09516"
   TDLIB_REPO: "rxzsu/tdjson-builds"
-  TDLIB_TAG: "tdlib-v1.8.73-61f2c63"
+  TDLIB_TAG: "tdlib-v1.8.73-ee3379b"
   CARGO_TERM_COLOR: always
 
 jobs:
