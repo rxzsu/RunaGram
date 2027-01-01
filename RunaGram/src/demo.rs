@@ -528,6 +528,7 @@ fn stars_scene(s: &mut State) {
             is_refund: false,
             peer_user_id: 0,
             peer_chat_id: 0,
+            title_is_action: false,
         },
         crate::tdlib::StarTransactionItem {
             id: "2".into(),
@@ -538,6 +539,7 @@ fn stars_scene(s: &mut State) {
             is_refund: false,
             peer_user_id: 0,
             peer_chat_id: 0,
+            title_is_action: false,
         },
         crate::tdlib::StarTransactionItem {
             id: "3".into(),
@@ -548,6 +550,7 @@ fn stars_scene(s: &mut State) {
             is_refund: false,
             peer_user_id: 0,
             peer_chat_id: 0,
+            title_is_action: false,
         },
     ];
     s.settings.star_subs = vec![crate::tdlib::StarSubscriptionItem {
@@ -773,20 +776,22 @@ fn channel_monetization_scene(s: &mut State) {
                 star_count: 15,
                 nanostar_count: 0,
                 date: now - 3600,
-                label: "Платная реакция".into(),
+                label: "Покупка медиаконтента".into(),
                 is_refund: false,
                 peer_user_id: 100,
                 peer_chat_id: 0,
+                title_is_action: true,
             },
             crate::tdlib::StarTransactionItem {
                 id: "tx2".into(),
                 star_count: 7,
                 nanostar_count: 0,
                 date: now - 7200,
-                label: "Платная подписка".into(),
+                label: "Звёздная реакция".into(),
                 is_refund: false,
                 peer_user_id: 101,
                 peer_chat_id: 0,
+                title_is_action: false,
             },
         ],
     );
@@ -813,7 +818,8 @@ fn channel_monetization_scene(s: &mut State) {
             label: "Доход от рекламы (спонсорские посты)".into(),
         }],
     );
-    s.profile.monetization_open = true;
+    s.profile.stats_open = true;
+    s.profile.stats_tab = 2;
     s.profile.open = true;
 }
 

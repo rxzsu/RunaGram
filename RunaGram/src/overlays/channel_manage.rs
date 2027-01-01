@@ -1068,45 +1068,63 @@ fn stat_line(stars: i64, usd_rate: f64, label: &'static str, t: Theme) -> El {
         )
 }
 
-/// Full-screen channel monetization screen: Stars revenue graph, balances and incoming
-/// transaction history ("who sent how many stars and for what"), plus ad revenue in TON.
-pub fn monetization_modal(s: &State, t: Theme) -> El {
-    if !s.profile.monetization_open {
-        return el().size(0.0, 0.0);
+fn tx_avatar(s: &State, tx: &crate::tdlib::StarTransactionItem, name: &str) -> El {
+    let size = 40.0f32;
+    if tx.peer_user_id > 0 {
+        let uid = tx.peer_user_id;
+        if let Some(path) = s
+            .profile
+            .profile_photos
+            .get(&uid)
+            .and_then(|list| list.first())
+            .and_then(|p| p.photo_path.as_ref())
+            && let Some(decoded) = s.media.images.get(path, true)
+        {
+            return el().size(size, size)
+                .radius(size * 0.5)
+                .clip_rounded(size * 0.5)
+                .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown);
+        }
+        let initial = name.chars().next().unwrap_or('?').to_uppercase().to_string();
+        return el().size(size, size)
+            .radius(size * 0.5)
+            .fill(crate::sidebar::peer_avatar_color(uid, 0))
+            .center()
+            .child(text(initial).font(TextStyle::new(15.0, 700.0)).color(Color::WHITE));
     }
-    let Some(chat_id) = s.chat.selected_chat else {
-        return el().size(0.0, 0.0);
-    };
+    if tx.peer_chat_id != 0 {
+        let cid = tx.peer_chat_id;
+        if let Some(chat) = s.sidebar.chats.get(&cid) {
+            if let Some(path) = &chat.photo_path
+                && let Some(decoded) = s.media.images.get(path, true)
+            {
+                return el().size(size, size)
+                    .radius(size * 0.5)
+                    .clip_rounded(size * 0.5)
+                    .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown);
+            }
+            let initial = chat.title.chars().next().unwrap_or('?').to_uppercase().to_string();
+            return el().size(size, size)
+                .radius(size * 0.5)
+                .fill(crate::sidebar::peer_avatar_color(cid, chat.accent_color_id))
+                .center()
+                .child(text(initial).font(TextStyle::new(15.0, 700.0)).color(Color::WHITE));
+        }
+    }
+    el().size(size, size)
+        .radius(size * 0.5)
+        .fill(Color::srgba_u8(0xFF, 0xC8, 0x3D, 0x22))
+        .center()
+        .child(text("★").font(TextStyle::new(16.0, 700.0)).color(star_gold()))
+}
+
+/// Monetization content shared by the channel statistics window ("Монетизация" tab):
+/// Stars revenue graph, balances, "История операций" list and ad revenue in TON.
+pub(crate) fn monetization_content(s: &State, t: Theme, chat_id: i64) -> El {
     let star_info = s.profile.star_revenue.get(&chat_id);
     let ad_info = s.profile.chat_revenue.get(&chat_id);
 
-    let header = row()
-        .w_full()
-        .px(24.0)
-        .py(10.0)
-        .gap(8.0)
-        .center_y()
-        .child(
-            el().key("monetization-back")
-                .role("button")
-                .label("Назад")
-                .size(34.0, 34.0)
-                .radius(17.0)
-                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
-                .center()
-                .on_press(|s: &mut State| {
-                    s.profile.monetization_open = false;
-                })
-                .child(text("‹").font(TextStyle::new(24.0, 500.0)).color(t.text)),
-        )
-        .child(
-            text("Монетизация")
-                .font(TextStyle::new(18.0, 700.0))
-                .color(t.text)
-                .grow(1.0),
-        );
-
-    let mut body = col().w_full().max_w(760.0).gap(12.0).pb(40.0).pt(10.0).child(
+    let mut body = col().w_full().gap(12.0).child(
         text("Вы сможете получить 50% доходов Telegram от рекламы в Вашем канале в качестве вознаграждения.")
             .font(TextStyle::new(12.0, 400.0))
             .color(t.text_secondary)
@@ -1168,7 +1186,8 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
                         col()
                             .w_full()
                             .radius(12.0)
-                            .fill(Color::srgb_u8(0x16, 0x18, 0x1E))
+                            .fill(Color::srgb_u8(0x1C, 0x1F, 0x26))
+                            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
                             .child(stat_line(
                                 info.status.available_stars,
                                 info.usd_rate,
@@ -1196,7 +1215,7 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
                 .padding(16.0)
                 .gap(6.0)
                 .radius(14.0)
-                .fill(Color::srgb_u8(0x16, 0x18, 0x1E))
+                .fill(Color::srgb_u8(0x1C, 0x1F, 0x26))
                 .border(1.0, Color::srgba_u8(0xFF, 0xC8, 0x3D, 0x26))
                 .items_center()
                 .child(
@@ -1252,13 +1271,13 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
             }
             body = body.child(bal_card);
 
-            // Transaction history: who donated how many stars and for what.
+            // Operation history: who sent how many stars and for what.
             body = body.child(
-                text("История поступлений")
-                    .font(TextStyle::new(13.0, 600.0))
+                text("История операций")
+                    .font(TextStyle::new(14.0, 700.0))
                     .color(t.text)
-                    .px(4.0)
-                    .pt(4.0),
+                    .px(2.0)
+                    .pt(6.0),
             );
             match s.profile.channel_star_txs.get(&chat_id) {
                 None => {
@@ -1270,15 +1289,15 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
                 }
                 Some(items) if items.is_empty() => {
                     body = body.child(
-                        text("Поступлений пока нет")
+                        text("Операций пока нет")
                             .font(TextStyle::new(12.5, 400.0))
                             .color(t.text_secondary),
                     );
                 }
                 Some(items) => {
-                    let mut list = col().w_full().gap(4.0);
-                    for tx in items.iter().take(50) {
-                        let who = if tx.peer_user_id > 0 {
+                    let mut list = col().w_full().gap(6.0);
+                    for tx in items.iter().take(60) {
+                        let display = if tx.peer_user_id > 0 {
                             s.profile
                                 .user_names
                                 .get(&tx.peer_user_id)
@@ -1294,6 +1313,23 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
                         } else {
                             "Telegram".to_string()
                         };
+                        let username = if tx.peer_user_id > 0 {
+                            s.profile
+                                .user_identities
+                                .get(&tx.peer_user_id)
+                                .map(|(u, _)| u.clone())
+                                .filter(|u| !u.is_empty())
+                                .unwrap_or_else(|| display.clone())
+                        } else {
+                            display.clone()
+                        };
+                        let (title, subtitle) = if tx.title_is_action {
+                            (tx.label.clone(), username)
+                        } else if tx.peer_user_id > 0 || tx.peer_chat_id != 0 {
+                            (display.clone(), tx.label.clone())
+                        } else {
+                            (tx.label.clone(), "Telegram".to_string())
+                        };
                         let stars = tx.star_count;
                         let amount_color = if stars >= 0 {
                             star_gold()
@@ -1305,11 +1341,13 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
                                 .key(format!("mon-tx-{}", tx.id))
                                 .w_full()
                                 .px(12.0)
-                                .py(9.0)
-                                .gap(10.0)
+                                .py(10.0)
+                                .gap(12.0)
                                 .radius(10.0)
-                                .fill(Color::srgb_u8(0x16, 0x18, 0x1E))
+                                .fill(Color::srgb_u8(0x1C, 0x1F, 0x26))
+                                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
                                 .center_y()
+                                .child(tx_avatar(s, tx, &display))
                                 .child(
                                     col()
                                         .grow(1.0)
@@ -1317,20 +1355,21 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
                                         .min_w(0.0)
                                         .gap(2.0)
                                         .child(
-                                            text(who)
-                                                .font(TextStyle::new(13.0, 600.0))
+                                            text(title)
+                                                .font(TextStyle::new(13.5, 700.0))
                                                 .color(t.text)
                                                 .truncate(),
                                         )
                                         .child(
-                                            text(format!(
-                                                "{} · {}",
-                                                tx.label,
-                                                format::format_date_time(tx.date)
-                                            ))
-                                            .font(TextStyle::new(11.0, 400.0))
-                                            .color(t.text_secondary)
-                                            .truncate(),
+                                            text(subtitle)
+                                                .font(TextStyle::new(12.0, 400.0))
+                                                .color(t.text_secondary)
+                                                .truncate(),
+                                        )
+                                        .child(
+                                            text(format::format_date_time(tx.date))
+                                                .font(TextStyle::new(10.5, 400.0))
+                                                .color(t.text_secondary),
                                         ),
                                 )
                                 .child(
@@ -1363,19 +1402,20 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
         let usd = |v: f64| fmt_usd(v * info.usd_rate);
         let mut ad = col()
             .w_full()
-            .gap(4.0)
+            .gap(6.0)
             .pt(8.0)
             .child(
                 text(format!("Доход от рекламы ({crypto})"))
-                    .font(TextStyle::new(13.0, 600.0))
+                    .font(TextStyle::new(14.0, 700.0))
                     .color(t.text)
-                    .px(4.0),
+                    .px(2.0),
             )
             .child(
                 col()
                     .w_full()
                     .radius(12.0)
-                    .fill(Color::srgb_u8(0x16, 0x18, 0x1E))
+                    .fill(Color::srgb_u8(0x1C, 0x1F, 0x26))
+                    .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
                     .child(
                         col().w_full().gap(2.0).px(14.0).py(8.0)
                             .child(
@@ -1409,7 +1449,7 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
         if let Some(txs) = s.profile.chat_revenue_txs.get(&chat_id)
             && !txs.is_empty()
         {
-            let mut list = col().w_full().gap(4.0);
+            let mut list = col().w_full().gap(6.0);
             for (i, tx) in txs.iter().take(30).enumerate() {
                 let amt = tx.amount as f64 / unit;
                 list = list.child(
@@ -1417,14 +1457,15 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
                         .key(format!("mon-ad-tx-{i}"))
                         .w_full()
                         .px(12.0)
-                        .py(8.0)
+                        .py(10.0)
                         .gap(10.0)
                         .radius(10.0)
-                        .fill(Color::srgb_u8(0x16, 0x18, 0x1E))
+                        .fill(Color::srgb_u8(0x1C, 0x1F, 0x26))
+                        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
                         .center_y()
                         .child(
                             text(tx.label.clone())
-                                .font(TextStyle::new(12.5, 500.0))
+                                .font(TextStyle::new(12.5, 600.0))
                                 .color(t.text)
                                 .grow(1.0),
                         )
@@ -1444,33 +1485,5 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
         body = body.child(ad);
     }
 
-    el().key("monetization-overlay")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .fill(Color::srgb_u8(0x0F, 0x10, 0x14))
-        .child(
-            col()
-                .w_full()
-                .h_full()
-                .child(header)
-                .child(
-                    col()
-                        .key("monetization-scroll")
-                        .w_full()
-                        .grow(1.0)
-                        .shrink()
-                        .min_h(0.0)
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
-                        .child(
-                            row()
-                                .w_full()
-                                .justify_center()
-                                .px(24.0)
-                                .child(body),
-                        ),
-                ),
-        )
+    body
 }

@@ -605,8 +605,6 @@ pub struct ProfileState {
     pub similar_chats: HashMap<i64, Vec<i64>>,
     /// Full-screen channel editor ("Изменить").
     pub channel_edit_open: bool,
-    /// Full-screen channel monetization screen.
-    pub monetization_open: bool,
     /// Inline sub-sections inside the channel editor.
     pub channel_username_edit_open: bool,
     pub channel_discussion_edit_open: bool,

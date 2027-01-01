@@ -266,9 +266,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(overlays::read_date_modal(s, t))
         .child(overlays::article_modal(s, t))
         .child(overlays::invite_edit_modal(s, t));
-    body_stack = body_stack
-        .child(overlays::channel_edit_modal(s, t))
-        .child(overlays::monetization_modal(s, t));
+    body_stack = body_stack.child(overlays::channel_edit_modal(s, t));
     if let Some(toast) = overlays::status_toast_pill(s) {
         body_stack = body_stack.child(toast);
     }

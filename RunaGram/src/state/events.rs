@@ -1492,11 +1492,17 @@ impl State {
             }
             TdEvent::ChannelStarTransactionsLoaded { chat_id, items } => {
                 for tx in &items {
-                    if tx.peer_user_id > 0
-                        && !self.profile.user_names.contains_key(&tx.peer_user_id)
-                        && let Some(td) = &self.td
-                    {
-                        td.get_user_by_id(tx.peer_user_id);
+                    let uid = tx.peer_user_id;
+                    if uid <= 0 {
+                        continue;
+                    }
+                    if let Some(td) = &self.td {
+                        if !self.profile.user_names.contains_key(&uid) {
+                            td.get_user_by_id(uid);
+                        }
+                        if !self.profile.profile_photos.contains_key(&uid) {
+                            td.get_user_profile_photos(uid, 0, 1);
+                        }
                     }
                 }
                 self.profile.channel_star_txs.insert(chat_id, items);

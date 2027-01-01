@@ -266,21 +266,137 @@ pub fn channel_stats_modal(s: &State, t: Theme) -> El {
             }
         }
     } else if active_tab == 1 {
-        content = content.child(
-            el().w_full().py(40.0).center().child(
-                text("Голоса канала (Boosts) — данные запрашиваются через TDLib")
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
-            ),
-        );
+        // "Голоса" (boosts) tab.
+        let total = s
+            .profile
+            .chat_boost_total
+            .get(&chat_id)
+            .copied()
+            .unwrap_or(0);
+        let boosts = s.profile.chat_boosts.get(&chat_id);
+        let mut b = col().w_full().gap(8.0);
+        match boosts {
+            None => {
+                b = b.child(
+                    el().w_full().py(32.0).center().child(
+                        text("Загрузка голосов…")
+                            .font(type_::LABEL)
+                            .color(t.text_secondary),
+                    ),
+                );
+            }
+            Some(items) => {
+                b = b.child(
+                    row()
+                        .w_full()
+                        .px(14.0)
+                        .py(10.0)
+                        .radius(12.0)
+                        .fill(Color::srgb_u8(0x1C, 0x1F, 0x26))
+                        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                        .center_y()
+                        .gap(8.0)
+                        .child(
+                            text("Голоса за канал")
+                                .font(TextStyle::new(13.0, 600.0))
+                                .color(t.text)
+                                .grow(1.0),
+                        )
+                        .child(
+                            text(format!("{}", total.max(items.len() as i32)))
+                                .font(TextStyle::new(14.0, 700.0))
+                                .color(tg_blue()),
+                        ),
+                );
+                if items.is_empty() {
+                    b = b.child(
+                        el().w_full().py(28.0).center().child(
+                            text("Пока нет голосов за канал")
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        ),
+                    );
+                } else {
+                    let mut list = col().w_full().gap(6.0);
+                    for (bi, boost) in items.iter().take(60).enumerate() {
+                        let name = s
+                            .profile
+                            .user_names
+                            .get(&boost.user_id)
+                            .cloned()
+                            .filter(|n| !n.is_empty())
+                            .unwrap_or_else(|| format!("Пользователь {}", boost.user_id));
+                        let initial = name
+                            .chars()
+                            .next()
+                            .unwrap_or('?')
+                            .to_uppercase()
+                            .to_string();
+                        let src = match boost.source.as_str() {
+                            "gift" => "подарок",
+                            "giveaway" => "розыгрыш",
+                            _ => "Telegram Premium",
+                        };
+                        let until = if boost.expiration_date > 0 {
+                            format!(" · до {}", format::format_date_label(boost.expiration_date))
+                        } else {
+                            String::new()
+                        };
+                        list = list.child(
+                            row()
+                                .key(format!("boost-tab-row-{bi}"))
+                                .w_full()
+                                .px(12.0)
+                                .py(9.0)
+                                .gap(12.0)
+                                .radius(10.0)
+                                .fill(Color::srgb_u8(0x1C, 0x1F, 0x26))
+                                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                                .center_y()
+                                .child(
+                                    el().size(36.0, 36.0)
+                                        .radius(18.0)
+                                        .fill(crate::sidebar::peer_avatar_color(boost.user_id, 0))
+                                        .center()
+                                        .child(
+                                            text(initial)
+                                                .font(TextStyle::new(14.0, 700.0))
+                                                .color(Color::WHITE),
+                                        ),
+                                )
+                                .child(
+                                    col()
+                                        .grow(1.0)
+                                        .shrink()
+                                        .min_w(0.0)
+                                        .gap(2.0)
+                                        .child(
+                                            text(name)
+                                                .font(TextStyle::new(13.0, 600.0))
+                                                .color(t.text)
+                                                .truncate(),
+                                        )
+                                        .child(
+                                            text(format!("{src}{until}"))
+                                                .font(TextStyle::new(11.0, 400.0))
+                                                .color(t.text_secondary)
+                                                .truncate(),
+                                        ),
+                                )
+                                .child(
+                                    text(format!("+{} ★", boost.count))
+                                        .font(TextStyle::new(13.0, 700.0))
+                                        .color(Color::srgb_u8(0xFF, 0xC8, 0x3D)),
+                                ),
+                        );
+                    }
+                    b = b.child(list);
+                }
+            }
+        }
+        content = content.child(b);
     } else {
-        content = content.child(
-            el().w_full().py(40.0).center().child(
-                text("Монетизация канала — Telegram Stars / TON")
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
-            ),
-        );
+        content = content.child(super::channel_manage::monetization_content(s, t, chat_id));
     }
 
     let tabs = row()
@@ -301,7 +417,7 @@ pub fn channel_stats_modal(s: &State, t: Theme) -> El {
                 .radius(14.0)
                 .fill(if sel { tg_blue().alpha(0.28) } else { Color::TRANSPARENT })
                 .center()
-                .on_press(move |s: &mut State| s.profile.stats_tab = idx)
+                .on_press(move |s: &mut State| s.set_stats_tab(idx))
                 .child(
                     text(lbl)
                         .font(TextStyle::new(12.0, 500.0))
@@ -312,8 +428,8 @@ pub fn channel_stats_modal(s: &State, t: Theme) -> El {
 
     let card = col()
         .key("channel-stats-card")
-        .w(780.0)
-        .max_h(640.0)
+        .w(880.0)
+        .h(660.0)
         .padding(18.0)
         .gap(12.0)
         .radius(18.0)
@@ -329,7 +445,11 @@ pub fn channel_stats_modal(s: &State, t: Theme) -> El {
                 .center_y()
                 .justify_between()
                 .child(
-                    text("Статистика")
+                    text(match active_tab {
+                        1 => "Голоса",
+                        2 => "Монетизация",
+                        _ => "Статистика",
+                    })
                         .font(TextStyle::new(17.0, 700.0))
                         .color(t.text),
                 )

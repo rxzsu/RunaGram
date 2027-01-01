@@ -370,41 +370,41 @@ fn parse_star_transactions(val: &Value) -> (i64, i32, Vec<StarTransactionItem>) 
                 .and_then(|t| t.get("@type"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let label = match ttype {
-                "starTransactionTypeGiftPurchase" => "Подарок",
-                "starTransactionTypeGiftSale" => "Продажа подарка",
-                "starTransactionTypeUpgradedGiftPurchase" => "NFT-подарок",
-                "starTransactionTypeUpgradedGiftSale" => "Продажа NFT-подарка",
-                "starTransactionTypeGiftTransfer" => "Передача подарка",
-                "starTransactionTypeGiftAuctionBid" => "Ставка на аукционе подарков",
-                "starTransactionTypeGiftUpgrade" => "Улучшение подарка",
-                "starTransactionTypeTelegramBotPurchase" => "Покупка в приложении",
-                "starTransactionTypeBotInvoiceSale" => "Оплата счёта бота",
-                "starTransactionTypeBotPaidMediaSale" => "Продажа платного контента бота",
-                "starTransactionTypeBotSubscriptionSale" => "Оплата подписки бота",
-                "starTransactionTypePaidMessageSend" => "Платное сообщение",
-                "starTransactionTypePaidMessageReceive" => "Платное сообщение",
-                "starTransactionTypeChannelPaidMediaPurchase" => "Платный контент",
-                "starTransactionTypeChannelPaidMediaSale" => "Продажа платного контента",
-                "starTransactionTypeChannelSubscriptionPurchase" => "Подписка",
-                "starTransactionTypeChannelSubscriptionSale" => "Оплата подписки",
-                "starTransactionTypeChannelPaidReactionSend" => "Платная реакция",
-                "starTransactionTypeChannelPaidReactionReceive" => "Платная реакция",
-                "starTransactionTypeSuggestedPostPaymentSend" => "Оплата поста",
-                "starTransactionTypeSuggestedPostPaymentReceive" => "Оплата поста",
-                "starTransactionTypeAffiliateProgramCommission" => "Партнёрская комиссия",
-                "starTransactionTypeFragmentDeposit" => "Пополнение",
-                "starTransactionTypeAppStoreDeposit" => "Пополнение (App Store)",
-                "starTransactionTypeGooglePlayDeposit" => "Пополнение (Google Play)",
-                "starTransactionTypePremiumBotDeposit" => "Пополнение",
-                "starTransactionTypeUserDeposit" => "Пополнение",
-                "starTransactionTypeGiveawayDeposit" => "Розыгрыш звёзд",
-                "starTransactionTypeFragmentWithdrawal" => "Вывод через Fragment",
-                "starTransactionTypeTelegramAdsWithdrawal" => "Вывод в Telegram Ads",
-                _ if t_stars >= 0 => "Зачисление",
-                _ => "Списание",
-            }
-            .to_string();
+            let (label, title_is_action) = match ttype {
+                "starTransactionTypeGiftPurchase" => ("Подарок", false),
+                "starTransactionTypeGiftSale" => ("Продажа подарка", true),
+                "starTransactionTypeUpgradedGiftPurchase" => ("NFT-подарок", false),
+                "starTransactionTypeUpgradedGiftSale" => ("Продажа NFT-подарка", true),
+                "starTransactionTypeGiftTransfer" => ("Передача подарка", false),
+                "starTransactionTypeGiftAuctionBid" => ("Ставка на аукционе подарков", false),
+                "starTransactionTypeGiftUpgrade" => ("Улучшение подарка", false),
+                "starTransactionTypeTelegramBotPurchase" => ("Покупка в приложении", true),
+                "starTransactionTypeBotInvoiceSale" => ("Оплата счёта бота", true),
+                "starTransactionTypeBotPaidMediaSale" => ("Покупка медиаконтента", true),
+                "starTransactionTypeBotSubscriptionSale" => ("Покупка подписки", true),
+                "starTransactionTypePaidMessageSend" => ("Платное сообщение", false),
+                "starTransactionTypePaidMessageReceive" => ("Платное сообщение", false),
+                "starTransactionTypeChannelPaidMediaPurchase" => ("Покупка медиаконтента", true),
+                "starTransactionTypeChannelPaidMediaSale" => ("Покупка медиаконтента", true),
+                "starTransactionTypeChannelSubscriptionPurchase" => ("Покупка подписки", true),
+                "starTransactionTypeChannelSubscriptionSale" => ("Покупка подписки", true),
+                "starTransactionTypeChannelPaidReactionSend" => ("Звёздная реакция", false),
+                "starTransactionTypeChannelPaidReactionReceive" => ("Звёздная реакция", false),
+                "starTransactionTypeSuggestedPostPaymentSend" => ("Оплата поста", false),
+                "starTransactionTypeSuggestedPostPaymentReceive" => ("Оплата поста", false),
+                "starTransactionTypeAffiliateProgramCommission" => ("Партнёрская программа", false),
+                "starTransactionTypeFragmentDeposit" => ("Пополнение", false),
+                "starTransactionTypeAppStoreDeposit" => ("Пополнение (App Store)", false),
+                "starTransactionTypeGooglePlayDeposit" => ("Пополнение (Google Play)", false),
+                "starTransactionTypePremiumBotDeposit" => ("Пополнение", false),
+                "starTransactionTypeUserDeposit" => ("Пополнение", false),
+                "starTransactionTypeGiveawayDeposit" => ("Розыгрыш звёзд", false),
+                "starTransactionTypeFragmentWithdrawal" => ("Вывод через Fragment", false),
+                "starTransactionTypeTelegramAdsWithdrawal" => ("Вывод в Telegram Ads", false),
+                _ if t_stars >= 0 => ("Зачисление", false),
+                _ => ("Списание", false),
+            };
+            let label = label.to_string();
             // Who paid / received: explicit user_id, sender_id or owner_id.
             let (mut peer_user_id, mut peer_chat_id) = (0i64, 0i64);
             if let Some(uid) = ty.and_then(|t| t.get("user_id")).and_then(|v| v.as_i64()) {
@@ -430,6 +430,7 @@ fn parse_star_transactions(val: &Value) -> (i64, i32, Vec<StarTransactionItem>) 
                 is_refund,
                 peer_user_id,
                 peer_chat_id,
+                title_is_action,
             });
         }
     }

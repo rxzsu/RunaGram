@@ -1095,6 +1095,8 @@ pub struct StarTransactionItem {
     pub peer_user_id: i64,
     /// Chat/channel involved in the transaction, if any.
     pub peer_chat_id: i64,
+    /// True when the label is the headline ("Покупка медиаконтента") and the peer is the subtitle.
+    pub title_is_action: bool,
 }
 
 /// Telegram Star revenue status of a user or chat (`starRevenueStatus`).

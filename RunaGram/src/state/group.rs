@@ -454,19 +454,36 @@ impl State {
         }
     }
 
-    pub fn open_monetization(&mut self, chat_id: i64) {
-        self.profile.monetization_open = true;
-        if let Some(td) = &self.td {
-            td.get_star_revenue_statistics(chat_id, true);
-            td.get_chat_star_transactions(chat_id, 1, "", 50);
-            let can_ad = self
-                .profile
-                .group_full_profiles
-                .get(&chat_id)
-                .is_some_and(|g| g.can_get_revenue_statistics);
-            if can_ad {
-                td.get_chat_revenue_statistics(chat_id, true);
-                td.get_chat_revenue_transactions(chat_id, "", 50);
+    /// Opens the channel statistics window on the "Монетизация" tab and loads its data.
+    pub fn open_monetization(&mut self, _chat_id: i64) {
+        self.profile.stats_open = true;
+        self.set_stats_tab(2);
+    }
+
+    /// Switches a tab of the channel statistics window and requests its data.
+    pub fn set_stats_tab(&mut self, tab: u8) {
+        self.profile.stats_tab = tab;
+        let Some(chat_id) = self.chat.selected_chat else {
+            return;
+        };
+        let Some(td) = &self.td else {
+            return;
+        };
+        match tab {
+            0 => td.get_chat_statistics(chat_id, true),
+            1 => td.get_chat_boosts(chat_id, "", 50),
+            _ => {
+                td.get_star_revenue_statistics(chat_id, true);
+                td.get_chat_star_transactions(chat_id, 1, "", 50);
+                let can_ad = self
+                    .profile
+                    .group_full_profiles
+                    .get(&chat_id)
+                    .is_some_and(|g| g.can_get_revenue_statistics);
+                if can_ad {
+                    td.get_chat_revenue_statistics(chat_id, true);
+                    td.get_chat_revenue_transactions(chat_id, "", 50);
+                }
             }
         }
     }
