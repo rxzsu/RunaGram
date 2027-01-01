@@ -7,6 +7,7 @@ use rune::{
     Color, El, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit, TextStyle, Transition, col, el,
     row, text, text_input,
 };
+use rune_kit_core::{ScrollBar, ScrollBarStyle};
 
 pub fn sidebar(s: &State, t: Theme) -> El {
     let chat_list = if s.sidebar.chat_order.is_empty() {
@@ -473,7 +474,20 @@ pub fn sidebar(s: &State, t: Theme) -> El {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .child(final_scroll),
+            // Telegram-style thin overlay thumb: 4 pt pill revealed while the pointer is over
+            // the list (rune-kit `ScrollBarStyle::native`, `RunaGram/vendor/rune/crates/rune-kit-core/src/scroll_bar/style.rs`).
+            .child(final_scroll)
+            // Telegram-style thin overlay thumb: 4 pt pill revealed while the pointer is over
+            // the list (rune-kit `ScrollBarStyle::native`, `RunaGram/vendor/rune/crates/rune-kit-core/src/scroll_bar/style.rs`).
+            // Wrap only after the child is set: `scroll_bar_styled` wraps the element, so later
+            // `.child(..)` would land on the wrapper, not the scroll viewport.
+            .scroll_bar_styled(
+                ScrollBarStyle::native(
+                    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x2E),
+                    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x5C),
+                )
+                .inside(),
+            ),
     )
 }
 

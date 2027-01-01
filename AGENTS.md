@@ -11,7 +11,7 @@
 - Готовые компоненты: `RunaGram/vendor/rune/crates/rune-kit-core/src/lib.rs`
 - Рабочие примеры: `RunaGram/vendor/rune/examples/`
 
-`vendor/rune` закреплён на коммите `45c8ed15007fc86cc2dbfc76eb2cc37d8cc09516` ветки `dev` (`anomalyco/rune`), он же прописан как `RUNE_COMMIT` в `.github/workflows/ci.yml`. Не обновляй его без явного запроса.
+`vendor/rune` — git-сабмодуль (`anomalyco/rune`, ветка `dev`), пин закреплён в индексе репозитория (`git ls-tree HEAD RunaGram/vendor/rune`, сейчас `4f880ae11408b5f8010b9a3a63694642ac927ac6`). `vendor/tlottie` — тоже сабмодуль (`dkaraush/tlottie`, подключён как path-зависимость `vendor/tlottie`). Инициализация после клона: `git submodule update --init --recursive`. Не обновляй пины без явного запроса.
 
 ## 2. Всегда сверяйся с TL-схемой TDLib
 Перед добавлением/изменением любого метода, типа или апдейта TDLib в `RunaGram/src/tdlib/` (`client.rs`, `types.rs`, `parse.rs`, `parse/updates/{chats,profiles,appearance,settings,wallet}.rs`) — **обязательно проверяй точные имена полей и типов в TL-схеме**:

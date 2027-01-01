@@ -1,12 +1,10 @@
 name: Prepare RunaGram build
 description: >
-  Shared preparation for RunaGram jobs: cached vendor/rune checkout, Rust
-  toolchain and cargo/target cache (via Swatinem/rust-cache).
+  Shared preparation for RunaGram jobs: Rust toolchain and cargo/target cache
+  (via Swatinem/rust-cache). Submodules (vendor/rune, vendor/tlottie) are
+  fetched by actions/checkout with `submodules: recursive`.
 
 inputs:
-  rune_commit:
-    description: "Rune commit SHA to vendor (matches RUNE_COMMIT)"
-    required: true
   profile:
     description: "Build profile tag used in the cargo cache key (debug / release)"
     required: false
@@ -15,29 +13,10 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Restore Rune vendor
-      id: rune-cache
-      uses: actions/cache/restore@v6
-      with:
-        path: RunaGram/vendor/rune
-        key: rune-${{ inputs.rune_commit }}
-
-    - name: Fetch Rune (${{ inputs.rune_commit }})
-      if: steps.rune-cache.outputs.cache-hit != 'true'
+    - name: Resolve vendored Rune pin
+      id: pin
       shell: bash
-      run: |
-        set -euo pipefail
-        rm -rf RunaGram/vendor/rune
-        mkdir -p RunaGram/vendor/rune
-        curl -fsSL "https://github.com/anomalyco/rune/archive/${{ inputs.rune_commit }}.tar.gz" \
-          | tar -xz --strip-components=1 -C RunaGram/vendor/rune
-
-    - name: Save Rune vendor
-      if: steps.rune-cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v6
-      with:
-        path: RunaGram/vendor/rune
-        key: rune-${{ inputs.rune_commit }}
+      run: echo "rune=$(git rev-parse HEAD:RunaGram/vendor/rune)" >> "$GITHUB_OUTPUT"
 
     - name: Setup Rust stable
       uses: dtolnay/rust-toolchain@stable
@@ -48,4 +27,4 @@ runs:
       uses: Swatinem/rust-cache@v2
       with:
         workspaces: RunaGram
-        key: ${{ inputs.profile }}-${{ inputs.rune_commit }}
+        key: ${{ inputs.profile }}-${{ steps.pin.outputs.rune }}

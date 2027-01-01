@@ -119,7 +119,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             } else {
                 sidebar::sidebar(s, t)
             };
-            let pane = if let Some(chat_id) = s.chat.selected_chat {
+            let pane = if s.settings.open {
+                // Settings split view: the nav sidebar on the left, the selected
+                // section's detail in the main pane.
+                settings_panel::settings_detail_pane(s, t)
+            } else if let Some(chat_id) = s.chat.selected_chat {
                 if s.profile.open
                     && let Some(profile) = profile_panel::profile_panel(s, t, chat_id)
                 {
@@ -182,7 +186,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
                         .a11y_hidden(),
                 );
-            let mut root = row().w_full().h_full().fill(t.bg).child(side).child(resizer);
+            let mut root = row().w_full().h_full().fill(t.bg).child(side);
+            // The chat-list resizer is meaningless while the settings nav is up.
+            if !s.settings.open {
+                root = root.child(resizer);
+            }
             if let Some(topics) = topics {
                 root = root.child(topics);
             }
@@ -417,11 +425,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     return true;
                 }
                 if s.settings.open {
-                    if s.settings.tab != crate::state::SettingsTab::Root {
-                        s.select_settings_tab(crate::state::SettingsTab::Root);
-                    } else {
-                        s.close_settings();
-                    }
+                    // The split view has no drill-down; Esc just leaves settings.
+                    s.close_settings();
                     return true;
                 }
                 if s.chat.chat_search_open {

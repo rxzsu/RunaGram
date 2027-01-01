@@ -1657,6 +1657,7 @@ dependencies = [
  "procwatch",
  "rune",
  "rune-deflate",
+ "rune-kit-core",
  "rune-notify",
  "serde",
  "serde_json",
@@ -1864,6 +1865,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-headless"
+version = "0.0.1"
+dependencies = [
+ "rune",
+]
+
+[[package]]
 name = "rune-host"
 version = "0.0.1"
 dependencies = [
@@ -1928,6 +1936,18 @@ version = "0.1.0"
 [[package]]
 name = "rune-justify"
 version = "0.1.0"
+
+[[package]]
+name = "rune-kit-core"
+version = "0.0.1"
+dependencies = [
+ "procwatch",
+ "rune",
+ "rune-core",
+ "rune-headless",
+ "rune-motion",
+ "rune-unicode",
+]
 
 [[package]]
 name = "rune-layout"
@@ -2789,7 +2809,6 @@ dependencies = [
 [[package]]
 name = "tlottie"
 version = "1.0.7"
-source = "git+https://github.com/dkaraush/tlottie.git?rev=b6488610e87b568b58786af51c06d6c81acc57e1#b6488610e87b568b58786af51c06d6c81acc57e1"
 
 [[package]]
 name = "toml"

@@ -3,7 +3,12 @@ use super::*;
 impl State {
     pub fn open_settings(&mut self, tab: SettingsTab) {
         self.settings.open = true;
-        self.settings.tab = tab;
+        // `Root` is navigation-only in the split view; land on Account.
+        self.settings.tab = if tab == SettingsTab::Root {
+            SettingsTab::Account
+        } else {
+            tab
+        };
         self.settings.status.clear();
         self.settings.confirm = None;
         match tab {

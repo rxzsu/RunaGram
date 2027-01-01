@@ -1,0 +1,6 @@
+[submodule "rune"]
+	path = RunaGram/vendor/rune
+	url = https://github.com/anomalyco/rune.git
+[submodule "tlottie"]
+	path = RunaGram/vendor/tlottie
+	url = https://github.com/dkaraush/tlottie.git

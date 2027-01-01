@@ -1,41 +1,12 @@
 use super::*;
 use super::icons::*;
 
-pub(super) fn root_list(s: &State, t: Theme, show_close: bool) -> El {
+/// Navigation rows for the settings sidebar: icon + title, the active section
+/// highlighted with a full-width blue pill (iOS-style split view).
+pub(super) fn nav_list(s: &State, t: Theme) -> El {
     let query = s.settings.query.text.trim().to_lowercase();
 
-    let mut header = row()
-        .w_full()
-        .h(58.0)
-        .px(16.0)
-        .center_y()
-        .child(text(s.i18n.tr("lng_menu_settings", "Настройки")).font(TITLE_20).color(t.text));
-    header = header.justify_between().child(close_small(t));
-    let _ = show_close;
-
-    let search = row().w_full().px(12.0).pb(12.0).child(
-        text_input(&s.settings.query, TextStyle::new(13.5, 400.0))
-            .selection_style(crate::state::selection_style())
-            .key("settings-search")
-            .label("Поиск настроек")
-            .placeholder(s.i18n.tr("lng_dlg_filter", "Поиск настроек…"), t.text_secondary)
-            .color(t.text)
-            .w_full()
-            .h(38.0)
-            .px(16.0)
-            .py(8.0)
-            .radius(19.0)
-            .continuous_corners()
-            .fill(input_bg())
-            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
-            .on_edit(|s: &mut State| &mut s.settings.query),
-    );
-
-    let mut list = col().w_full().pb(10.0);
-
-    if query.is_empty() {
-        list = list.child(profile_card(s, t));
-    }
+    let mut list = col().key("settings-nav-list").w_full().px(8.0).pt(2.0).pb(10.0).gap(2.0);
 
     // Catalog: (tab, title override, search keywords, group)
     let catalog = [
@@ -124,95 +95,49 @@ pub(super) fn root_list(s: &State, t: Theme, show_close: bool) -> El {
         );
     }
 
-    let mut prev_group: Option<usize> = None;
     for (idx, (tab, title, _, group)) in filtered.iter().enumerate() {
-        if let Some(pg) = prev_group {
-            if pg != *group {
+        if idx > 0 {
+            let prev = filtered[idx - 1].3;
+            if prev != *group {
                 list = list.child(
                     el().key(format!("settings-gap-{idx}"))
                         .w_full()
-                        .h(8.0)
-                        .fill(input_bg()),
-                );
-            } else {
-                list = list.child(
-                    el().key(format!("settings-sep-{idx}"))
-                        .w_full()
-                        .h(1.0)
-                        .ml(52.0)
-                        .mr(52.0)
-                        .fill(hairline()),
+                        .h(8.0),
                 );
             }
         }
-        prev_group = Some(*group);
         let hint = row_hint(*tab, s);
-        list = list.child(setting_row(*tab, title, hint, t));
+        list = list.child(nav_row(*tab, title, hint, s, t));
     }
 
     if query.is_empty() {
-        list = list
-            .child(
-                el().key("settings-logout-gap")
-                    .w_full()
-                    .h(8.0)
-                    .fill(input_bg()),
-            )
-            .child(
-                row()
-                    .key("settings-root-logout")
-                    .role("button")
-                    .label("Выйти из аккаунта")
-                    .w_full()
-                    .h(46.0)
-                    .px(16.0)
-                    .center_y()
-                    .justify_between()
-                    .hover(Color::srgba_u8(0xFF, 0x45, 0x3A, 0x16))
-                    .on_press(|s: &mut State| {
-                        s.settings.tab = SettingsTab::Account;
-                        s.request_confirm(SettingsConfirm::Logout);
-                    })
-                    .child(
-                        text(s.i18n.tr("lng_settings_logout", "Выйти из аккаунта"))
-                            .font(TextStyle::new(13.5, 500.0))
-                            .color(Color::srgb_u8(0xFF, 0x69, 0x60)),
-                    ),
-            );
+        list = list.child(
+            row()
+                .key("settings-nav-logout")
+                .role("button")
+                .label("Выйти из аккаунта")
+                .w_full()
+                .h(40.0)
+                .px(10.0)
+                .mt(6.0)
+                .gap(12.0)
+                .center_y()
+                .radius(10.0)
+                .hover(Color::srgba_u8(0xFF, 0x45, 0x3A, 0x16))
+                .on_press(|s: &mut State| {
+                    s.settings.tab = SettingsTab::Account;
+                    s.request_confirm(SettingsConfirm::Logout);
+                })
+                .child(logout_icon(Color::srgb_u8(0xFF, 0x69, 0x60)))
+                .child(
+                    text(s.i18n.tr("lng_settings_logout", "Выйти из аккаунта"))
+                        .font(TextStyle::new(13.5, 500.0))
+                        .color(Color::srgb_u8(0xFF, 0x69, 0x60)),
+                ),
+        );
     }
 
-    col()
-        .key("settings-root-list")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .child(header.key("settings-root-header"))
-        .child(search.key("settings-root-search"))
-        .child(
-            col().key("settings-root-scroll")
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .child(list),
-        )
-        .child(
-            row()
-                .key("settings-root-footer")
-                .w_full()
-                .h(30.0)
-                .px(16.0)
-                .center_y()
-                .fill(pane_bg())
-                .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
-                .child(
-                    text(concat!("RunaGram ", env!("CARGO_PKG_VERSION")))
-                        .font(TextStyle::new(11.0, 400.0))
-                        .color(t.text_secondary),
-                ),
-        )
+    list
 }
 
 fn row_hint(tab: SettingsTab, s: &State) -> String {
@@ -252,129 +177,66 @@ fn row_hint(tab: SettingsTab, s: &State) -> String {
     }
 }
 
-fn profile_card(s: &State, t: Theme) -> El {
-    let (name, initial) = match &s.settings.me {
-        Some(me) => {
-            let n = format!("{} {}", me.first_name, me.last_name)
-                .trim()
-                .to_string();
-            let i = n
-                .chars()
-                .next()
-                .unwrap_or('?')
-                .to_uppercase()
-                .to_string();
-            (if n.is_empty() { "Аккаунт".into() } else { n }, i)
-        }
-        None => ("Мой аккаунт".to_string(), "R".into()),
-    };
-    let avatar = if let Some(path) = &s.settings.me.as_ref().and_then(|m| m.photo_path.clone())
-        && let Some(decoded) = s.media.images.get(path, true)
-    {
-        el().size(48.0, 48.0)
-            .radius(24.0)
-            .clip_rounded(24.0)
-            .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown)
+fn nav_row(tab: SettingsTab, title: &str, hint: String, s: &State, t: Theme) -> El {
+    // `Root` is navigation-only and renders as Account in the detail pane.
+    let active = if s.settings.tab == SettingsTab::Root {
+        SettingsTab::Account
     } else {
-        el().size(48.0, 48.0)
-            .radius(24.0)
-            .fill(tg_blue())
-            .center()
-            .child(text(initial).font(TITLE_17).color(Color::WHITE))
+        s.settings.tab
     };
-    let (status, dot) = match s.sidebar.connection {
-        ConnectionStatus::Ready => ("в сети".to_string(), Color::srgb_u8(0x4C, 0xD9, 0x64)),
-        ConnectionStatus::Updating => ("обновление…".to_string(), tg_blue()),
-        ConnectionStatus::ConnectingToProxy => (
-            s.sidebar.connection.label().to_lowercase(),
-            Color::srgb_u8(0xE5, 0x6A, 0x5A),
-        ),
-        st => (st.label().to_lowercase(), Color::srgb_u8(0xE5, 0xA5, 0x3A)),
+    let selected = active == tab;
+    let (icon_color, label_color) = if selected {
+        (Color::WHITE, Color::WHITE)
+    } else {
+        (Color::srgb_u8(0xB6, 0xBF, 0xCE), t.text)
     };
-    row()
-        .key("settings-profile-card")
-        .role("button")
-        .label("Открыть аккаунт")
-        .w_full()
-        .px(12.0)
-        .pt(8.0)
-        .pb(8.0)
-        .child(
-            row()
-                .w_full()
-                .padding(12.0)
-                .gap(12.0)
-                .radius(18.0)
-                .continuous_corners()
-                .fill(card_bg())
-                .border_gradient(1.0, card_top_border(), card_bottom_border())
-                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
-                .motion(motion::SNAPPY)
-                .center_y()
-                .on_press(|s: &mut State| s.select_settings_tab(SettingsTab::Account))
-                .child(avatar)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .gap(3.0)
-                        .child(text(name).font(TITLE_15).color(t.text))
-                        .child(
-                            row()
-                                .gap(6.0)
-                                .center_y()
-                                .child(el().size(7.0, 7.0).radius(3.5).fill(dot))
-                                .child(text(status).font(SMALL_12).color(t.text_secondary)),
-                        ),
-                )
-                .child(chevron_right(t.text_secondary)),
-        )
-}
-
-fn setting_row(tab: SettingsTab, title: &str, hint: String, t: Theme) -> El {
-    let icon_color = Color::srgb_u8(0xC2, 0xCB, 0xD8);
-    let mut row_el = row()
-        .key(format!("settings-item-{}", tab.key()))
+    let mut r = row()
+        .key(format!("settings-nav-item-{}", tab.key()))
         .role("button")
         .label(title)
         .w_full()
-        .h(52.0)
-        .px(14.0)
+        .h(40.0)
+        .px(10.0)
         .gap(12.0)
         .center_y()
-        .hover(hover_bg())
-        .press(press_bg())
-        .motion(motion::SNAPPY)
+        .radius(10.0)
+        .continuous_corners()
+        .motion(motion::SNAPPY);
+    r = if selected {
+        r.fill(tg_blue())
+            .shadow(4.0, 12.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x30))
+            .press_scale(0.98)
+    } else {
+        r.hover(hover_bg()).press(press_bg())
+    };
+    r = r
         .on_press(move |s: &mut State| s.select_settings_tab(tab))
-        .child(
-            el().size(32.0, 32.0)
-                .radius(10.0)
-                .continuous_corners()
-                .fill(icon_tile_bg())
-                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
-                .center()
-                .child(tab_icon(tab, icon_color)),
-        )
-        .child(text(title.to_string()).font(LABEL_14).color(t.text))
+        .child(tab_icon(tab, icon_color))
+        .child(text(title.to_string()).font(LABEL_14).color(label_color))
         .child(el().grow(1.0));
     if !hint.is_empty() {
-        row_el = row_el.child(text(hint).font(SMALL_12).color(t.text_secondary));
+        r = r.child(
+            text(hint)
+                .font(SMALL_12)
+                .color(if selected {
+                    Color::WHITE.alpha(0.75)
+                } else {
+                    t.text_secondary
+                }),
+        );
     }
-    row_el.child(chevron_right(Color::srgb_u8(0x7C, 0x86, 0x96)))
+    r
 }
 
-fn close_small(t: Theme) -> El {
-    el()
-        .key("settings-pane-close")
-        .role("button")
-        .label("Закрыть настройки")
-        .size(32.0, 32.0)
-        .radius(16.0)
-        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07))
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
-        .press_scale(0.94)
-        .motion(motion::SNAPPY)
-        .center()
-        .child(close_icon(t.text_secondary))
-        .on_press(|s: &mut State| s.close_settings())
+fn logout_icon(color: Color) -> El {
+    let s = Shape::new()
+        .stroke_svg(
+            "M8.0 3.5 L4.5 3.5 C3.9 3.5 3.5 3.9 3.5 4.5 L3.5 15.5 C3.5 16.1 3.9 16.5 4.5 16.5 L8.0 16.5",
+            1.4,
+            LineCap::Round,
+            color,
+        )
+        .stroke_svg("M12.5 6.5 L16.0 10.0 L12.5 13.5", 1.4, LineCap::Round, color)
+        .stroke_svg("M16.0 10.0 L7.5 10.0", 1.4, LineCap::Round, color);
+    el().size(18.0, 18.0).shape(s)
 }

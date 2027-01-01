@@ -1,8 +1,7 @@
 use crate::proxy::ProxyType;
 use crate::state::{ACCENT_IDS, SettingsConfirm, SettingsTab, State, accent_rgb, tg_blue};
 use crate::tdlib::{
-    AutoDlField, AutoDlSize, ConnectionStatus, NetPreset, NotifScope, PrivacyKind, PrivacyMode,
-    SessionInfo,
+    AutoDlField, AutoDlSize, NetPreset, NotifScope, PrivacyKind, PrivacyMode, SessionInfo,
 };
 use rune::tok::{self, Theme, motion};
 use rune::{
@@ -11,10 +10,9 @@ use rune::{
 };
 use std::f32::consts::PI;
 
-const PANE_W: f32 = 300.0;
+/// Width of the iOS-style settings navigation sidebar.
+pub(super) const NAV_W: f32 = 240.0;
 
-const TITLE_20: TextStyle = TextStyle::new(20.0, 700.0);
-const TITLE_15: TextStyle = TextStyle::new(15.0, 600.0);
 const TITLE_17: TextStyle = TextStyle::new(17.0, 600.0);
 const LABEL_14: TextStyle = TextStyle::new(14.0, 500.0);
 const BODY_13: TextStyle = TextStyle::new(13.0, 400.0);
@@ -37,7 +35,8 @@ mod proxy;
 mod about;
 
 use self::widgets::*;
-use self::root::root_list;
+use self::icons::search_icon;
+use self::root::nav_list;
 use self::account::account_detail;
 use self::appearance::appearance_detail;
 use self::chats::chats_detail;
@@ -49,20 +48,104 @@ use self::stars::stars_detail;
 use self::proxy::proxy_detail;
 use self::about::about_detail;
 
-
+/// Left navigation sidebar of the settings split view (icon rows, blue selected pill).
 pub fn settings_pane(s: &State, t: Theme) -> El {
     col()
-        .key("settings-pane")
-        .w(PANE_W)
+        .key("settings-nav")
+        .w(NAV_W)
         .h_full()
         .min_h(0.0)
         .linear_gradient(PI, [(0.0, pane_top()), (1.0, pane_bg())])
         .transition(Transition::opacity())
         .motion(motion::SNAPPY)
-        .child(settings_body(s, t, false))
+        .child(nav_body(s, t))
 }
 
-/// Fallback modal wrapper for screens without the chat sidebar (auth).
+/// Right content pane of the settings split view: the selected section's detail.
+pub fn settings_detail_pane(s: &State, t: Theme) -> El {
+    detail_pane(s, t, "settings-detail")
+}
+
+/// Settings nav column shared by the in-window pane and the auth modal.
+fn nav_body(s: &State, t: Theme) -> El {
+    let header = row()
+        .w_full()
+        .h(56.0)
+        .px(14.0)
+        .center_y()
+        .justify_between()
+        .child(
+            text(s.i18n.tr("lng_menu_settings", "Настройки"))
+                .font(TITLE_17)
+                .color(t.text),
+        )
+        .child(close_small(t));
+
+    let search = row().w_full().px(10.0).pb(8.0).child(
+        row()
+            .w_full()
+            .h(36.0)
+            .px(12.0)
+            .gap(6.0)
+            .center_y()
+            .radius(18.0)
+            .continuous_corners()
+            .fill(input_bg())
+            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+            .child(search_icon(t.text_secondary))
+            .child(
+                text_input(&s.settings.query, TextStyle::new(13.0, 400.0))
+                    .selection_style(crate::state::selection_style())
+                    .key("settings-search")
+                    .label("Поиск настроек")
+                    .placeholder(s.i18n.tr("lng_dlg_filter", "Поиск настроек…"), t.text_secondary)
+                    .color(t.text)
+                    .grow(1.0)
+                    .h(34.0)
+                    .py(6.0)
+                    .px(0.0)
+                    .fill(Color::srgba_u8(0x00, 0x00, 0x00, 0x00))
+                    .border(0.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x00))
+                    .on_edit(|s: &mut State| &mut s.settings.query),
+            ),
+    );
+
+    col()
+        .key("settings-nav-body")
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .child(header.key("settings-nav-header"))
+        .child(search.key("settings-nav-search"))
+        .child(
+            col().key("settings-nav-scroll")
+                .w_full()
+                .grow(1.0)
+                .shrink()
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .child(nav_list(s, t)),
+        )
+        .child(
+            row()
+                .key("settings-nav-footer")
+                .w_full()
+                .h(30.0)
+                .px(14.0)
+                .center_y()
+                .fill(pane_bg())
+                .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+                .child(
+                    text(concat!("RunaGram ", env!("CARGO_PKG_VERSION")))
+                        .font(TextStyle::new(11.0, 400.0))
+                        .color(t.text_secondary),
+                ),
+        )
+}
+
+/// Fallback modal wrapper for screens without the chat sidebar (auth): the same
+/// split view inside a floating card.
 pub fn settings_modal(s: &State) -> El {
     let t = tok::theme(true);
     el().key("settings-overlay")
@@ -75,9 +158,9 @@ pub fn settings_modal(s: &State) -> El {
         .center()
         .on_press(|s: &mut State| s.close_settings())
         .child(
-            col()
-                .w(340.0)
-                .h(640.0)
+            row()
+                .w(780.0)
+                .h(560.0)
                 .radius(22.0)
                 .continuous_corners()
                 .fill(pane_bg())
@@ -85,41 +168,50 @@ pub fn settings_modal(s: &State) -> El {
                 .shadow(16.0, 40.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x60))
                 .clip_rounded(22.0)
                 .on_press(|_: &mut State| {})
-                .child(settings_body(s, t, true)),
+                .child(
+                    col()
+                        .key("settings-modal-nav")
+                        .w(NAV_W)
+                        .h_full()
+                        .min_h(0.0)
+                        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x03))
+                        .border_sides([0.0, 1.0, 0.0, 0.0], hairline())
+                        .child(nav_body(s, t)),
+                )
+                .child(settings_detail_pane(s, t)),
         )
 }
 
-fn settings_body(s: &State, t: Theme, show_close: bool) -> El {
-    if s.settings.tab == SettingsTab::Root {
-        root_list(s, t, show_close)
+/// The selected section's detail: header with the section title, scrollable content.
+fn detail_pane(s: &State, t: Theme, key: &str) -> El {
+    // `Root` is navigation-only; the detail pane always shows a real section.
+    let tab = if s.settings.tab == SettingsTab::Root {
+        SettingsTab::Account
     } else {
-        detail(s, t)
-    }
-}
-
-fn detail(s: &State, t: Theme) -> El {
-    let tab = s.settings.tab;
+        s.settings.tab
+    };
     col()
-        .key("settings-detail-view")
+        .key(key.to_string())
         .w_full()
         .grow(1.0)
         .shrink()
         .min_h(0.0)
+        .fill(t.bg)
         .child(
             row()
                 .key("settings-detail-header")
                 .w_full()
                 .h(56.0)
-                .px(12.0)
+                .px(16.0)
                 .center_y()
-                .child(back_btn(t))
+                .child(el().w(30.0))
                 .child(
                     el()
                         .grow(1.0)
                         .center()
-                        .child(text(tab.label()).font(TITLE_15).color(t.text)),
+                        .child(text(tab.label()).font(TITLE_17).color(t.text)),
                 )
-                .child(el().w(70.0)),
+                .child(close_small(t)),
         )
         .child(
             el().key("settings-detail-divider")
@@ -135,16 +227,31 @@ fn detail(s: &State, t: Theme) -> El {
                 .min_h(0.0)
                 .scroll(ScrollSpec::default())
                 .child(
-                    col()
-                        .key(format!("settings-detail-{}", tab.key()))
+                    row()
+                        .key("settings-detail-center")
                         .w_full()
-                        .px(12.0)
-                        .pt(12.0)
-                        .pb(18.0)
-                        .gap(14.0)
-                        .transition(Transition::opacity())
-                        .motion(motion::SNAPPY)
-                        .child(detail_content(s, tab, t)),
+                        .justify_center()
+                        .px(24.0)
+                        .child(
+                            col()
+                                .key(format!("settings-detail-{}", tab.key()))
+                                .w_full()
+                                .max_w(640.0)
+                                .items_start()
+                                .pt(14.0)
+                                .pb(20.0)
+                                .gap(14.0)
+                                .transition(Transition::opacity())
+                                .motion(motion::SNAPPY)
+                                .child(
+                                    text(tab_intro(tab))
+                                        .font(TextStyle::new(13.5, 400.0))
+                                        .color(t.text_secondary)
+                                        .w_full()
+                                        .wrap(),
+                                )
+                                .child(detail_content(s, tab, t)),
+                        ),
                 ),
         )
 }
@@ -161,5 +268,21 @@ fn detail_content(s: &State, tab: SettingsTab, t: Theme) -> El {
         SettingsTab::Stars => stars_detail(s, t),
         SettingsTab::Proxy => proxy_detail(s, t),
         SettingsTab::About | SettingsTab::Root => about_detail(s, t),
+    }
+}
+
+/// Short grey intro paragraph at the top of each section (reference-style lead text).
+fn tab_intro(tab: SettingsTab) -> &'static str {
+    match tab {
+        SettingsTab::Account => "Имя, фото профиля и имя пользователя. Эти данные видят собеседники.",
+        SettingsTab::Privacy => "Кто видит ваш профиль, номер телефона и время последнего визита, и кто может вам писать.",
+        SettingsTab::Devices => "Активные сеансы вашего аккаунта. Завершайте незнакомые, чтобы защитить переписку.",
+        SettingsTab::Appearance => "Тема, акцентный цвет, обои чатов и анимации интерфейса.",
+        SettingsTab::Chats => "Как выглядит список чатов: плотность, папки, счётчики и галочки прочтения.",
+        SettingsTab::Notifications => "Звуки, баннеры и содержимое уведомлений по типам чатов.",
+        SettingsTab::Data => "Автозагрузка медиа, кэш и использование памяти устройства.",
+        SettingsTab::Stars => "Баланс Telegram Stars, история операций и подписки.",
+        SettingsTab::Proxy => "Параметры сети и прокси-сервера для подключения к Telegram.",
+        SettingsTab::About | SettingsTab::Root => "Версия приложения и сведения о сборке.",
     }
 }

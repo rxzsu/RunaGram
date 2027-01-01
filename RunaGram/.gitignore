@@ -1,5 +1,8 @@
 /target/
-/vendor/
+# Everything under vendor/ is ignored except the two git submodules.
+/vendor/*
+!/vendor/rune
+!/vendor/tlottie
 /data/
 *.png
 !logo.png

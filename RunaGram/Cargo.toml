@@ -54,6 +54,7 @@ rune = { path = "vendor/rune/crates/rune", default-features = false, features = 
     "windows-media",
 ] }
 rune-deflate = { path = "vendor/rune/crates/rune-deflate" }
+rune-kit-core = { path = "vendor/rune/crates/rune-kit-core", default-features = false }
 rune-notify = { path = "vendor/rune/crates/rune-notify" }
 libloading = "0.9"
 serde = { version = "1.0", features = ["derive"] }
@@ -63,7 +64,7 @@ sha2 = "0.10"
 hmac = "0.12"
 pbkdf2 = "0.12"
 ed25519-dalek = "2"
-tlottie = { git = "https://github.com/dkaraush/tlottie.git", rev = "b6488610e87b568b58786af51c06d6c81acc57e1" }
+tlottie = { path = "vendor/tlottie" }
 procwatch = { path = "vendor/rune/crates/procwatch", optional = true }
 wry = { version = "0.57", optional = true }
 tao = { version = "0.34", optional = true }

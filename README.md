@@ -28,9 +28,9 @@
 ## Стек
 
 - **Язык:** Rust (edition 2024)
-- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (`vendor/rune`, закреплён на коммите `45c8ed15007fc86cc2dbfc76eb2cc37d8cc09516`)
+- **UI-фреймворк:** [`anomalyco/rune`](https://github.com/anomalyco/rune) (git-сабмодуль `vendor/rune`, пин `4f880ae11408b5f8010b9a3a63694642ac927ac6`)
 - **Telegram API:** TDLib `1.8.73` (`libtdjson.dll`)
-- **Lottie / `.tgs`:** `rune-deflate` (gzip) + [`tlottie`](https://github.com/dkaraush/tlottie) (2× SSAA, `LottieCache`)
+- **Lottie / `.tgs`:** `rune-deflate` (gzip) + [`tlottie`](https://github.com/dkaraush/tlottie) (git-сабмодуль `vendor/tlottie`, 2× SSAA, `LottieCache`)
 - **Уведомления:** `rune-notify`
 - **Сборка/поставка:** `winresource` (иконка и метаданные exe), Inno Setup (`installer.iss`), CI на `windows-latest` с артефактом-установщиком `.exe`
 
@@ -103,7 +103,11 @@ RunaGram/
      "files_directory": "tdlib_files"
    }
    ```
-2. Убедись, что `vendor/rune` (коммит `45c8ed15`) и `vendor/tdlib` (с `libtdjson.dll`) находятся в `RunaGram/vendor/`.
+2. Подтяни сабмодули и проверь TDLib:
+   ```powershell
+   git submodule update --init --recursive
+   ```
+   `vendor/rune` и `vendor/tlottie` приходят из сабмодулей; `vendor/tdlib` (с `libtdjson.dll`) должен лежать в `RunaGram/vendor/`.
 3. Запусти:
    ```powershell
    cargo run --manifest-path RunaGram\Cargo.toml
@@ -158,7 +162,7 @@ RunaGram\target\debug\runagram.exe --snap mem.png --scene video --frames 24000
 - [x] Повседневные фичи: черновики (`setChatDraftMessage`), ПКМ-меню чата (закреп, звук, непрочитанное, архив, очистка/удаление), архив чатов (`chatListArchive`), контакты (`getContacts`/`addContact`/`removeContacts`), ссылки на сообщения (`getMessageLink`), отправка альбомом (`sendMessageAlbum`), отложенные сообщения (`getChatScheduledMessages` + `messageSchedulingStateSendAtDate`), автоподгрузка старой истории при скролле
 - [x] Профиль, звёзды и Gram: меню «Ещё» (автоудаление, блок, секретный чат, защита от копирования, отправка в кошелёк), карточка перевода `messageTonWalletTransfer` (гранёный кристалл, адрес по 4 символа), экран «Мои звёзды» (`updateOwnedStarCount`, `getStarTransactions`, `getStarSubscriptions`), `updateOwnedGramCount` и запрос seed-фразы `getTonWalletSecretPhrase`
 - [x] Настройки TDLib (#7): уведомления о реакциях и опросах (`reactionNotificationSettings`), акцент профиля (`setProfileAccentColor`), язык TDLib (`getLocalizationTargetInfo` / `language_pack_id`)
-- [x] Обновлён `vendor/rune` до `45c8ed15` и добавлена опциональная ленивая фича `miniapps` (`wry` 0.57 + `tao` 0.34)
+- [x] Обновлён `vendor/rune` до `4f880ae1` и добавлена опциональная ленивая фича `miniapps` (`wry` 0.57 + `tao` 0.34)
 - [x] **Перевод и расшифровка голоса** — `built` *(`translateMessageText`, `recognizeSpeech` в контекстном меню)*
 - [x] **Опросы (голосование и остановка)** — `built` *(`messagePoll` карточка с полосами процентов, `setPollAnswer`, `stopPoll`)*
 - [x] **Управление папками** — `built` *(`createChatFolder`, `deleteChatFolder`, UI в Настройки → Чаты)*

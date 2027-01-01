@@ -37,10 +37,6 @@ pub(super) fn press_bg() -> Color {
     Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12)
 }
 
-pub(super) fn icon_tile_bg() -> Color {
-    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06)
-}
-
 /// Settings view rendered in place of the left chat-list pane (Telegram-style),
 /// (root list + detail pages).
 pub(super) fn status_line(s: &State, _t: Theme) -> El {
@@ -83,14 +79,20 @@ pub(super) fn cycle_row<F: Fn(&mut State) + 'static>(
         .role("button")
         .label(format!("{label}: {value}"))
         .w_full()
-        .h(50.0)
-        .px(16.0)
+        .h(56.0)
+        .px(14.0)
+        .gap(12.0)
         .center_y()
         .hover(hover_bg())
         .press(press_bg())
         .motion(motion::SNAPPY)
         .on_press(action)
-        .child(text(label.to_string()).font(BODY_13).color(t.text))
+        .child(row_icon(key))
+        .child(
+            text(label.to_string())
+                .font(TextStyle::new(13.5, 500.0))
+                .color(t.text),
+        )
         .child(el().grow(1.0))
         .child(
             text(value.to_string())
@@ -163,28 +165,31 @@ pub(super) fn card_box(rows: Vec<El>) -> El {
     c
 }
 
+/// Rows of a settings section: each row is its own rounded card (reference-style
+/// separate cards with an 8 pt gap instead of one grouped list).
 pub(super) fn list_card(rows: Vec<El>) -> El {
-    let mut card = col()
-        .w_full()
-        .radius(16.0)
-        .continuous_corners()
-        .fill(card_bg())
-        .border_gradient(1.0, card_top_border(), card_bottom_border())
-        .clip_rounded(16.0);
-    for (i, r) in rows.into_iter().enumerate() {
-        if i > 0 {
-            card = card.child(el().w_full().h(1.0).ml(16.0).mr(16.0).fill(hairline()));
-        }
-        card = card.child(r);
+    let mut col_el = col().w_full().gap(8.0);
+    for r in rows {
+        col_el = col_el.child(
+            col()
+                .w_full()
+                .radius(14.0)
+                .continuous_corners()
+                .fill(card_bg())
+                .border_gradient(1.0, card_top_border(), card_bottom_border())
+                .clip_rounded(14.0)
+                .child(r),
+        );
     }
-    card
+    col_el
 }
 
 pub(super) fn section_label(text_val: &str, _t: Theme) -> El {
-    text(text_val.to_uppercase())
-        .font(TextStyle::new(11.0, 700.0))
-        .color(Color::srgba_u8(0xA9, 0xB4, 0xC4, 0xDD))
-        .ml(4.0)
+    text(text_val.to_string())
+        .font(TextStyle::new(12.5, 600.0))
+        .color(Color::srgb_u8(0x9A, 0xA6, 0xB8))
+        .ml(2.0)
+        .mt(2.0)
 }
 
 pub(super) fn switch_row<F: Fn(&mut State) + 'static>(
@@ -200,35 +205,41 @@ pub(super) fn switch_row<F: Fn(&mut State) + 'static>(
         .label(label)
         .checked(on)
         .w_full()
-        .h(50.0)
-        .px(16.0)
-        .gap(10.0)
+        .h(56.0)
+        .px(14.0)
+        .gap(12.0)
         .center_y()
         .hover(hover_bg())
         .press(press_bg())
         .motion(motion::SNAPPY)
         .on_press(flip)
-        .child(text(label.to_string()).font(BODY_13).color(t.text))
+        .child(row_icon(key))
+        .child(
+            text(label.to_string())
+                .font(TextStyle::new(13.5, 500.0))
+                .color(t.text),
+        )
         .child(el().grow(1.0))
         .child(toggle_switch(on))
 }
 
+/// iOS-style pill switch: 44×24 blue track, white knob with a soft shadow.
 pub(super) fn toggle_switch(on: bool) -> El {
-    let (w, h, k) = (40.0, 24.0, 18.0);
+    let (w, h, k) = (44.0, 24.0, 20.0);
     let inset = (h - k) / 2.0;
     el().size(w, h)
         .radius(h / 2.0)
         .fill(if on {
             tg_blue()
         } else {
-            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16)
+            Color::srgb_u8(0x2C, 0x30, 0x3A)
         })
         .border(
             1.0,
             if on {
                 tg_blue()
             } else {
-                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C)
+                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12)
             },
         )
         .motion(motion::SNAPPY)
@@ -237,7 +248,7 @@ pub(super) fn toggle_switch(on: bool) -> El {
                 .radius(k / 2.0)
                 .absolute(if on { w - k - inset } else { inset }, inset)
                 .fill(Color::WHITE)
-                .shadow(1.0, 3.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x55)),
+                .shadow(1.5, 4.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x60)),
         )
 }
 
@@ -285,23 +296,20 @@ pub(super) fn secondary_btn<F: Fn(&mut State) + 'static>(
         .on_press(action)
 }
 
-pub(super) fn back_btn(_t: Theme) -> El {
-    row()
-        .key("settings-back")
+/// Round close button in the settings headers (nav sidebar and detail pane).
+pub(super) fn close_small(t: Theme) -> El {
+    el()
+        .key("settings-pane-close")
         .role("button")
-        .label("Назад")
-        .h(34.0)
-        .px(10.0)
-        .gap(3.0)
-        .radius(12.0)
-        .continuous_corners()
-        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06))
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x09))
-        .hover(hover_bg())
-        .press_scale(0.96)
+        .label("Закрыть настройки")
+        .size(30.0, 30.0)
+        .radius(15.0)
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+        .press_scale(0.94)
         .motion(motion::SNAPPY)
-        .center_y()
-        .on_press(|s: &mut State| s.select_settings_tab(SettingsTab::Root))
-        .child(chevron_left(tg_blue()))
-        .child(text("Назад").font(TextStyle::new(13.0, 500.0)).color(tg_blue()))
+        .center()
+        .child(close_icon(t.text_secondary))
+        .on_press(|s: &mut State| s.close_settings())
 }
