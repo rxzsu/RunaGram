@@ -1123,6 +1123,18 @@ fn tx_avatar(s: &State, tx: &crate::tdlib::StarTransactionItem, name: &str) -> E
 pub(crate) fn monetization_content(s: &State, t: Theme, chat_id: i64) -> El {
     let star_info = s.profile.star_revenue.get(&chat_id);
     let ad_info = s.profile.chat_revenue.get(&chat_id);
+    let gi = s.profile.group_full_profiles.get(&chat_id);
+    let can_star = gi.is_some_and(|g| g.can_get_star_revenue_statistics);
+    let can_ad = gi.is_some_and(|g| g.can_get_revenue_statistics);
+    if star_info.is_none() && ad_info.is_none() && !can_star && !can_ad {
+        return col().w_full().gap(12.0).child(
+            text("Монетизация недоступна: канал не подключён к программе вознаграждений или нет прав владельца.")
+                .font(TextStyle::new(12.5, 400.0))
+                .color(t.text_secondary)
+                .wrap()
+                .py(24.0),
+        );
+    }
 
     let mut body = col().w_full().gap(12.0).child(
         text("Вы сможете получить 50% доходов Telegram от рекламы в Вашем канале в качестве вознаграждения.")

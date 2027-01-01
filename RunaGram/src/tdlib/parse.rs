@@ -236,6 +236,14 @@ pub(super) fn extract_message_text(msg: &Value) -> String {
                 emoji.to_string()
             }
         }
+        Some("messageGiveawayCreated") => "Розыгрыш создан".to_string(),
+        Some("messageGiveaway") => "Розыгрыш".to_string(),
+        Some("messageGiveawayCompleted") => "Розыгрыш завершён".to_string(),
+        Some("messageGiveawayWinners") => "Итоги розыгрыша".to_string(),
+        Some("messageGiveawayPrizeStars") => "Розыгрыш звёзд".to_string(),
+        Some("messagePaidMessagesRefunded") => "Возврат за платные сообщения".to_string(),
+        Some("messagePaidMessagePriceChanged") => "Изменена цена платного сообщения".to_string(),
+        Some("messageSuggestedPostPaid") => "Оплата поста".to_string(),
         Some(other) => {
             crate::log::td(format!("unhandled message content @type: {other}"));
             "Сообщение".to_string()

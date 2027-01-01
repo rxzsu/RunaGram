@@ -432,6 +432,22 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .unwrap_or("TDLib error")
                     .to_string();
                 let msg = friendly_td_error(code, &raw_msg);
+                // Revenue/affiliate requests are optional: channels without monetization or
+                // admin rights reject them with PEER_ID_INVALID — don't spam the log/UI.
+                let is_optional = extra.is_some_and(|e| {
+                    e.starts_with("starrev:")
+                        || e.starts_with("chatrev:")
+                        || e.starts_with("chatrev_tx:")
+                        || e.starts_with("chstar_tx:")
+                        || e.starts_with("affil:")
+                        || e.starts_with("star_withdraw:")
+                });
+                if is_optional {
+                    crate::log::td(format!(
+                        "optional request skipped: {raw_msg} (code={code}, extra={extra:?})"
+                    ));
+                    return true;
+                }
                 crate::log::td(format!(
                     "error: {raw_msg} (code={code}, extra={extra:?})"
                 ));

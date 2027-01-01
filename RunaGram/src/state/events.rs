@@ -785,7 +785,21 @@ impl State {
                     self.profile.group_desc_input =
                         TextEdit::new(info.description.clone());
                 }
+                let can_star = info.can_get_star_revenue_statistics;
                 self.profile.group_full_profiles.insert(chat_id, info);
+                if self.chat.selected_chat == Some(chat_id) {
+                    // Preload the channel Stars balance for the profile "Баланс" row, and
+                    // fill the monetization tab once full info (and its rights) is known.
+                    if can_star
+                        && self.profile.open
+                        && let Some(td) = &self.td
+                    {
+                        td.get_star_revenue_statistics(chat_id, true);
+                    }
+                    if self.profile.stats_open && self.profile.stats_tab == 2 {
+                        self.load_monetization_data(chat_id);
+                    }
+                }
             }
             TdEvent::ChatNotifChanged { chat_id, notif } => {
                 if let Some(c) = self.sidebar.chats.get_mut(&chat_id) {

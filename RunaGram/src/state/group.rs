@@ -455,8 +455,18 @@ impl State {
     }
 
     /// Opens the channel statistics window on the "Монетизация" tab and loads its data.
-    pub fn open_monetization(&mut self, _chat_id: i64) {
+    pub fn open_monetization(&mut self, chat_id: i64) {
         self.profile.stats_open = true;
+        if !self.profile.group_full_profiles.contains_key(&chat_id)
+            && let Some(sgid) = self
+                .sidebar
+                .chats
+                .get(&chat_id)
+                .and_then(|c| c.supergroup_id)
+            && let Some(td) = &self.td
+        {
+            td.get_supergroup_full_info(chat_id, sgid);
+        }
         self.set_stats_tab(2);
     }
 
@@ -466,25 +476,45 @@ impl State {
         let Some(chat_id) = self.chat.selected_chat else {
             return;
         };
+        match tab {
+            0 => {
+                if let Some(td) = &self.td {
+                    td.get_chat_statistics(chat_id, true);
+                }
+            }
+            1 => {
+                if let Some(td) = &self.td {
+                    td.get_chat_boosts(chat_id, "", 50);
+                }
+            }
+            _ => self.load_monetization_data(chat_id),
+        }
+    }
+
+    /// Requests Stars/ad revenue data only when the channel actually allows it
+    /// (`supergroupFullInfo.can_get_star_revenue_statistics` / `can_get_revenue_statistics`).
+    pub fn load_monetization_data(&mut self, chat_id: i64) {
         let Some(td) = &self.td else {
             return;
         };
-        match tab {
-            0 => td.get_chat_statistics(chat_id, true),
-            1 => td.get_chat_boosts(chat_id, "", 50),
-            _ => {
-                td.get_star_revenue_statistics(chat_id, true);
-                td.get_chat_star_transactions(chat_id, 1, "", 50);
-                let can_ad = self
-                    .profile
-                    .group_full_profiles
-                    .get(&chat_id)
-                    .is_some_and(|g| g.can_get_revenue_statistics);
-                if can_ad {
-                    td.get_chat_revenue_statistics(chat_id, true);
-                    td.get_chat_revenue_transactions(chat_id, "", 50);
-                }
+        let Some(gi) = self.profile.group_full_profiles.get(&chat_id) else {
+            if let Some(sgid) = self
+                .sidebar
+                .chats
+                .get(&chat_id)
+                .and_then(|c| c.supergroup_id)
+            {
+                td.get_supergroup_full_info(chat_id, sgid);
             }
+            return;
+        };
+        if gi.can_get_star_revenue_statistics {
+            td.get_star_revenue_statistics(chat_id, true);
+            td.get_chat_star_transactions(chat_id, 1, "", 50);
+        }
+        if gi.can_get_revenue_statistics {
+            td.get_chat_revenue_statistics(chat_id, true);
+            td.get_chat_revenue_transactions(chat_id, "", 50);
         }
     }
 
