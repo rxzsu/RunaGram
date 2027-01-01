@@ -62,8 +62,8 @@ fn edit_row(
         .role("button")
         .label(label)
         .w_full()
-        .h(48.0)
-        .px(14.0)
+        .h(46.0)
+        .px(16.0)
         .gap(12.0)
         .radius(10.0)
         .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
@@ -99,7 +99,8 @@ fn edit_input(edit: &TextEdit, key: &str, label: &str, ph: &str, t: Theme) -> El
         .h(42.0)
         .px(12.0)
         .radius(10.0)
-        .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+        .fill(Color::srgb_u8(0x13, 0x15, 0x1A))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E))
 }
 
 /// Full-screen channel editor ("Изменить") backed by TDLib methods.
@@ -125,9 +126,9 @@ pub fn channel_edit_modal(s: &State, t: Theme) -> El {
     // Header: back + title + Done
     let header = row()
         .w_full()
-        .px(20.0)
-        .py(12.0)
-        .gap(10.0)
+        .px(24.0)
+        .py(10.0)
+        .gap(8.0)
         .center_y()
         .child(
             el().key("channel-edit-back")
@@ -152,9 +153,9 @@ pub fn channel_edit_modal(s: &State, t: Theme) -> El {
             el().key("channel-edit-done")
                 .role("button")
                 .label("Сохранить изменения")
-                .h(32.0)
-                .px(16.0)
-                .radius(9.0)
+                .h(34.0)
+                .px(18.0)
+                .radius(10.0)
                 .fill(tg_blue())
                 .press_scale(0.97)
                 .motion(motion::SNAPPY)
@@ -170,7 +171,7 @@ pub fn channel_edit_modal(s: &State, t: Theme) -> El {
                 ),
         );
 
-    let mut body = col().w_full().gap(8.0).px(24.0).pb(40.0).pt(8.0);
+    let mut body = col().w_full().max_w(760.0).gap(6.0).pb(40.0).pt(10.0);
 
     // Avatar + title field
     let avatar = if let Some(path) = chat.and_then(|c| c.photo_path.as_ref())
@@ -188,95 +189,103 @@ pub fn channel_edit_modal(s: &State, t: Theme) -> El {
             .center()
             .child(text(initial).font(TextStyle::new(22.0, 700.0)).color(Color::WHITE))
     };
-    body = body.child(
-        row()
-            .w_full()
-            .gap(12.0)
-            .center_y()
-            .child(avatar)
-            .child(
-                col().grow(1.0).shrink().min_w(0.0).child(
-                    edit_input(
-                        &s.profile.group_title_input,
-                        "channel-edit-title",
-                        "Название канала",
-                        "Название",
-                        t,
-                    )
-                    .on_edit(|s: &mut State| {
-                        s.profile.group_title_dirty = true;
-                        &mut s.profile.group_title_input
-                    }),
+    let top_card = col()
+        .w_full()
+        .padding(12.0)
+        .gap(8.0)
+        .radius(14.0)
+        .continuous_corners()
+        .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
+        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(avatar)
+                .child(
+                    col().grow(1.0).shrink().min_w(0.0).child(
+                        edit_input(
+                            &s.profile.group_title_input,
+                            "channel-edit-title",
+                            "Название канала",
+                            "Название",
+                            t,
+                        )
+                        .h(46.0)
+                        .on_edit(|s: &mut State| {
+                            s.profile.group_title_dirty = true;
+                            &mut s.profile.group_title_input
+                        }),
+                    ),
                 ),
-            ),
-    );
-
-    // Photo picker row
-    body = body.child(
-        row()
-            .key("channel-edit-photo")
-            .role("button")
-            .label("Выбрать фотографию")
-            .w_full()
-            .h(48.0)
-            .px(14.0)
-            .gap(12.0)
-            .radius(10.0)
-            .fill(Color::srgb_u8(0x1C, 0x1E, 0x24))
-            .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
-            .center_y()
-            .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
-                let options = rune::FileDialogOptions {
-                    title: "Фото канала".into(),
-                    filters: vec![(
-                        "Изображения".into(),
-                        vec!["png".into(), "jpg".into(), "jpeg".into(), "webp".into()],
-                    )],
-                    ..Default::default()
-                };
-                tx.open_files(
-                    options,
-                    move |s: &mut State, result, _tx: &mut rune::Tx| {
-                        if let Ok(Some(paths)) = result
-                            && let Some(p) = paths.first()
-                        {
-                            s.set_chat_photo_from_path(chat_id, p);
-                        }
-                    },
-                );
-            })
-            .child(row_icon(2, t.text_secondary))
-            .child(
-                text("Выбрать фотографию")
-                    .font(TextStyle::new(14.0, 500.0))
-                    .color(t.text)
-                    .grow(1.0),
-            )
-            .child(
-                text(if chat.and_then(|c| c.photo_path.as_ref()).is_some() {
-                    "Заменить"
-                } else {
-                    "Выбрать"
-                })
-                .font(TextStyle::new(12.5, 400.0))
-                .color(tg_blue()),
-            ),
-    );
-
-    // Description
-    body = body.child(
-        edit_input(
-            &s.profile.group_desc_input,
-            "channel-edit-desc",
-            "Описание канала",
-            "Описание (необязательно)",
-            t,
         )
-        .on_edit(|s: &mut State| {
-            s.profile.group_desc_dirty = true;
-            &mut s.profile.group_desc_input
-        }),
-    );
+        .child(
+            row()
+                .key("channel-edit-photo")
+                .role("button")
+                .label("Выбрать фотографию")
+                .w_full()
+                .h(42.0)
+                .px(8.0)
+                .gap(10.0)
+                .radius(9.0)
+                .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
+                .press_scale(0.995)
+                .motion(motion::SNAPPY)
+                .center_y()
+                .on_press(move |_s: &mut State, tx: &mut rune::Tx| {
+                    let options = rune::FileDialogOptions {
+                        title: "Фото канала".into(),
+                        filters: vec![(
+                            "Изображения".into(),
+                            vec!["png".into(), "jpg".into(), "jpeg".into(), "webp".into()],
+                        )],
+                        ..Default::default()
+                    };
+                    tx.open_files(
+                        options,
+                        move |s: &mut State, result, _tx: &mut rune::Tx| {
+                            if let Ok(Some(paths)) = result
+                                && let Some(p) = paths.first()
+                            {
+                                s.set_chat_photo_from_path(chat_id, p);
+                            }
+                        },
+                    );
+                })
+                .child(row_icon(2, t.text_secondary))
+                .child(
+                    text("Выбрать фотографию")
+                        .font(TextStyle::new(14.0, 500.0))
+                        .color(t.text)
+                        .grow(1.0),
+                )
+                .child(
+                    text(if chat.and_then(|c| c.photo_path.as_ref()).is_some() {
+                        "Заменить"
+                    } else {
+                        "Выбрать"
+                    })
+                    .font(TextStyle::new(12.5, 400.0))
+                    .color(tg_blue()),
+                ),
+        )
+        .child(
+            edit_input(
+                &s.profile.group_desc_input,
+                "channel-edit-desc",
+                "Описание канала",
+                "Описание (необязательно)",
+                t,
+            )
+            .h(44.0)
+            .on_edit(|s: &mut State| {
+                s.profile.group_desc_dirty = true;
+                &mut s.profile.group_desc_input
+            }),
+        );
+    body = body.child(top_card);
 
     // Channel type + username edit
     body = body.child(edit_row(
@@ -298,7 +307,7 @@ pub fn channel_edit_modal(s: &State, t: Theme) -> El {
         let mut card = col()
             .w_full()
             .gap(8.0)
-            .px(14.0)
+            .px(16.0)
             .py(12.0)
             .radius(10.0)
             .fill(Color::srgb_u8(0x16, 0x18, 0x1E))
@@ -374,7 +383,7 @@ pub fn channel_edit_modal(s: &State, t: Theme) -> El {
         let mut card = col()
             .w_full()
             .gap(6.0)
-            .px(14.0)
+            .px(16.0)
             .py(12.0)
             .radius(10.0)
             .fill(Color::srgb_u8(0x16, 0x18, 0x1E));
@@ -483,7 +492,7 @@ pub fn channel_edit_modal(s: &State, t: Theme) -> El {
         }),
     ));
     if s.profile.accent_picker_open {
-        let mut swatches = row().w_full().gap(8.0).px(14.0).py(10.0).flex_wrap();
+        let mut swatches = row().w_full().gap(8.0).px(16.0).py(10.0).flex_wrap();
         if s.settings.custom_accents.is_empty() {
             swatches = swatches.child(
                 text("Цвета ещё не загружены")
@@ -598,7 +607,7 @@ pub fn channel_edit_modal(s: &State, t: Theme) -> El {
         let mut card = col()
             .w_full()
             .gap(8.0)
-            .px(14.0)
+            .px(16.0)
             .py(12.0)
             .radius(10.0)
             .fill(Color::srgb_u8(0x16, 0x18, 0x1E));
@@ -708,7 +717,7 @@ pub fn channel_edit_modal(s: &State, t: Theme) -> El {
         let mut card = col()
             .w_full()
             .gap(4.0)
-            .px(14.0)
+            .px(16.0)
             .py(12.0)
             .radius(10.0)
             .fill(Color::srgb_u8(0x16, 0x18, 0x1E));
@@ -796,7 +805,7 @@ pub fn channel_edit_modal(s: &State, t: Theme) -> El {
         let mut card = col()
             .w_full()
             .gap(6.0)
-            .px(14.0)
+            .px(16.0)
             .py(12.0)
             .radius(10.0)
             .fill(Color::srgb_u8(0x16, 0x18, 0x1E));
@@ -911,8 +920,8 @@ pub fn channel_edit_modal(s: &State, t: Theme) -> El {
     body = body.child(
         col()
             .w_full()
-            .gap(4.0)
-            .pt(8.0)
+            .gap(6.0)
+            .pt(12.0)
             .child(
                 text("Дополнительно")
                     .font(TextStyle::new(11.5, 600.0))
@@ -942,7 +951,13 @@ pub fn channel_edit_modal(s: &State, t: Theme) -> El {
                         .scroll(ScrollSpec {
                             stick_bottom: false,
                         })
-                        .child(body),
+                        .child(
+                            row()
+                                .w_full()
+                                .justify_center()
+                                .px(24.0)
+                                .child(body),
+                        ),
                 ),
         )
 }
@@ -1067,9 +1082,9 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
 
     let header = row()
         .w_full()
-        .px(20.0)
-        .py(12.0)
-        .gap(10.0)
+        .px(24.0)
+        .py(10.0)
+        .gap(8.0)
         .center_y()
         .child(
             el().key("monetization-back")
@@ -1091,7 +1106,7 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
                 .grow(1.0),
         );
 
-    let mut body = col().w_full().gap(12.0).px(24.0).pb(40.0).pt(8.0).child(
+    let mut body = col().w_full().max_w(760.0).gap(12.0).pb(40.0).pt(10.0).child(
         text("Вы сможете получить 50% доходов Telegram от рекламы в Вашем канале в качестве вознаграждения.")
             .font(TextStyle::new(12.0, 400.0))
             .color(t.text_secondary)
@@ -1449,7 +1464,13 @@ pub fn monetization_modal(s: &State, t: Theme) -> El {
                         .scroll(ScrollSpec {
                             stick_bottom: false,
                         })
-                        .child(body),
+                        .child(
+                            row()
+                                .w_full()
+                                .justify_center()
+                                .px(24.0)
+                                .child(body),
+                        ),
                 ),
         )
 }
