@@ -51,6 +51,7 @@ fn catalog() -> Vec<Entry> {
         Entry { tab: Appearance, label: "Энергосбережение", keys: "энергосбережение батарея gif видео стикеры блюр power saving", icon: "pref-power-blur" },
         // Чаты
         Entry { tab: Chats, label: "Расстояние между чатами", keys: "плотность размер список", icon: "pref-chat-density" },
+        Entry { tab: Chats, label: "Скорость прокрутки тачпада", keys: "скролл тачпад скорость trackpad scroll", icon: "pref-trackpad-scroll" },
         Entry { tab: Chats, label: "Папки чатов", keys: "папки folder", icon: "pref-show-folders" },
         Entry { tab: Chats, label: "Теги папок (Premium)", keys: "теги папок tags premium", icon: "chats-folder-tags" },
         Entry { tab: Chats, label: "Часто используемые чаты", keys: "топ чаты недавние контакты top chats", icon: "opt-top-chats" },

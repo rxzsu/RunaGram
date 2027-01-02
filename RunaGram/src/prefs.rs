@@ -52,6 +52,8 @@ pub struct AppPrefs {
     // ── Appearance & wallpaper persistence (#3) ─────────────────────────────
     #[serde(default = "default_font_scale")]
     pub font_scale: f32,
+    #[serde(default = "default_trackpad_scroll_multiplier")]
+    pub trackpad_scroll_multiplier: f32,
     #[serde(default)]
     pub wallpaper_bg_id: Option<i64>,
     #[serde(default)]
@@ -79,6 +81,10 @@ fn default_font_scale() -> f32 {
     1.0
 }
 
+fn default_trackpad_scroll_multiplier() -> f32 {
+    1.0
+}
+
 impl Default for AppPrefs {
     fn default() -> Self {
         Self {
@@ -98,6 +104,7 @@ impl Default for AppPrefs {
             passcode_hash: None,
             passcode_timeout_secs: default_passcode_timeout(),
             font_scale: default_font_scale(),
+            trackpad_scroll_multiplier: default_trackpad_scroll_multiplier(),
             wallpaper_bg_id: None,
             wallpaper_fill_rgb: None,
             power_autoplay_gifs: true,

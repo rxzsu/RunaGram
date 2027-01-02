@@ -13,6 +13,45 @@ pub(super) fn chats_detail(s: &State, t: Theme) -> El {
                 |s: &mut State| s.cycle_chat_density(),
                 t,
             ),
+            row()
+                .key("pref-trackpad-scroll")
+                .role("button")
+                .label(format!(
+                    "Скорость прокрутки тачпада: {:.2}×",
+                    s.prefs.trackpad_scroll_multiplier
+                ))
+                .w_full()
+                .h(46.0)
+                .px(16.0)
+                .gap(10.0)
+                .center_y()
+                .hover(hover_bg())
+                .press(press_bg())
+                .motion(motion::SNAPPY)
+                .on_press(|s: &mut State, tx: &mut Tx| {
+                    const P: [f32; 5] = [0.75, 1.0, 1.25, 1.5, 2.0];
+                    let idx = P
+                        .iter()
+                        .position(|&x| (x - s.prefs.trackpad_scroll_multiplier).abs() < 0.05)
+                        .unwrap_or(1);
+                    let next = P[(idx + 1) % P.len()];
+                    s.prefs.trackpad_scroll_multiplier = next;
+                    s.persist_prefs();
+                    tx.set_trackpad_scroll_multiplier(next);
+                })
+                .child(icons::row_icon("pref-trackpad-scroll"))
+                .child(
+                    text("Скорость прокрутки тачпада")
+                        .font(TextStyle::new(15.0, 400.0))
+                        .color(t.text),
+                )
+                .child(el().grow(1.0))
+                .child(
+                    text(format!("{:.2}×", s.prefs.trackpad_scroll_multiplier))
+                        .font(TextStyle::new(14.0, 400.0))
+                        .color(secondary_label()),
+                )
+                .child(icons::chevron_icon(Color::srgb_u8(0x48, 0x48, 0x4A))),
             switch_row(
                 "pref-show-folders",
                 "Папки чатов",

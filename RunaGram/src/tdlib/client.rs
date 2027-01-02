@@ -1447,6 +1447,63 @@ impl TdClient {
         }));
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_photo_with_options(
+        &self,
+        chat_id: i64,
+        topic_id: Option<i32>,
+        path: &str,
+        caption: &str,
+        has_spoiler: bool,
+        show_caption_above_media: bool,
+        self_destruct_mode: u8,
+    ) {
+        let mut content = json!({
+            "@type": "inputMessagePhoto",
+            "photo": {
+                "@type": "inputPhoto",
+                "photo": { "@type": "inputFileLocal", "path": path },
+                "added_sticker_file_ids": [],
+                "width": 0,
+                "height": 0
+            },
+            "caption": { "@type": "formattedText", "text": caption },
+            "show_caption_above_media": show_caption_above_media,
+            "has_spoiler": has_spoiler
+        });
+        match self_destruct_mode {
+            1 => {
+                content["self_destruct_type"] =
+                    json!({ "@type": "messageSelfDestructTypeImmediately" });
+            }
+            2 => {
+                content["self_destruct_type"] =
+                    json!({ "@type": "messageSelfDestructTypeTimer", "self_destruct_time": 5 });
+            }
+            3 => {
+                content["self_destruct_type"] =
+                    json!({ "@type": "messageSelfDestructTypeTimer", "self_destruct_time": 10 });
+            }
+            4 => {
+                content["self_destruct_type"] =
+                    json!({ "@type": "messageSelfDestructTypeTimer", "self_destruct_time": 30 });
+            }
+            _ => {}
+        }
+        let mut req = json!({
+            "@type": "sendMessage",
+            "chat_id": chat_id,
+            "input_message_content": content
+        });
+        if let Some(tid) = topic_id {
+            req["topic_id"] = json!({
+                "@type": "messageTopicForum",
+                "forum_topic_id": tid
+            });
+        }
+        self.send_json(req);
+    }
+
     pub fn send_file_message(
         &self,
         chat_id: i64,

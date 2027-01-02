@@ -694,7 +694,28 @@ impl State {
                                 .is_forum_chat(cid)
                                 .then_some(self.forum.active_topic)
                                 .flatten();
-                            td.send_file_message(cid, tid, &out_path.to_string_lossy(), "");
+                            let (cap, spoiler, above, ttl) = self
+                                .media
+                                .photo_editor
+                                .as_ref()
+                                .map(|ed| {
+                                    (
+                                        ed.caption.text.trim().to_string(),
+                                        ed.has_spoiler,
+                                        ed.caption_above,
+                                        ed.self_destruct_mode,
+                                    )
+                                })
+                                .unwrap_or_default();
+                            td.send_photo_with_options(
+                                cid,
+                                tid,
+                                &out_path.to_string_lossy(),
+                                &cap,
+                                spoiler,
+                                above,
+                                ttl,
+                            );
                             self.toast("Отредактированное фото отправлено!".into());
                         } else {
                             self.toast(format!("Сохранено: {}", out_path.display()));

@@ -813,7 +813,9 @@ fn main() {
         }
         changed
     });
+    let initial_trackpad_mult = prefs::load_prefs().trackpad_scroll_multiplier;
     App::new(spec)
+        .trackpad_scroll_multiplier(initial_trackpad_mult)
         .prewarm_effects(rune::PrewarmEffects::BACKDROP_BLUR)
         // Opt-in UI-thread stall watchdog: logs phase + sampled stack when a single
         // turn blocks the UI thread longer than 500 ms (desktop only, no-op headless).
