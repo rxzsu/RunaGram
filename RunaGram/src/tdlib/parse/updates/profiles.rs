@@ -1100,6 +1100,11 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     .get("has_recovery_email_address")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false),
+                login_email_pattern: val
+                    .get("login_email_address_pattern")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
             }));
         }
         Some("seconds") => {

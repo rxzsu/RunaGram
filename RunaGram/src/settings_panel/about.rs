@@ -4,13 +4,9 @@ use crate::updater::{CURRENT_VERSION, apply_and_restart};
 pub(super) fn about_detail(s: &State, t: Theme) -> El {
     let u = &s.settings.updater;
 
-    let mut update_card = col()
-        .w_full()
+    let mut update_card = glass_card()
         .padding(14.0)
         .gap(10.0)
-        .radius(12.0)
-        .fill(t.card)
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
         .child(
             row()
                 .w_full()

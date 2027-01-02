@@ -20,6 +20,7 @@ pub const SCENES: &[(&str, SceneFn)] = &[
     ("proxy", proxy_scene),
     ("settings", settings_scene),
     ("settings-list", settings_list_scene),
+    ("settings-search", settings_search_scene),
     ("notifications", notifications_scene),
     ("appearance", appearance_scene),
     ("chats-settings", chats_settings_scene),
@@ -349,6 +350,11 @@ fn settings_scene(s: &mut State) {
     s.settings.tab = SettingsTab::Account;
 }
 
+fn settings_search_scene(s: &mut State) {
+    settings_scene(s);
+    s.settings.query = rune::TextEdit::new("уведомл");
+}
+
 fn about_scene(s: &mut State) {
     demo_chats(s);
     s.open_settings(SettingsTab::About);
@@ -473,6 +479,28 @@ fn privacy_scene(s: &mut State) {
     s.settings.new_chats_loaded = true;
     s.settings.account_ttl_days = 180;
     s.settings.account_ttl_loaded = true;
+    s.chat.password_state = Some(crate::tdlib::PasswordStateInfo {
+        has_password: true,
+        password_hint: "моя подсказка".into(),
+        has_recovery_email: true,
+        login_email_pattern: String::new(),
+    });
+    s.settings.blocked_senders = vec![
+        crate::tdlib::BlockedSenderInfo { is_user: true, id: 42 },
+        crate::tdlib::BlockedSenderInfo { is_user: false, id: -100123456 },
+    ];
+    s.settings.blocked_senders_loaded = true;
+    s.settings.connected_websites = vec![crate::tdlib::ConnectedWebsiteInfo {
+        id: 7,
+        domain: "web.telegram.org".into(),
+        browser: "Edge".into(),
+        platform: "Windows".into(),
+        ip_address: "95.165.0.1".into(),
+        location: "Москва, Россия".into(),
+        log_in_date: 1_797_900_000,
+        last_active_date: 1_797_970_000,
+    }];
+    s.settings.connected_websites_loaded = true;
 }
 
 fn devices_scene(s: &mut State) {
@@ -500,6 +528,28 @@ fn devices_scene(s: &mut State) {
             ip_address: "95.165.0.1".into(),
             location: "Москва, Россия".into(),
             last_active_date: 1_797_950_000,
+        },
+        crate::tdlib::SessionInfo {
+            id: 3,
+            is_current: false,
+            app_name: "Telegram Android".into(),
+            device_model: "Pixel 8".into(),
+            platform: "Android".into(),
+            system_version: "15".into(),
+            ip_address: "31.170.0.2".into(),
+            location: "Санкт-Петербург, Россия".into(),
+            last_active_date: 1_797_900_000,
+        },
+        crate::tdlib::SessionInfo {
+            id: 4,
+            is_current: false,
+            app_name: "Telegram Desktop".into(),
+            device_model: "PC".into(),
+            platform: "Linux".into(),
+            system_version: "6.8".into(),
+            ip_address: "188.170.0.3".into(),
+            location: "Казань, Россия".into(),
+            last_active_date: 1_797_800_000,
         },
     ];
     s.settings.sessions_loaded = true;

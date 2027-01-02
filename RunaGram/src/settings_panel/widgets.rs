@@ -1,44 +1,71 @@
 use super::*;
 use super::icons::*;
 
-pub(super) fn pane_bg() -> Color {
-    Color::srgb_u8(0x11, 0x12, 0x17)
-}
-
-pub(super) fn pane_top() -> Color {
-    Color::srgb_u8(0x18, 0x1A, 0x22)
-}
+// ── iOS dark grouped-list palette ────────────────────────────────────────────
+// Neutral greys only: no accent glows, no gradients, no neon. Cards are the
+// standard iOS grouped-table surface (#1C1C1E) over a black background, with a
+// quiet frosted blur and a hairline rim.
 
 pub(super) fn card_bg() -> Color {
-    Color::srgb_u8(0x19, 0x1B, 0x23)
+    Color::srgba_u8(0x1C, 0x1C, 0x1E, 0xE8)
 }
 
 pub(super) fn card_top_border() -> Color {
-    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x16)
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C)
 }
 
 pub(super) fn card_bottom_border() -> Color {
-    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05)
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x04)
 }
 
 pub(super) fn input_bg() -> Color {
-    Color::srgb_u8(0x0D, 0x0F, 0x14)
+    Color::srgba_u8(0x1C, 0x1C, 0x1E, 0xF2)
 }
 
 pub(super) fn hairline() -> Color {
-    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A)
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0D)
 }
 
 pub(super) fn hover_bg() -> Color {
-    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07)
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06)
 }
 
 pub(super) fn press_bg() -> Color {
-    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12)
+    Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0E)
 }
 
-/// Settings view rendered in place of the left chat-list pane (Telegram-style),
-/// (root list + detail pages).
+/// iOS secondary label (`#8E8E93` in dark mode).
+pub(super) fn secondary_label() -> Color {
+    Color::srgb_u8(0x8E, 0x8E, 0x93)
+}
+
+/// iOS switch on-track (`#30D158`) and off-track (`#39393D`).
+pub(super) fn ios_green() -> Color {
+    Color::srgb_u8(0x30, 0xD1, 0x58)
+}
+
+pub(super) fn ios_track_off() -> Color {
+    Color::srgb_u8(0x39, 0x39, 0x3D)
+}
+
+/// Quiet neutral frosted material — no saturation cast, no glow.
+pub(super) fn glass_blur() -> BackdropBlur {
+    BackdropBlur::new(18.0)
+}
+
+/// One iOS grouped-table card: rounded rect, neutral fill, hairline rim.
+pub(super) fn glass_card() -> El {
+    col()
+        .w_full()
+        .radius(12.0)
+        .continuous_corners()
+        .backdrop_blur(glass_blur())
+        .fill(card_bg())
+        .border_gradient(1.0, card_top_border(), card_bottom_border())
+        .clip_rounded(12.0)
+        .motion(motion::SNAPPY)
+}
+
 pub(super) fn status_line(s: &State, _t: Theme) -> El {
     if s.settings.status.is_empty() {
         el().key("settings-status").size(0.0, 0.0)
@@ -79,9 +106,9 @@ pub(super) fn cycle_row<F: Fn(&mut State) + 'static>(
         .role("button")
         .label(format!("{label}: {value}"))
         .w_full()
-        .h(56.0)
-        .px(14.0)
-        .gap(12.0)
+        .h(46.0)
+        .px(16.0)
+        .gap(10.0)
         .center_y()
         .hover(hover_bg())
         .press(press_bg())
@@ -90,15 +117,57 @@ pub(super) fn cycle_row<F: Fn(&mut State) + 'static>(
         .child(row_icon(key))
         .child(
             text(label.to_string())
-                .font(TextStyle::new(13.5, 500.0))
+                .font(TextStyle::new(15.0, 400.0))
                 .color(t.text),
         )
         .child(el().grow(1.0))
         .child(
             text(value.to_string())
-                .font(TextStyle::new(12.5, 600.0))
-                .color(tg_blue()),
+                .font(TextStyle::new(14.0, 400.0))
+                .color(secondary_label())
+                .truncate(),
         )
+        .child(chevron_icon(Color::srgb_u8(0x48, 0x48, 0x4A)))
+}
+
+/// Navigation-style row: monochrome icon, label, muted value and chevron.
+pub(super) fn nav_row<F: Fn(&mut State) + 'static>(
+    key: &str,
+    label: &str,
+    value: &str,
+    action: F,
+) -> El {
+    row()
+        .key(key.to_string())
+        .role("button")
+        .label(if value.is_empty() {
+            label.to_string()
+        } else {
+            format!("{label}: {value}")
+        })
+        .w_full()
+        .h(46.0)
+        .px(16.0)
+        .gap(11.0)
+        .center_y()
+        .hover(hover_bg())
+        .press(press_bg())
+        .motion(motion::SNAPPY)
+        .on_press(action)
+        .child(row_icon(key))
+        .child(
+            text(label.to_string())
+                .font(TextStyle::new(15.0, 400.0))
+                .color(Color::srgb_u8(0xF2, 0xF2, 0xF7)),
+        )
+        .child(el().grow(1.0))
+        .child(
+            text(value.to_string())
+                .font(TextStyle::new(14.0, 400.0))
+                .color(secondary_label())
+                .truncate(),
+        )
+        .child(chevron_icon(Color::srgb_u8(0x48, 0x48, 0x4A)))
 }
 
 pub(super) fn field(
@@ -109,7 +178,7 @@ pub(super) fn field(
     t: Theme,
     on_edit: fn(&mut State) -> &mut TextEdit,
 ) -> El {
-    field_h(key, label, placeholder, edit, t, 38.0, on_edit)
+    field_h(key, label, placeholder, edit, t, 42.0, on_edit)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -124,71 +193,58 @@ pub(super) fn field_h(
 ) -> El {
     col()
         .w_full()
-        .gap(5.0)
+        .gap(6.0)
         .child(
             text(label)
-                .font(TextStyle::new(11.5, 600.0))
-                .color(t.text_secondary)
-                .ml(2.0),
+                .font(TextStyle::new(12.0, 500.0))
+                .color(secondary_label())
+                .ml(16.0),
         )
         .child(
-            text_input(edit, TextStyle::new(13.5, 400.0))
+            text_input(edit, TextStyle::new(15.0, 400.0))
                 .selection_style(crate::state::selection_style())
                 .key(key)
                 .label(label)
-                .placeholder(placeholder, t.text_secondary)
+                .placeholder(placeholder, Color::srgb_u8(0x58, 0x58, 0x5E))
                 .color(t.text)
                 .w_full()
                 .h(height)
-                .px(12.0)
+                .px(14.0)
                 .py(8.0)
-                .radius(11.0)
+                .radius(10.0)
                 .continuous_corners()
                 .fill(input_bg())
-                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
+                .border(0.5, hairline())
                 .on_edit(on_edit),
         )
 }
 
+/// Custom content block inside a grouped card.
 pub(super) fn card_box(rows: Vec<El>) -> El {
-    let mut c = col()
-        .w_full()
-        .gap(12.0)
-        .padding(14.0)
-        .radius(16.0)
-        .continuous_corners()
-        .fill(card_bg())
-        .border_gradient(1.0, card_top_border(), card_bottom_border());
+    let mut c = glass_card().padding(14.0).gap(12.0);
     for r in rows {
         c = c.child(r);
     }
     c
 }
 
-/// Rows of a settings section: each row is its own rounded card (reference-style
-/// separate cards with an 8 pt gap instead of one grouped list).
+/// Rows of a settings section: one grouped inset table with hairline dividers.
 pub(super) fn list_card(rows: Vec<El>) -> El {
-    let mut col_el = col().w_full().gap(8.0);
-    for r in rows {
-        col_el = col_el.child(
-            col()
-                .w_full()
-                .radius(14.0)
-                .continuous_corners()
-                .fill(card_bg())
-                .border_gradient(1.0, card_top_border(), card_bottom_border())
-                .clip_rounded(14.0)
-                .child(r),
-        );
+    let mut card = glass_card();
+    for (i, r) in rows.into_iter().enumerate() {
+        if i > 0 {
+            card = card.child(el().w_full().h(0.5).ml(16.0).fill(hairline()));
+        }
+        card = card.child(r);
     }
-    col_el
+    card
 }
 
 pub(super) fn section_label(text_val: &str, _t: Theme) -> El {
     text(text_val.to_string())
         .font(TextStyle::new(12.5, 600.0))
-        .color(Color::srgb_u8(0x9A, 0xA6, 0xB8))
-        .ml(2.0)
+        .color(secondary_label())
+        .ml(16.0)
         .mt(2.0)
 }
 
@@ -199,14 +255,39 @@ pub(super) fn switch_row<F: Fn(&mut State) + 'static>(
     flip: F,
     t: Theme,
 ) -> El {
+    switch_row_desc(key, label, "", on, flip, t)
+}
+
+/// Switch row with a secondary description line under the label.
+pub(super) fn switch_row_desc<F: Fn(&mut State) + 'static>(
+    key: &str,
+    label: &str,
+    desc: &str,
+    on: bool,
+    flip: F,
+    t: Theme,
+) -> El {
+    let mut text_col = col().gap(1.0).child(
+        text(label.to_string())
+            .font(TextStyle::new(15.0, 400.0))
+            .color(t.text),
+    );
+    if !desc.is_empty() {
+        text_col = text_col.child(
+            text(desc.to_string())
+                .font(TextStyle::new(12.0, 400.0))
+                .color(secondary_label())
+                .truncate(),
+        );
+    }
     row()
         .key(key.to_string())
         .role("switch")
         .label(label)
         .checked(on)
         .w_full()
-        .h(56.0)
-        .px(14.0)
+        .h(if desc.is_empty() { 46.0 } else { 56.0 })
+        .px(16.0)
         .gap(12.0)
         .center_y()
         .hover(hover_bg())
@@ -214,42 +295,26 @@ pub(super) fn switch_row<F: Fn(&mut State) + 'static>(
         .motion(motion::SNAPPY)
         .on_press(flip)
         .child(row_icon(key))
-        .child(
-            text(label.to_string())
-                .font(TextStyle::new(13.5, 500.0))
-                .color(t.text),
-        )
-        .child(el().grow(1.0))
+        .child(text_col.grow(1.0))
         .child(toggle_switch(on))
 }
 
-/// iOS-style pill switch: 44×24 blue track, white knob with a soft shadow.
+/// iOS UISwitch: 51×31 pill, green when on, 27pt white knob with spring travel.
 pub(super) fn toggle_switch(on: bool) -> El {
-    let (w, h, k) = (44.0, 24.0, 20.0);
-    let inset = (h - k) / 2.0;
-    el().size(w, h)
+    let (w, h, k, inset) = (51.0, 31.0, 27.0, 2.0);
+    let track = el()
+        .size(w, h)
         .radius(h / 2.0)
-        .fill(if on {
-            tg_blue()
-        } else {
-            Color::srgb_u8(0x2C, 0x30, 0x3A)
-        })
-        .border(
-            1.0,
-            if on {
-                tg_blue()
-            } else {
-                Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12)
-            },
-        )
-        .motion(motion::SNAPPY)
-        .child(
-            el().size(k, k)
-                .radius(k / 2.0)
-                .absolute(if on { w - k - inset } else { inset }, inset)
-                .fill(Color::WHITE)
-                .shadow(1.5, 4.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x60)),
-        )
+        .fill(if on { ios_green() } else { ios_track_off() })
+        .motion(motion::swiftui::BOUNCY);
+    track.child(
+        el().size(k, k)
+            .radius(k / 2.0)
+            .absolute(if on { w - k - inset } else { inset }, inset)
+            .fill(Color::WHITE)
+            .shadow(1.0, 3.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x3D))
+            .motion(motion::swiftui::BOUNCY),
+    )
 }
 
 pub(super) fn primary_btn(key: &'static str, label: &'static str, action: fn(&mut State)) -> El {
@@ -257,16 +322,15 @@ pub(super) fn primary_btn(key: &'static str, label: &'static str, action: fn(&mu
         .role("button")
         .label(label)
         .grow(1.0)
-        .h(40.0)
-        .radius(12.0)
+        .h(44.0)
+        .radius(10.0)
         .continuous_corners()
         .fill(tg_blue())
         .hover(tg_blue().alpha(0.88))
         .press_scale(0.97)
         .motion(motion::SNAPPY)
-        .shadow(4.0, 12.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x30))
         .center()
-        .child(text(label).font(BTN_13).color(Color::WHITE))
+        .child(text(label).font(TextStyle::new(15.0, 600.0)).color(Color::WHITE))
         .on_press(action)
 }
 
@@ -283,33 +347,32 @@ pub(super) fn secondary_btn<F: Fn(&mut State) + 'static>(
         .role("button")
         .label(label)
         .grow(1.0)
-        .h(40.0)
-        .radius(12.0)
+        .h(44.0)
+        .radius(10.0)
         .continuous_corners()
-        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07))
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
+        .fill(Color::srgb_u8(0x1C, 0x1C, 0x1E))
+        .border(0.5, hairline())
+        .hover(hover_bg())
         .press_scale(0.97)
         .motion(motion::SNAPPY)
         .center()
-        .child(text(label).font(BTN_13).color(Color::srgb_u8(0xE6, 0xE8, 0xEE)))
+        .child(text(label).font(TextStyle::new(15.0, 400.0)).color(Color::srgb_u8(0xE5, 0xE5, 0xEA)))
         .on_press(action)
 }
 
-/// Round close button in the settings headers (nav sidebar and detail pane).
-pub(super) fn close_small(t: Theme) -> El {
+/// Round grey close button in the settings headers.
+pub(super) fn close_small(_t: Theme) -> El {
     el()
         .key("settings-pane-close")
         .role("button")
         .label("Закрыть настройки")
         .size(30.0, 30.0)
         .radius(15.0)
-        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07))
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0A))
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
-        .press_scale(0.94)
+        .fill(Color::srgb_u8(0x3A, 0x3A, 0x3C))
+        .hover(Color::srgb_u8(0x4A, 0x4A, 0x4D))
+        .press_scale(0.92)
         .motion(motion::SNAPPY)
         .center()
-        .child(close_icon(t.text_secondary))
+        .child(close_icon(Color::srgb_u8(0xE5, 0xE5, 0xEA)))
         .on_press(|s: &mut State| s.close_settings())
 }

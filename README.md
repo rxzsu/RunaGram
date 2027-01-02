@@ -122,7 +122,7 @@ cargo build --manifest-path RunaGram\Cargo.toml --features dev-tools
 RunaGram\target\debug\runagram.exe --snap chats.png --scene chats
 ```
 
-Доступные сцены: `auth`, `chats`, `search`, `profile`, `gift`, `proxy`, `settings-list`, `settings`, `notifications`, `appearance`, `chats-settings`, `privacy`, `devices`, `data`, `stars`, `accounts`, `video`, `channel-profile`, `group-edit`, `about`, `about-update`, `about-progress`, `voice-recording`, `offline`, `proxy-down`, `voice-player`, `forum`, `attach-menu`, `poll-modal`, `checklist-modal`, `location-modal`, `contact-modal`, `new-cards`, `channel-settings`, `saved-messages`, `channel-edit`, `channel-monetization`.
+Доступные сцены: `auth`, `chats`, `search`, `profile`, `gift`, `proxy`, `settings-list`, `settings`, `settings-search`, `notifications`, `appearance`, `chats-settings`, `privacy`, `devices`, `data`, `stars`, `accounts`, `video`, `channel-profile`, `group-edit`, `about`, `about-update`, `about-progress`, `voice-recording`, `offline`, `proxy-down`, `voice-player`, `forum`, `attach-menu`, `poll-modal`, `checklist-modal`, `location-modal`, `contact-modal`, `new-cards`, `channel-settings`, `saved-messages`, `channel-edit`, `channel-monetization`.
 
 ## Диагностика памяти
 

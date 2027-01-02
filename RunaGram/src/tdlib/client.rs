@@ -3578,6 +3578,47 @@ impl TdClient {
         }));
     }
 
+    pub fn get_blocked_message_senders(&self) {
+        self.send_json(json!({
+            "@type": "getBlockedMessageSenders",
+            "@extra": "blocked_senders",
+            "block_list": { "@type": "blockListMain" },
+            "offset": 0,
+            "limit": 100
+        }));
+    }
+
+    pub fn get_connected_websites(&self) {
+        self.send_json(json!({
+            "@type": "getConnectedWebsites",
+            "@extra": "connected_websites"
+        }));
+    }
+
+    pub fn disconnect_website(&self, website_id: i64) {
+        self.send_json(json!({
+            "@type": "disconnectWebsite",
+            "@extra": "website_disconnect",
+            "website_id": website_id
+        }));
+    }
+
+    pub fn disconnect_all_websites(&self) {
+        self.send_json(json!({
+            "@type": "disconnectAllWebsites",
+            "@extra": "websites_disconnect_all"
+        }));
+    }
+
+    pub fn set_recovery_email_address(&self, password: &str, email: &str) {
+        self.send_json(json!({
+            "@type": "setRecoveryEmailAddress",
+            "@extra": "pw_state",
+            "password": password,
+            "new_recovery_email_address": email
+        }));
+    }
+
     pub fn request_qr_code_authentication(&self) {
         self.send_json(json!({
             "@type": "requestQrCodeAuthentication",

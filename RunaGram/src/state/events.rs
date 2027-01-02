@@ -2145,6 +2145,17 @@ impl State {
             TdEvent::PasswordStateLoaded(info) => {
                 self.chat.password_state = Some(info);
             }
+            TdEvent::BlockedSendersLoaded(senders) => {
+                self.settings.blocked_senders = senders;
+                self.settings.blocked_senders_loaded = true;
+            }
+            TdEvent::ConnectedWebsitesLoaded(websites) => {
+                self.settings.connected_websites = websites;
+                self.settings.connected_websites_loaded = true;
+            }
+            TdEvent::PrivacyRefresh => {
+                self.load_privacy();
+            }
             TdEvent::ProxyPingResult { proxy_id, ms } => {
                 self.chat.proxy_pings.insert(proxy_id, ms);
                 self.toast(format!("Пинг прокси: {ms} мс"));

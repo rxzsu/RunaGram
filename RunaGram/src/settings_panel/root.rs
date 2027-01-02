@@ -1,12 +1,18 @@
 use super::*;
 use super::icons::*;
 
-/// Navigation rows for the settings sidebar: icon + title, the active section
-/// highlighted with a full-width blue pill (iOS-style split view).
+/// iOS-style navigation rows: 29×29 rounded colour tiles + label, selected row
+/// with a quiet tint (no saturated pill, no glow).
 pub(super) fn nav_list(s: &State, t: Theme) -> El {
     let query = s.settings.query.text.trim().to_lowercase();
 
-    let mut list = col().key("settings-nav-list").w_full().px(8.0).pt(2.0).pb(10.0).gap(2.0);
+    let mut list = col()
+        .key("settings-nav-list")
+        .w_full()
+        .px(10.0)
+        .pt(2.0)
+        .pb(10.0)
+        .gap(1.0);
 
     // Catalog: (tab, title override, search keywords, group)
     let catalog = [
@@ -90,7 +96,7 @@ pub(super) fn nav_list(s: &State, t: Theme) -> El {
                 .child(
                     text("Ничего не найдено")
                         .font(BODY_13)
-                        .color(t.text_secondary),
+                        .color(secondary_label()),
                 ),
         );
     }
@@ -102,7 +108,7 @@ pub(super) fn nav_list(s: &State, t: Theme) -> El {
                 list = list.child(
                     el().key(format!("settings-gap-{idx}"))
                         .w_full()
-                        .h(8.0),
+                        .h(16.0),
                 );
             }
         }
@@ -112,18 +118,22 @@ pub(super) fn nav_list(s: &State, t: Theme) -> El {
 
     if query.is_empty() {
         list = list.child(
+            el().key("settings-nav-logout-gap").w_full().h(16.0),
+        );
+        list = list.child(
             row()
                 .key("settings-nav-logout")
                 .role("button")
                 .label("Выйти из аккаунта")
                 .w_full()
-                .h(40.0)
+                .h(42.0)
                 .px(10.0)
-                .mt(6.0)
-                .gap(12.0)
+                .gap(11.0)
                 .center_y()
                 .radius(10.0)
-                .hover(Color::srgba_u8(0xFF, 0x45, 0x3A, 0x16))
+                .hover(Color::srgba_u8(0xFF, 0x45, 0x3A, 0x10))
+                .press(Color::srgba_u8(0xFF, 0x45, 0x3A, 0x1A))
+                .motion(motion::SNAPPY)
                 .on_press(|s: &mut State| {
                     s.settings.tab = SettingsTab::Account;
                     s.request_confirm(SettingsConfirm::Logout);
@@ -131,8 +141,8 @@ pub(super) fn nav_list(s: &State, t: Theme) -> El {
                 .child(logout_icon(Color::srgb_u8(0xFF, 0x69, 0x60)))
                 .child(
                     text(s.i18n.tr("lng_settings_logout", "Выйти из аккаунта"))
-                        .font(TextStyle::new(13.5, 500.0))
-                        .color(Color::srgb_u8(0xFF, 0x69, 0x60)),
+                        .font(TextStyle::new(14.0, 400.0))
+                        .color(Color::srgb_u8(0xFF, 0x45, 0x3A)),
                 ),
         );
     }
@@ -178,51 +188,45 @@ fn row_hint(tab: SettingsTab, s: &State) -> String {
 }
 
 fn nav_row(tab: SettingsTab, title: &str, hint: String, s: &State, t: Theme) -> El {
-    // `Root` is navigation-only and renders as Account in the detail pane.
     let active = if s.settings.tab == SettingsTab::Root {
         SettingsTab::Account
     } else {
         s.settings.tab
     };
     let selected = active == tab;
-    let (icon_color, label_color) = if selected {
-        (Color::WHITE, Color::WHITE)
-    } else {
-        (Color::srgb_u8(0xB6, 0xBF, 0xCE), t.text)
-    };
     let mut r = row()
         .key(format!("settings-nav-item-{}", tab.key()))
         .role("button")
         .label(title)
         .w_full()
-        .h(40.0)
+        .h(42.0)
         .px(10.0)
-        .gap(12.0)
+        .gap(11.0)
         .center_y()
         .radius(10.0)
         .continuous_corners()
         .motion(motion::SNAPPY);
     r = if selected {
-        r.fill(tg_blue())
-            .shadow(4.0, 12.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x30))
+        r.fill(Color::srgb_u8(0x1C, 0x1C, 0x1E))
+            .border(0.5, hairline())
             .press_scale(0.98)
     } else {
         r.hover(hover_bg()).press(press_bg())
     };
     r = r
         .on_press(move |s: &mut State| s.select_settings_tab(tab))
-        .child(tab_icon(tab, icon_color))
-        .child(text(title.to_string()).font(LABEL_14).color(label_color))
+        .child(tab_icon(tab, icon_color()))
+        .child(
+            text(title.to_string())
+                .font(TextStyle::new(14.0, 500.0))
+                .color(t.text),
+        )
         .child(el().grow(1.0));
     if !hint.is_empty() {
         r = r.child(
             text(hint)
                 .font(SMALL_12)
-                .color(if selected {
-                    Color::WHITE.alpha(0.75)
-                } else {
-                    t.text_secondary
-                }),
+                .color(secondary_label()),
         );
     }
     r

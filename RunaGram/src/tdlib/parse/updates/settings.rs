@@ -342,8 +342,93 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 });
             }
         }
+        Some("messageSenders") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("blocked_senders") {
+                let mut senders = Vec::new();
+                if let Some(arr) = val.get("senders").and_then(|v| v.as_array()) {
+                    for item in arr {
+                        let ty = item.get("@type").and_then(|v| v.as_str());
+                        let (is_user, id) = match ty {
+                            Some("messageSenderUser") => (
+                                true,
+                                item.get("user_id").and_then(|v| v.as_i64()).unwrap_or(0),
+                            ),
+                            Some("messageSenderChat") => (
+                                false,
+                                item.get("chat_id").and_then(|v| v.as_i64()).unwrap_or(0),
+                            ),
+                            _ => continue,
+                        };
+                        if id != 0 {
+                            senders.push(BlockedSenderInfo { is_user, id });
+                        }
+                    }
+                }
+                events.push(TdEvent::BlockedSendersLoaded(senders));
+            }
+        }
+        Some("connectedWebsites") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("connected_websites") {
+                let mut websites = Vec::new();
+                if let Some(arr) = val.get("websites").and_then(|v| v.as_array()) {
+                    for w in arr {
+                        let Some(id) = w.get("id").and_then(|v| v.as_i64()) else {
+                            continue;
+                        };
+                        websites.push(ConnectedWebsiteInfo {
+                            id,
+                            domain: w
+                                .get("domain_name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            browser: w
+                                .get("browser")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            platform: w
+                                .get("platform")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            ip_address: w
+                                .get("ip_address")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            location: w
+                                .get("location")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            log_in_date: w
+                                .get("log_in_date")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0) as i32,
+                            last_active_date: w
+                                .get("last_active_date")
+                                .and_then(|v| v.as_i64())
+                                .unwrap_or(0) as i32,
+                        });
+                    }
+                }
+                events.push(TdEvent::ConnectedWebsitesLoaded(websites));
+            }
+        }
         Some("ok") => {
             let extra = val.get("@extra").and_then(|v| v.as_str());
+            if matches!(extra, Some("website_disconnect" | "websites_disconnect_all")) {
+                events.push(TdEvent::ChatSettingsStatus(
+                    if extra == Some("websites_disconnect_all") {
+                        "Все сайты отключены"
+                    } else {
+                        "Сайт отключён"
+                    }
+                    .into(),
+                ));
+                events.push(TdEvent::PrivacyRefresh);
+            }
             if let Some(rest) = extra.and_then(|e| e.strip_prefix("attach_add:"))
                 && let Some((b_s, c_s)) = rest.split_once(':')
                 && let (Ok(bot_user_id), Ok(chat_id)) = (b_s.parse::<i64>(), c_s.parse::<i64>())

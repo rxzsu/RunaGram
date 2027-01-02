@@ -6,6 +6,7 @@
 /data/
 *.png
 !logo.png
+!icon-256.png
 tdlib.config.json
 tdlib_data/
 tdlib_data_acc*/

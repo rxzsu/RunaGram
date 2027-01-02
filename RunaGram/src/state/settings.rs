@@ -190,6 +190,8 @@ impl State {
         self.settings.read_date_loaded = false;
         self.settings.new_chats_loaded = false;
         self.settings.account_ttl_loaded = false;
+        self.settings.blocked_senders_loaded = false;
+        self.settings.connected_websites_loaded = false;
         if let Some(td) = &self.td {
             for kind in PrivacyKind::ALL {
                 td.get_privacy_rules(kind);
@@ -197,7 +199,62 @@ impl State {
             td.get_read_date_privacy();
             td.get_new_chat_privacy();
             td.get_account_ttl();
+            td.get_password_state();
+            td.get_blocked_message_senders();
+            td.get_connected_websites();
         }
+    }
+
+    pub fn disconnect_website(&mut self, website_id: i64) {
+        if let Some(td) = &self.td {
+            td.disconnect_website(website_id);
+        }
+        self.settings.status = "Отключение сайта…".into();
+    }
+
+    pub fn disconnect_all_websites(&mut self) {
+        if let Some(td) = &self.td {
+            td.disconnect_all_websites();
+        }
+        self.settings.status = "Отключение сайтов…".into();
+    }
+
+    pub fn set_recovery_email(&mut self) {
+        let password = self.settings.email_password_input.text.trim().to_string();
+        let email = self.settings.email_address_input.text.trim().to_string();
+        if !email.contains('@') {
+            self.settings.status = "Укажите корректный адрес почты".into();
+            return;
+        }
+        if let Some(td) = &self.td {
+            td.set_recovery_email_address(&password, &email);
+        }
+        self.settings.email_editor_open = false;
+        self.settings.email_password_input = TextEdit::new("");
+        self.settings.email_address_input = TextEdit::new("");
+        self.settings.status = "Сохранение почты…".into();
+    }
+
+    pub fn apply_2fa_password(&mut self) {
+        let old = self.settings.pw_old_input.text.trim().to_string();
+        let new = self.settings.pw_new_input.text.trim().to_string();
+        let hint = self.settings.pw_hint_input.text.trim().to_string();
+        if !new.is_empty() && new.len() < 6 {
+            self.settings.status = "Пароль должен быть не короче 6 символов".into();
+            return;
+        }
+        if let Some(td) = &self.td {
+            td.set_password(&old, &new, &hint);
+        }
+        self.settings.pw_editor_open = false;
+        self.settings.pw_old_input = TextEdit::new("");
+        self.settings.pw_new_input = TextEdit::new("");
+        self.settings.pw_hint_input = TextEdit::new("");
+        self.settings.status = if new.is_empty() {
+            "Отключение пароля…".into()
+        } else {
+            "Установка пароля…".into()
+        };
     }
 
     pub fn load_devices(&mut self) {

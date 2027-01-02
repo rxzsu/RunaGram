@@ -629,6 +629,25 @@ pub struct PasswordStateInfo {
     pub has_password: bool,
     pub password_hint: String,
     pub has_recovery_email: bool,
+    pub login_email_pattern: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct BlockedSenderInfo {
+    pub is_user: bool,
+    pub id: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ConnectedWebsiteInfo {
+    pub id: i64,
+    pub domain: String,
+    pub browser: String,
+    pub platform: String,
+    pub ip_address: String,
+    pub location: String,
+    pub log_in_date: i32,
+    pub last_active_date: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -1729,6 +1748,9 @@ pub enum TdEvent {
         chat_ids: Vec<i64>,
     },
     PasswordStateLoaded(PasswordStateInfo),
+    BlockedSendersLoaded(Vec<BlockedSenderInfo>),
+    ConnectedWebsitesLoaded(Vec<ConnectedWebsiteInfo>),
+    PrivacyRefresh,
     ProxyPingResult {
         proxy_id: i32,
         ms: i32,
@@ -1881,10 +1903,14 @@ pub enum PrivacyKind {
     AllowCalls,
     AllowPeerToPeerCalls,
     AllowFindingByPhoneNumber,
+    ShowProfileAudio,
+    AllowPrivateVoiceAndVideoNoteMessages,
+    AutosaveGifts,
+    AllowUnpaidMessages,
 }
 
 impl PrivacyKind {
-    pub const ALL: [PrivacyKind; 10] = [
+    pub const ALL: [PrivacyKind; 14] = [
         PrivacyKind::ShowStatus,
         PrivacyKind::ShowProfilePhoto,
         PrivacyKind::ShowLinkInForwarded,
@@ -1895,6 +1921,10 @@ impl PrivacyKind {
         PrivacyKind::AllowCalls,
         PrivacyKind::AllowPeerToPeerCalls,
         PrivacyKind::AllowFindingByPhoneNumber,
+        PrivacyKind::ShowProfileAudio,
+        PrivacyKind::AllowPrivateVoiceAndVideoNoteMessages,
+        PrivacyKind::AutosaveGifts,
+        PrivacyKind::AllowUnpaidMessages,
     ];
 
     pub fn key(self) -> &'static str {
@@ -1909,6 +1939,10 @@ impl PrivacyKind {
             PrivacyKind::AllowCalls => "allow_calls",
             PrivacyKind::AllowPeerToPeerCalls => "allow_p2p",
             PrivacyKind::AllowFindingByPhoneNumber => "finding_by_phone",
+            PrivacyKind::ShowProfileAudio => "show_audio",
+            PrivacyKind::AllowPrivateVoiceAndVideoNoteMessages => "allow_voice_messages",
+            PrivacyKind::AutosaveGifts => "autosave_gifts",
+            PrivacyKind::AllowUnpaidMessages => "allow_unpaid_messages",
         }
     }
 
@@ -1928,6 +1962,10 @@ impl PrivacyKind {
             PrivacyKind::AllowCalls => "userPrivacySettingAllowCalls",
             PrivacyKind::AllowPeerToPeerCalls => "userPrivacySettingAllowPeerToPeerCalls",
             PrivacyKind::AllowFindingByPhoneNumber => "userPrivacySettingAllowFindingByPhoneNumber",
+            PrivacyKind::ShowProfileAudio => "userPrivacySettingShowProfileAudio",
+            PrivacyKind::AllowPrivateVoiceAndVideoNoteMessages => "userPrivacySettingAllowPrivateVoiceAndVideoNoteMessages",
+            PrivacyKind::AutosaveGifts => "userPrivacySettingAutosaveGifts",
+            PrivacyKind::AllowUnpaidMessages => "userPrivacySettingAllowUnpaidMessages",
         }
     }
 
@@ -1947,6 +1985,10 @@ impl PrivacyKind {
             PrivacyKind::AllowCalls => "Звонки",
             PrivacyKind::AllowPeerToPeerCalls => "P2P-звонки",
             PrivacyKind::AllowFindingByPhoneNumber => "Поиск по номеру",
+            PrivacyKind::ShowProfileAudio => "Аудио профиля",
+            PrivacyKind::AllowPrivateVoiceAndVideoNoteMessages => "Голосовые и видеосообщения",
+            PrivacyKind::AutosaveGifts => "Автосохранение подарков",
+            PrivacyKind::AllowUnpaidMessages => "Сообщения без оплаты",
         }
     }
 

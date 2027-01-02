@@ -5,24 +5,23 @@ use crate::tdlib::{
 };
 use rune::tok::{self, Theme, motion};
 use rune::{
-    Color, El, FileDialogOptions, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit, TextStyle,
-    Transition, Tx, col, el, row, text, text_input,
+    BackdropBlur, Color, El, FileDialogOptions, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit,
+    TextStyle, Transition, Tx, col, el, row, text, text_input,
 };
-use std::f32::consts::PI;
 
-/// Width of the iOS-style settings navigation sidebar.
-pub(super) const NAV_W: f32 = 240.0;
+/// Width of the iOS-style navigation sidebar.
+pub(super) const NAV_W: f32 = 250.0;
 
-const TITLE_17: TextStyle = TextStyle::new(17.0, 600.0);
+const TITLE_28: TextStyle = TextStyle::new(28.0, 700.0);
 const LABEL_14: TextStyle = TextStyle::new(14.0, 500.0);
 const BODY_13: TextStyle = TextStyle::new(13.0, 400.0);
 const SMALL_12: TextStyle = TextStyle::new(12.0, 400.0);
 const BTN_13: TextStyle = TextStyle::new(13.0, 600.0);
 
-
 mod widgets;
 mod icons;
 mod root;
+mod search;
 mod account;
 mod appearance;
 mod chats;
@@ -37,6 +36,7 @@ mod about;
 use self::widgets::*;
 use self::icons::search_icon;
 use self::root::nav_list;
+use self::search::search_results;
 use self::account::account_detail;
 use self::appearance::appearance_detail;
 use self::chats::chats_detail;
@@ -48,14 +48,17 @@ use self::stars::stars_detail;
 use self::proxy::proxy_detail;
 use self::about::about_detail;
 
-/// Left navigation sidebar of the settings split view (icon rows, blue selected pill).
+/// Left navigation sidebar of the settings split view (iPadOS Settings style).
 pub fn settings_pane(s: &State, t: Theme) -> El {
     col()
         .key("settings-nav")
         .w(NAV_W)
         .h_full()
         .min_h(0.0)
-        .linear_gradient(PI, [(0.0, pane_top()), (1.0, pane_bg())])
+        .fill(Color::srgba_u8(0x0C, 0x0C, 0x0E, 0xF2))
+        .backdrop_blur(BackdropBlur::new(18.0))
+        .border_sides([0.0, 1.0, 0.0, 0.0], hairline())
+        .clip_rounded(0.0)
         .transition(Transition::opacity())
         .motion(motion::SNAPPY)
         .child(nav_body(s, t))
@@ -70,35 +73,36 @@ pub fn settings_detail_pane(s: &State, t: Theme) -> El {
 fn nav_body(s: &State, t: Theme) -> El {
     let header = row()
         .w_full()
-        .h(56.0)
-        .px(14.0)
+        .pt(12.0)
+        .px(18.0)
+        .pb(6.0)
         .center_y()
         .justify_between()
         .child(
             text(s.i18n.tr("lng_menu_settings", "Настройки"))
-                .font(TITLE_17)
+                .font(TITLE_28)
                 .color(t.text),
         )
         .child(close_small(t));
 
-    let search = row().w_full().px(10.0).pb(8.0).child(
+    let search = row().w_full().px(16.0).pb(10.0).child(
         row()
             .w_full()
             .h(36.0)
-            .px(12.0)
-            .gap(6.0)
+            .px(10.0)
+            .gap(7.0)
             .center_y()
-            .radius(18.0)
+            .radius(10.0)
             .continuous_corners()
             .fill(input_bg())
-            .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
-            .child(search_icon(t.text_secondary))
+            .border(0.5, hairline())
+            .child(search_icon(Color::srgb_u8(0x8E, 0x8E, 0x93)))
             .child(
-                text_input(&s.settings.query, TextStyle::new(13.0, 400.0))
+                text_input(&s.settings.query, TextStyle::new(14.0, 400.0))
                     .selection_style(crate::state::selection_style())
                     .key("settings-search")
                     .label("Поиск настроек")
-                    .placeholder(s.i18n.tr("lng_dlg_filter", "Поиск настроек…"), t.text_secondary)
+                    .placeholder(s.i18n.tr("lng_dlg_filter", "Поиск"), secondary_label())
                     .color(t.text)
                     .grow(1.0)
                     .h(34.0)
@@ -132,14 +136,13 @@ fn nav_body(s: &State, t: Theme) -> El {
                 .key("settings-nav-footer")
                 .w_full()
                 .h(30.0)
-                .px(14.0)
+                .px(18.0)
                 .center_y()
-                .fill(pane_bg())
                 .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
                 .child(
                     text(concat!("RunaGram ", env!("CARGO_PKG_VERSION")))
                         .font(TextStyle::new(11.0, 400.0))
-                        .color(t.text_secondary),
+                        .color(Color::srgb_u8(0x6E, 0x6E, 0x73)),
                 ),
         )
 }
@@ -161,12 +164,13 @@ pub fn settings_modal(s: &State) -> El {
             row()
                 .w(780.0)
                 .h(560.0)
-                .radius(22.0)
+                .radius(18.0)
                 .continuous_corners()
-                .fill(pane_bg())
-                .border_gradient(1.0, card_top_border(), card_bottom_border())
-                .shadow(16.0, 40.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x60))
-                .clip_rounded(22.0)
+                .fill(Color::srgba_u8(0x0A, 0x0A, 0x0C, 0xF4))
+                .backdrop_blur(BackdropBlur::new(24.0))
+                .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x10))
+                .shadow(18.0, 44.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x70))
+                .clip_rounded(18.0)
                 .on_press(|_: &mut State| {})
                 .child(
                     col()
@@ -174,7 +178,6 @@ pub fn settings_modal(s: &State) -> El {
                         .w(NAV_W)
                         .h_full()
                         .min_h(0.0)
-                        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x03))
                         .border_sides([0.0, 1.0, 0.0, 0.0], hairline())
                         .child(nav_body(s, t)),
                 )
@@ -182,7 +185,8 @@ pub fn settings_modal(s: &State) -> El {
         )
 }
 
-/// The selected section's detail: header with the section title, scrollable content.
+/// The selected section's detail: large iOS title, grouped scrollable content
+/// with a soft blur crossfade when switching sections.
 fn detail_pane(s: &State, t: Theme, key: &str) -> El {
     // `Root` is navigation-only; the detail pane always shows a real section.
     let tab = if s.settings.tab == SettingsTab::Root {
@@ -190,33 +194,37 @@ fn detail_pane(s: &State, t: Theme, key: &str) -> El {
     } else {
         s.settings.tab
     };
+    let q = s.settings.query.text.trim().to_lowercase();
+    let searching = !q.is_empty();
     col()
         .key(key.to_string())
         .w_full()
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .fill(t.bg)
+        .fill(Color::srgb_u8(0x00, 0x00, 0x00))
+        .clip_rounded(0.0)
         .child(
             row()
                 .key("settings-detail-header")
                 .w_full()
-                .h(56.0)
-                .px(16.0)
+                .pt(12.0)
+                .px(18.0)
+                .pb(10.0)
                 .center_y()
-                .child(el().w(30.0))
+                .justify_between()
                 .child(
-                    el()
-                        .grow(1.0)
-                        .center()
-                        .child(text(tab.label()).font(TITLE_17).color(t.text)),
+                    text(if searching { "Поиск" } else { tab.label() })
+                        .font(TITLE_28)
+                        .color(t.text)
+                        .truncate(),
                 )
                 .child(close_small(t)),
         )
         .child(
             el().key("settings-detail-divider")
                 .w_full()
-                .h(1.0)
+                .h(0.5)
                 .fill(hairline()),
         )
         .child(
@@ -231,26 +239,38 @@ fn detail_pane(s: &State, t: Theme, key: &str) -> El {
                         .key("settings-detail-center")
                         .w_full()
                         .justify_center()
-                        .px(24.0)
+                        .px(20.0)
                         .child(
                             col()
-                                .key(format!("settings-detail-{}", tab.key()))
+                                .key(format!(
+                                    "settings-detail-{}{}",
+                                    if searching { "search-" } else { "" },
+                                    tab.key()
+                                ))
                                 .w_full()
-                                .max_w(640.0)
+                                .max_w(620.0)
                                 .items_start()
-                                .pt(14.0)
-                                .pb(20.0)
-                                .gap(14.0)
-                                .transition(Transition::opacity())
+                                .pt(16.0)
+                                .pb(28.0)
+                                .gap(12.0)
+                                .transition(Transition::blur_replace())
                                 .motion(motion::SNAPPY)
-                                .child(
-                                    text(tab_intro(tab))
-                                        .font(TextStyle::new(13.5, 400.0))
-                                        .color(t.text_secondary)
+                                .child(if searching {
+                                    search_results(&q, t)
+                                } else {
+                                    col()
                                         .w_full()
-                                        .wrap(),
-                                )
-                                .child(detail_content(s, tab, t)),
+                                        .gap(12.0)
+                                        .child(
+                                            text(tab_intro(tab))
+                                                .font(TextStyle::new(13.0, 400.0))
+                                                .color(secondary_label())
+                                                .w_full()
+                                                .wrap()
+                                                .ml(16.0),
+                                        )
+                                        .child(detail_content(s, tab, t))
+                                }),
                         ),
                 ),
         )
@@ -271,7 +291,7 @@ fn detail_content(s: &State, tab: SettingsTab, t: Theme) -> El {
     }
 }
 
-/// Short grey intro paragraph at the top of each section (reference-style lead text).
+/// Short grey caption at the top of each section.
 fn tab_intro(tab: SettingsTab) -> &'static str {
     match tab {
         SettingsTab::Account => "Имя, фото профиля и имя пользователя. Эти данные видят собеседники.",

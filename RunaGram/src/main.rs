@@ -546,6 +546,8 @@ fn install_rune_labels() {
 fn main() {
     updater::cleanup_old_binary();
     install_rune_labels();
+    // Taskbar / Alt+Tab / titlebar icon for the frameless window (256 px PNG from logo.png).
+    let _ = rune::set_app_icon(include_bytes!("../icon-256.png").to_vec());
     let _ = rune_notify::register(&rune_notify::Identity::new("rxzsu.RunaGram", "RunaGram"));
     crate::log::td(format!("rune webm_available={}", rune::webm_available()));
     rune_notify::on_click(|click| {
