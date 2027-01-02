@@ -2857,6 +2857,211 @@ impl TdClient {
         }));
     }
 
+    pub fn get_chat_folder(&self, folder_id: i32) {
+        self.send_json(json!({
+            "@type": "getChatFolder",
+            "chat_folder_id": folder_id,
+            "@extra": format!("folder_get:{folder_id}")
+        }));
+    }
+
+    pub fn edit_chat_folder(&self, f: &ChatFolderEdit) {
+        self.send_json(json!({
+            "@type": "editChatFolder",
+            "chat_folder_id": f.id,
+            "@extra": "folder_edit",
+            "folder": {
+                "@type": "chatFolder",
+                "name": {
+                    "@type": "chatFolderName",
+                    "text": {
+                        "@type": "formattedText",
+                        "text": f.title.trim(),
+                        "entities": []
+                    },
+                    "animate_custom_emoji": true
+                },
+                "icon": { "@type": "chatFolderIcon", "name": "" },
+                "color_id": -1,
+                "is_shareable": f.is_shareable,
+                "pinned_chat_ids": f.pinned_chat_ids,
+                "included_chat_ids": f.included_chat_ids,
+                "excluded_chat_ids": f.excluded_chat_ids,
+                "exclude_muted": f.exclude_muted,
+                "exclude_read": f.exclude_read,
+                "exclude_archived": f.exclude_archived,
+                "include_contacts": f.include_contacts,
+                "include_non_contacts": f.include_non_contacts,
+                "include_bots": f.include_bots,
+                "include_groups": f.include_groups,
+                "include_channels": f.include_channels
+            }
+        }));
+    }
+
+    pub fn reorder_chat_folders(&self, ids: &[i32]) {
+        self.send_json(json!({
+            "@type": "reorderChatFolders",
+            "chat_folder_ids": ids,
+            "main_chat_list_position": 0,
+            "@extra": "folder_reorder"
+        }));
+    }
+
+    pub fn get_chat_folder_invite_links(&self, folder_id: i32) {
+        self.send_json(json!({
+            "@type": "getChatFolderInviteLinks",
+            "chat_folder_id": folder_id,
+            "@extra": format!("folder_links:{folder_id}")
+        }));
+    }
+
+    pub fn create_chat_folder_invite_link(&self, folder_id: i32, name: &str, chat_ids: &[i64]) {
+        self.send_json(json!({
+            "@type": "createChatFolderInviteLink",
+            "chat_folder_id": folder_id,
+            "name": name,
+            "chat_ids": chat_ids,
+            "@extra": format!("folder_link_new:{folder_id}")
+        }));
+    }
+
+    pub fn set_message_sender_blocked(&self, is_user: bool, id: i64, blocked: bool) {
+        let sender = if is_user {
+            json!({ "@type": "messageSenderUser", "user_id": id })
+        } else {
+            json!({ "@type": "messageSenderChat", "chat_id": id })
+        };
+        let block_list = if blocked {
+            json!({ "@type": "blockListMain" })
+        } else {
+            serde_json::Value::Null
+        };
+        self.send_json(json!({
+            "@type": "setMessageSenderBlockList",
+            "sender_id": sender,
+            "block_list": block_list,
+            "@extra": "block_list_set"
+        }));
+    }
+
+    pub fn set_privacy_rules_with_exceptions(
+        &self,
+        kind: PrivacyKind,
+        mode: PrivacyMode,
+        exc: &PrivacyExceptions,
+    ) {
+        let mut rules: Vec<serde_json::Value> = Vec::new();
+        if exc.allow_premium {
+            rules.push(json!({ "@type": "userPrivacySettingRuleAllowPremiumUsers" }));
+        }
+        if exc.allow_bots {
+            rules.push(json!({ "@type": "userPrivacySettingRuleAllowBots" }));
+        }
+        if !exc.allow_users.is_empty() {
+            rules.push(json!({
+                "@type": "userPrivacySettingRuleAllowUsers",
+                "user_ids": exc.allow_users
+            }));
+        }
+        if !exc.restrict_users.is_empty() {
+            rules.push(json!({
+                "@type": "userPrivacySettingRuleRestrictUsers",
+                "user_ids": exc.restrict_users
+            }));
+        }
+        if !exc.allow_chats.is_empty() {
+            rules.push(json!({
+                "@type": "userPrivacySettingRuleAllowChatMembers",
+                "chat_ids": exc.allow_chats
+            }));
+        }
+        if !exc.restrict_chats.is_empty() {
+            rules.push(json!({
+                "@type": "userPrivacySettingRuleRestrictChatMembers",
+                "chat_ids": exc.restrict_chats
+            }));
+        }
+        match mode {
+            PrivacyMode::Everyone => {
+                rules.push(json!({ "@type": "userPrivacySettingRuleAllowAll" }));
+            }
+            PrivacyMode::Contacts => {
+                rules.push(json!({ "@type": "userPrivacySettingRuleAllowContacts" }));
+                rules.push(json!({ "@type": "userPrivacySettingRuleRestrictAll" }));
+            }
+            PrivacyMode::Nobody => {
+                rules.push(json!({ "@type": "userPrivacySettingRuleRestrictAll" }));
+            }
+            PrivacyMode::Custom => {
+                rules.push(json!({ "@type": "userPrivacySettingRuleRestrictAll" }));
+            }
+        }
+        self.send_json(json!({
+            "@type": "setUserPrivacySettingRules",
+            "setting": { "@type": kind.td_type() },
+            "rules": {
+                "@type": "userPrivacySettingRules",
+                "rules": rules
+            },
+            "@extra": format!("privacy_set:{}", kind.key())
+        }));
+    }
+
+    pub fn set_default_background_remote(
+        &self,
+        background_id: i64,
+        fill_rgb: Option<u32>,
+        is_dark: bool,
+    ) {
+        let bg_type = if let Some(rgb) = fill_rgb {
+            json!({
+                "@type": "backgroundTypeFill",
+                "fill": { "@type": "backgroundFillSolid", "color": rgb }
+            })
+        } else {
+            json!({
+                "@type": "backgroundTypeWallpaper",
+                "is_blurred": false,
+                "is_moving": false
+            })
+        };
+        self.send_json(json!({
+            "@type": "setDefaultBackground",
+            "background": {
+                "@type": "inputBackgroundRemote",
+                "background_id": background_id
+            },
+            "type": bg_type,
+            "for_dark_theme": is_dark,
+            "@extra": "bg_default_set"
+        }));
+    }
+
+    pub fn toggle_username_is_active(&self, username: &str, is_active: bool) {
+        self.send_json(json!({
+            "@type": "toggleUsernameIsActive",
+            "username": username,
+            "is_active": is_active,
+            "@extra": "uname_toggle"
+        }));
+    }
+
+    pub fn reorder_active_usernames(&self, usernames: &[String]) {
+        self.send_json(json!({
+            "@type": "reorderActiveUsernames",
+            "usernames": usernames,
+            "@extra": "uname_reorder"
+        }));
+    }
+
+    pub fn get_business_chat_links(&self) {
+        self.send_json(json!({
+            "@type": "getBusinessChatLinks",
+            "@extra": "biz_links"
+        }));
+    }
+
     pub fn get_available_gifts(&self) {
         self.send_json(json!({
             "@type": "getAvailableGifts",

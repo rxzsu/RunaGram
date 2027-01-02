@@ -103,20 +103,83 @@ pub(super) fn chats_detail(s: &State, t: Theme) -> El {
 }
 
 fn folders_manager_card(s: &State, t: Theme) -> El {
+    let total = s.sidebar.folders.len();
     let mut rows = col().w_full().gap(4.0);
-    for f in &s.sidebar.folders {
+    for (idx, f) in s.sidebar.folders.iter().enumerate() {
         let fid = f.id;
+        let fname = f.title.clone();
         rows = rows.child(
             row()
                 .key(format!("folder-manage-{fid}"))
                 .w_full()
-                .h(34.0)
+                .h(36.0)
                 .px(8.0)
+                .gap(4.0)
                 .radius(8.0)
                 .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x05))
-                .justify_between()
                 .center_y()
-                .child(text(f.title.clone()).font(BODY_13).color(t.text).truncate())
+                .child(
+                    text(f.title.clone())
+                        .font(BODY_13)
+                        .color(t.text)
+                        .truncate()
+                        .grow(1.0),
+                )
+                .child(
+                    el().key(format!("folder-up-{fid}"))
+                        .role("button")
+                        .label("Вверх")
+                        .size(24.0, 24.0)
+                        .radius(8.0)
+                        .hover(hover_bg())
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if idx > 0 {
+                                s.move_folder(fid, -1);
+                            }
+                        })
+                        .child(
+                            text("↑")
+                                .font(SMALL_12)
+                                .color(if idx > 0 { t.text } else { Color::srgb_u8(0x48, 0x48, 0x4A) }),
+                        ),
+                )
+                .child(
+                    el().key(format!("folder-down-{fid}"))
+                        .role("button")
+                        .label("Вниз")
+                        .size(24.0, 24.0)
+                        .radius(8.0)
+                        .hover(hover_bg())
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if idx + 1 < total {
+                                s.move_folder(fid, 1);
+                            }
+                        })
+                        .child(
+                            text("↓")
+                                .font(SMALL_12)
+                                .color(if idx + 1 < total {
+                                    t.text
+                                } else {
+                                    Color::srgb_u8(0x48, 0x48, 0x4A)
+                                }),
+                        ),
+                )
+                .child(
+                    el().key(format!("folder-edit-{fid}"))
+                        .role("button")
+                        .label(format!("Изменить папку {fname}"))
+                        .h(24.0)
+                        .px(8.0)
+                        .radius(8.0)
+                        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x08))
+                        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+                        .center()
+                        .on_press(move |s: &mut State| s.open_folder_editor(fid))
+                        .child(text("Изм.").font(TextStyle::new(11.0, 600.0)).color(t.text)),
+                )
                 .child(
                     el().key(format!("folder-del-{fid}"))
                         .role("button")
@@ -143,54 +206,146 @@ fn folders_manager_card(s: &State, t: Theme) -> El {
                 ),
         );
     }
-    glass_card()
-        .padding(14.0)
-        .gap(8.0)
-        .child(rows)
-        .child(
+
+    let mut card = glass_card().padding(14.0).gap(10.0).child(rows);
+
+    if let Some(edit) = &s.settings.folder_edit {
+        let fid = edit.id;
+        let links = s.settings.folder_links.get(&fid);
+        let mut editor = col()
+            .w_full()
+            .gap(8.0)
+            .pt(6.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+            .child(
+                text(format!("Редактирование: {}", edit.title))
+                    .font(TextStyle::new(13.0, 600.0))
+                    .color(t.text),
+            )
+            .child(
+                text_input(&s.settings.folder_edit_name, BODY_13)
+                    .selection_style(crate::state::selection_style())
+                    .key("folder-edit-name")
+                    .label("Название папки")
+                    .placeholder("Название папки", t.text_secondary)
+                    .color(t.text)
+                    .w_full()
+                    .h(36.0)
+                    .px(10.0)
+                    .radius(9.0)
+                    .fill(input_bg())
+                    .border(0.5, hairline())
+                    .on_edit(|s: &mut State| &mut s.settings.folder_edit_name),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .gap(6.0)
+                    .flex_wrap()
+                    .child(chip_toggle("fe-contacts", "Контакты", edit.include_contacts, |s: &mut State| {
+                        if let Some(e) = s.settings.folder_edit.as_mut() { e.include_contacts ^= true; }
+                    }))
+                    .child(chip_toggle("fe-noncontacts", "Не контакты", edit.include_non_contacts, |s: &mut State| {
+                        if let Some(e) = s.settings.folder_edit.as_mut() { e.include_non_contacts ^= true; }
+                    }))
+                    .child(chip_toggle("fe-groups", "Группы", edit.include_groups, |s: &mut State| {
+                        if let Some(e) = s.settings.folder_edit.as_mut() { e.include_groups ^= true; }
+                    }))
+                    .child(chip_toggle("fe-channels", "Каналы", edit.include_channels, |s: &mut State| {
+                        if let Some(e) = s.settings.folder_edit.as_mut() { e.include_channels ^= true; }
+                    }))
+                    .child(chip_toggle("fe-bots", "Боты", edit.include_bots, |s: &mut State| {
+                        if let Some(e) = s.settings.folder_edit.as_mut() { e.include_bots ^= true; }
+                    }))
+                    .child(chip_toggle("fe-exmuted", "Без беззвуч.", edit.exclude_muted, |s: &mut State| {
+                        if let Some(e) = s.settings.folder_edit.as_mut() { e.exclude_muted ^= true; }
+                    }))
+                    .child(chip_toggle("fe-exread", "Без прочит.", edit.exclude_read, |s: &mut State| {
+                        if let Some(e) = s.settings.folder_edit.as_mut() { e.exclude_read ^= true; }
+                    }))
+                    .child(chip_toggle("fe-exarch", "Без архива", edit.exclude_archived, |s: &mut State| {
+                        if let Some(e) = s.settings.folder_edit.as_mut() { e.exclude_archived ^= true; }
+                    })),
+            );
+        if let Some(list) = links
+            && !list.is_empty()
+        {
+            let mut lcol = col().w_full().gap(4.0);
+            for l in list.iter().take(4) {
+                let url = l.invite_link.clone();
+                lcol = lcol.child(
+                    row()
+                        .w_full()
+                        .gap(6.0)
+                        .center_y()
+                        .child(text(url.clone()).font(SMALL_12).color(tg_blue()).truncate().grow(1.0)),
+                );
+            }
+            editor = editor.child(lcol);
+        }
+        let link_name = edit.title.clone();
+        editor = editor.child(
             row()
                 .w_full()
                 .gap(6.0)
-                .child(
-                    text_input(&s.settings.new_folder_name, BODY_13)
-                        .selection_style(crate::state::selection_style())
-                        .key("folder-new-input")
-                        .label("Название новой папки")
-                        .placeholder("Новая папка…", t.text_secondary)
-                        .color(t.text)
-                        .grow(1.0)
-                        .h(34.0)
-                        .px(10.0)
-                        .radius(9.0)
-                        .fill(input_bg())
-                        .on_edit(|s: &mut State| &mut s.settings.new_folder_name),
-                )
-                .child(
-                    el().key("folder-new-btn")
-                        .role("button")
-                        .label("Создать папку")
-                        .px(12.0)
-                        .h(34.0)
-                        .radius(9.0)
-                        .fill(tg_blue())
-                        .press_scale(0.95)
-                        .motion(motion::SNAPPY)
-                        .center()
-                        .on_press(|s: &mut State| {
-                            let name = s.settings.new_folder_name.text.trim().to_string();
-                            if name.is_empty() {
-                                s.settings.status = "Введите название папки".into();
-                                return;
-                            }
-                            if let Some(td) = &s.td {
-                                td.create_chat_folder(&name, true, true);
-                            }
-                            s.settings.new_folder_name = TextEdit::new("");
-                            s.settings.status = format!("Папка «{name}» создана");
-                        })
-                        .child(text("Создать").font(SMALL_12).color(Color::WHITE)),
-                ),
-        )
+                .child(secondary_btn("folder-invite-create", "Ссылка-приглашение", move |s: &mut State| {
+                    s.create_folder_invite_link(fid, link_name.clone());
+                }))
+                .child(secondary_btn("folder-edit-cancel", "Отмена", |s: &mut State| {
+                    s.settings.folder_edit = None;
+                }))
+                .child(primary_btn("folder-edit-save", "Сохранить", |s: &mut State| {
+                    s.save_folder_edit();
+                })),
+        );
+        card = card.child(editor);
+    }
+
+    card.child(
+        row()
+            .w_full()
+            .gap(6.0)
+            .child(
+                text_input(&s.settings.new_folder_name, BODY_13)
+                    .selection_style(crate::state::selection_style())
+                    .key("folder-new-input")
+                    .label("Название новой папки")
+                    .placeholder("Новая папка…", t.text_secondary)
+                    .color(t.text)
+                    .grow(1.0)
+                    .h(36.0)
+                    .px(10.0)
+                    .radius(9.0)
+                    .fill(input_bg())
+                    .border(0.5, hairline())
+                    .on_edit(|s: &mut State| &mut s.settings.new_folder_name),
+            )
+            .child(
+                el().key("folder-new-btn")
+                    .role("button")
+                    .label("Создать папку")
+                    .px(12.0)
+                    .h(36.0)
+                    .radius(9.0)
+                    .fill(tg_blue())
+                    .press_scale(0.95)
+                    .motion(motion::SNAPPY)
+                    .center()
+                    .on_press(|s: &mut State| {
+                        let name = s.settings.new_folder_name.text.trim().to_string();
+                        if name.is_empty() {
+                            s.settings.status = "Введите название папки".into();
+                            return;
+                        }
+                        if let Some(td) = &s.td {
+                            td.create_chat_folder(&name, true, true);
+                        }
+                        s.settings.new_folder_name = TextEdit::new("");
+                        s.settings.status = format!("Папка «{name}» создана");
+                    })
+                    .child(text("Создать").font(SMALL_12).color(Color::WHITE)),
+            ),
+    )
 }
 
 fn auto_delete_label(secs: i64) -> String {

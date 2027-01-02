@@ -28,6 +28,10 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                     setting: kind.key().to_string(),
                     mode: PrivacyMode::from_rules(rules),
                 });
+                events.push(TdEvent::PrivacyExceptionsLoaded {
+                    setting: kind.key().to_string(),
+                    exceptions: PrivacyExceptions::from_rules(rules),
+                });
             }
         }
         Some("updateDefaultReactionType") => {
@@ -182,6 +186,10 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 events.push(TdEvent::Privacy {
                     setting: kind.key().to_string(),
                     mode: PrivacyMode::from_rules(val),
+                });
+                events.push(TdEvent::PrivacyExceptionsLoaded {
+                    setting: kind.key().to_string(),
+                    exceptions: PrivacyExceptions::from_rules(val),
                 });
             }
         }
@@ -435,6 +443,104 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 }
                 events.push(TdEvent::BlockedSendersLoaded(senders));
             }
+        }
+        Some("chatFolder") => {
+            if let Some(id) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("folder_get:"))
+                .and_then(|s| s.parse::<i32>().ok())
+            {
+                let title = val
+                    .get("name")
+                    .and_then(|n| n.get("text"))
+                    .and_then(|t| t.get("text"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let ids = |k: &str| -> Vec<i64> {
+                    val.get(k)
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.iter().filter_map(|x| x.as_i64()).collect())
+                        .unwrap_or_default()
+                };
+                events.push(TdEvent::ChatFolderLoaded(ChatFolderEdit {
+                    id,
+                    title,
+                    include_contacts: val.get("include_contacts").and_then(|v| v.as_bool()).unwrap_or(false),
+                    include_non_contacts: val.get("include_non_contacts").and_then(|v| v.as_bool()).unwrap_or(false),
+                    include_groups: val.get("include_groups").and_then(|v| v.as_bool()).unwrap_or(false),
+                    include_channels: val.get("include_channels").and_then(|v| v.as_bool()).unwrap_or(false),
+                    include_bots: val.get("include_bots").and_then(|v| v.as_bool()).unwrap_or(false),
+                    exclude_muted: val.get("exclude_muted").and_then(|v| v.as_bool()).unwrap_or(false),
+                    exclude_read: val.get("exclude_read").and_then(|v| v.as_bool()).unwrap_or(false),
+                    exclude_archived: val.get("exclude_archived").and_then(|v| v.as_bool()).unwrap_or(true),
+                    is_shareable: val.get("is_shareable").and_then(|v| v.as_bool()).unwrap_or(false),
+                    pinned_chat_ids: ids("pinned_chat_ids"),
+                    included_chat_ids: ids("included_chat_ids"),
+                    excluded_chat_ids: ids("excluded_chat_ids"),
+                }));
+            }
+        }
+        Some("chatFolderInviteLinks") => {
+            if let Some(folder_id) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("folder_links:"))
+                .and_then(|s| s.parse::<i32>().ok())
+            {
+                let links = val
+                    .get("invite_links")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .map(|l| ChatFolderInviteLinkItem {
+                                name: l.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                                invite_link: l.get("invite_link").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                                chat_count: l.get("chat_ids").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                events.push(TdEvent::ChatFolderInviteLinksLoaded { folder_id, links });
+            }
+        }
+        Some("chatFolderInviteLink") => {
+            if let Some(folder_id) = val
+                .get("@extra")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.strip_prefix("folder_link_new:"))
+                .and_then(|s| s.parse::<i32>().ok())
+            {
+                let link = ChatFolderInviteLinkItem {
+                    name: val.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    invite_link: val.get("invite_link").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    chat_count: val.get("chat_ids").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0),
+                };
+                events.push(TdEvent::ChatFolderInviteLinkCreated { folder_id, link });
+            }
+        }
+        Some("businessChatLinks") => {
+            let links = val
+                .get("links")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .map(|l| BusinessChatLinkItem {
+                            link: l.get("link").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            text: l
+                                .get("text")
+                                .and_then(|t| t.get("text"))
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            title: l.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            view_count: l.get("view_count").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            events.push(TdEvent::BusinessChatLinksLoaded(links));
         }
         Some("connectedWebsites") => {
             if val.get("@extra").and_then(|v| v.as_str()) == Some("connected_websites") {

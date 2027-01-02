@@ -72,6 +72,7 @@ impl State {
         self.settings.birth_loaded = false;
         if let Some(td) = &self.td {
             td.get_me();
+            td.get_business_chat_links();
         }
     }
 
@@ -511,6 +512,240 @@ impl State {
         }
         self.settings.network_stats = None;
         self.settings.status = "Статистика сети сброшена".into();
+    }
+
+    // ── Privacy exceptions & blacklist unblock (#1) ─────────────────────────
+    pub fn unblock_sender(&mut self, is_user: bool, id: i64) {
+        self.settings
+            .blocked_senders
+            .retain(|b| !(b.is_user == is_user && b.id == id));
+        if let Some(td) = &self.td {
+            td.set_message_sender_blocked(is_user, id, false);
+        }
+        self.settings.status = "Пользователь разблокирован".into();
+    }
+
+    pub fn cycle_paid_message_stars(&mut self) {
+        const P: [i64; 6] = [0, 5, 10, 25, 50, 100];
+        let cur = self.settings.paid_stars;
+        let idx = P.iter().position(|&x| x == cur).unwrap_or(0);
+        let next = P[(idx + 1) % P.len()];
+        self.settings.paid_stars = next;
+        if let Some(td) = &self.td {
+            td.set_new_chat_privacy(self.settings.allow_new_chats, next);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn toggle_privacy_exception_flag(&mut self, kind: PrivacyKind, is_premium: bool) {
+        let key = kind.key().to_string();
+        let mode = self
+            .settings
+            .privacy
+            .get(&key)
+            .copied()
+            .unwrap_or(PrivacyMode::Contacts);
+        let exc = {
+            let e = self
+                .settings
+                .privacy_exceptions
+                .entry(key)
+                .or_default();
+            if is_premium {
+                e.allow_premium = !e.allow_premium;
+            } else {
+                e.allow_bots = !e.allow_bots;
+            }
+            e.clone()
+        };
+        if let Some(td) = &self.td {
+            td.set_privacy_rules_with_exceptions(kind, mode, &exc);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    // ── Local passcode lock (#2) ────────────────────────────────────────────
+    pub fn apply_local_passcode(&mut self) {
+        let old = self.settings.passcode_old_input.text.trim().to_string();
+        let new = self.settings.passcode_new_input.text.trim().to_string();
+        if self.prefs.has_passcode() && !self.prefs.verify_passcode(&old) {
+            self.settings.status = "Неверный текущий код-пароль".into();
+            return;
+        }
+        if !new.is_empty() && new.len() < 4 {
+            self.settings.status = "Код-пароль должен быть не короче 4 символов".into();
+            return;
+        }
+        self.prefs.set_passcode(&new);
+        self.persist_prefs();
+        self.settings.passcode_editor_open = false;
+        self.settings.passcode_old_input = TextEdit::new("");
+        self.settings.passcode_new_input = TextEdit::new("");
+        self.settings.status = if new.is_empty() {
+            "Локальный код-пароль отключён".into()
+        } else {
+            "Локальный код-пароль сохранён".into()
+        };
+    }
+
+    pub fn cycle_passcode_timeout(&mut self) {
+        const P: [u32; 5] = [0, 60, 300, 900, 3600];
+        let idx = P
+            .iter()
+            .position(|&x| x == self.prefs.passcode_timeout_secs)
+            .unwrap_or(2);
+        self.prefs.passcode_timeout_secs = P[(idx + 1) % P.len()];
+        self.persist_prefs();
+    }
+
+    pub fn lock_app_now(&mut self) {
+        if self.prefs.has_passcode() {
+            self.settings.passcode_locked = true;
+            self.settings.passcode_unlock_input = TextEdit::new("");
+            self.settings.passcode_unlock_error.clear();
+        }
+    }
+
+    pub fn try_unlock_passcode(&mut self) {
+        let code = self.settings.passcode_unlock_input.text.trim().to_string();
+        if self.prefs.verify_passcode(&code) {
+            self.settings.passcode_locked = false;
+            self.settings.passcode_unlock_input = TextEdit::new("");
+            self.settings.passcode_unlock_error.clear();
+        } else {
+            self.settings.passcode_unlock_error = "Неверный код-пароль".into();
+        }
+    }
+
+    // ── Appearance & power saving (#3) ──────────────────────────────────────
+    pub fn cycle_font_scale(&mut self) {
+        const P: [f32; 4] = [0.9, 1.0, 1.1, 1.25];
+        let idx = P
+            .iter()
+            .position(|&x| (x - self.prefs.font_scale).abs() < 0.02)
+            .unwrap_or(1);
+        self.prefs.font_scale = P[(idx + 1) % P.len()];
+        self.persist_prefs();
+    }
+
+    pub fn select_wallpaper(&mut self, bg_id: i64, path: Option<PathBuf>, fill_rgb: Option<u32>) {
+        self.media.default_wallpaper_path = path;
+        self.media.default_wallpaper_rgb = fill_rgb;
+        self.prefs.wallpaper_bg_id = Some(bg_id);
+        self.prefs.wallpaper_fill_rgb = fill_rgb;
+        self.persist_prefs();
+        if let Some(td) = &self.td {
+            td.set_default_background_remote(bg_id, fill_rgb, true);
+        }
+        self.settings.status = "Обои обновлены".into();
+    }
+
+    // ── Folders management (#4) ─────────────────────────────────────────────
+    pub fn open_folder_editor(&mut self, folder_id: i32) {
+        if let Some(td) = &self.td {
+            td.get_chat_folder(folder_id);
+            td.get_chat_folder_invite_links(folder_id);
+        } else if let Some(f) = self.sidebar.folders.iter().find(|x| x.id == folder_id) {
+            self.settings.folder_edit_name = TextEdit::new(f.title.clone());
+            self.settings.folder_edit = Some(crate::tdlib::ChatFolderEdit {
+                id: f.id,
+                title: f.title.clone(),
+                include_contacts: true,
+                include_non_contacts: true,
+                include_groups: true,
+                include_channels: true,
+                exclude_archived: true,
+                ..Default::default()
+            });
+        }
+    }
+
+    pub fn save_folder_edit(&mut self) {
+        let Some(mut f) = self.settings.folder_edit.clone() else {
+            return;
+        };
+        let title = self.settings.folder_edit_name.text.trim().to_string();
+        if title.is_empty() {
+            self.settings.status = "Название папки не может быть пустым".into();
+            return;
+        }
+        f.title = title.clone();
+        if let Some(item) = self.sidebar.folders.iter_mut().find(|x| x.id == f.id) {
+            item.title = title;
+        }
+        if let Some(td) = &self.td {
+            td.edit_chat_folder(&f);
+        }
+        self.settings.folder_edit = None;
+        self.settings.status = "Папка сохранена".into();
+    }
+
+    pub fn move_folder(&mut self, folder_id: i32, dir: i32) {
+        let Some(idx) = self.sidebar.folders.iter().position(|f| f.id == folder_id) else {
+            return;
+        };
+        let next = (idx as i32 + dir).clamp(0, (self.sidebar.folders.len() as i32) - 1) as usize;
+        if next == idx {
+            return;
+        }
+        self.sidebar.folders.swap(idx, next);
+        let ids: Vec<i32> = self.sidebar.folders.iter().map(|f| f.id).collect();
+        if let Some(td) = &self.td {
+            td.reorder_chat_folders(&ids);
+        }
+    }
+
+    pub fn create_folder_invite_link(&mut self, folder_id: i32, name: String) {
+        let chat_ids = self
+            .settings
+            .folder_edit
+            .as_ref()
+            .filter(|f| f.id == folder_id)
+            .map(|f| f.included_chat_ids.clone())
+            .unwrap_or_default();
+        if let Some(td) = &self.td {
+            td.create_chat_folder_invite_link(folder_id, &name, &chat_ids);
+        }
+        self.settings.status = "Создание ссылки…".into();
+    }
+
+    // ── Collectible usernames (#6) ──────────────────────────────────────────
+    pub fn toggle_username_active(&mut self, username: String, make_active: bool) {
+        if let Some(me) = self.settings.me.as_mut() {
+            if make_active {
+                me.disabled_usernames.retain(|u| u != &username);
+                if !me.active_usernames.contains(&username) {
+                    me.active_usernames.push(username.clone());
+                }
+            } else {
+                me.active_usernames.retain(|u| u != &username);
+                if !me.disabled_usernames.contains(&username) {
+                    me.disabled_usernames.push(username.clone());
+                }
+            }
+        }
+        if let Some(td) = &self.td {
+            td.toggle_username_is_active(&username, make_active);
+        }
+        self.settings.status = "Обновление юзернейма…".into();
+    }
+
+    pub fn move_active_username(&mut self, username: String, dir: i32) {
+        let Some(me) = self.settings.me.as_mut() else {
+            return;
+        };
+        let Some(idx) = me.active_usernames.iter().position(|u| u == &username) else {
+            return;
+        };
+        let next = (idx as i32 + dir).clamp(0, (me.active_usernames.len() as i32) - 1) as usize;
+        if next == idx {
+            return;
+        }
+        me.active_usernames.swap(idx, next);
+        let list = me.active_usernames.clone();
+        if let Some(td) = &self.td {
+            td.reorder_active_usernames(&list);
+        }
     }
 
     fn send_archive(&mut self) {

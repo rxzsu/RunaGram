@@ -290,6 +290,65 @@ fn detail_content(s: &State, tab: SettingsTab, t: Theme) -> El {
     }
 }
 
+/// Fullscreen lock overlay shown when the local passcode lock is active.
+pub fn passcode_lock_overlay(s: &State) -> El {
+    let t = tok::theme(true);
+    let err = if s.settings.passcode_unlock_error.is_empty() {
+        el().size(0.0, 0.0)
+    } else {
+        text(s.settings.passcode_unlock_error.clone())
+            .font(SMALL_12)
+            .color(Color::srgb_u8(0xFF, 0x69, 0x61))
+    };
+    el().key("passcode-lock-overlay")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(Color::srgba_u8(0x06, 0x06, 0x08, 0xF8))
+        .backdrop_blur(BackdropBlur::new(32.0))
+        .center()
+        .child(
+            glass_card()
+                .w(340.0)
+                .padding(24.0)
+                .gap(14.0)
+                .items_center()
+                .child(icons::lock_icon(tg_blue()))
+                .child(
+                    text("RunaGram заблокирован")
+                        .font(TextStyle::new(18.0, 700.0))
+                        .color(t.text),
+                )
+                .child(
+                    text("Введите локальный код-пароль")
+                        .font(SMALL_12)
+                        .color(secondary_label()),
+                )
+                .child(
+                    text_input(&s.settings.passcode_unlock_input, TextStyle::new(15.0, 500.0))
+                        .selection_style(crate::state::selection_style())
+                        .key("passcode-unlock-input")
+                        .label("Код-пароль разблокировки")
+                        .placeholder("Код-пароль", Color::srgb_u8(0x58, 0x58, 0x5E))
+                        .color(t.text)
+                        .w_full()
+                        .h(42.0)
+                        .px(14.0)
+                        .radius(10.0)
+                        .fill(input_bg())
+                        .border(0.5, hairline())
+                        .on_edit(|s: &mut State| &mut s.settings.passcode_unlock_input)
+                        .on_submit(|s: &mut State, _| s.try_unlock_passcode()),
+                )
+                .child(err)
+                .child(primary_wide(
+                    "passcode-unlock-btn",
+                    "Разблокировать",
+                    |s: &mut State| s.try_unlock_passcode(),
+                )),
+        )
+}
+
 /// Short grey caption at the top of each section.
 fn tab_intro(tab: SettingsTab) -> &'static str {
     match tab {

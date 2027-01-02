@@ -82,7 +82,157 @@ pub(super) fn account_detail(s: &State, t: Theme) -> El {
         .child(primary_wide("settings-account-save", "Сохранить", |s: &mut State| {
             s.save_account()
         }))
+        .child(usernames_section(s, t))
+        .child(business_links_section(s, t))
         .child(danger_zone(s, t))
+}
+
+fn usernames_section(s: &State, t: Theme) -> El {
+    let Some(me) = &s.settings.me else {
+        return el().size(0.0, 0.0);
+    };
+    if me.active_usernames.len() <= 1 && me.disabled_usernames.is_empty() {
+        return el().size(0.0, 0.0);
+    }
+    let total_active = me.active_usernames.len();
+    let mut rows: Vec<El> = Vec::new();
+    for (idx, u) in me.active_usernames.iter().enumerate() {
+        let uname = u.clone();
+        let uname_up = u.clone();
+        let uname_down = u.clone();
+        let is_collectible = me.collectible_usernames.contains(u);
+        rows.push(
+            row()
+                .key(format!("uname-active-{u}"))
+                .w_full()
+                .h(44.0)
+                .px(14.0)
+                .gap(6.0)
+                .center_y()
+                .child(
+                    text(format!("@{u}"))
+                        .font(TextStyle::new(14.0, 500.0))
+                        .color(t.text)
+                        .grow(1.0)
+                        .truncate(),
+                )
+                .child(if is_collectible {
+                    status_pill(
+                        "NFT",
+                        tg_blue().alpha(0.16),
+                        tg_blue(),
+                    )
+                } else {
+                    el().size(0.0, 0.0)
+                })
+                .child(
+                    el().key(format!("uname-up-{u}"))
+                        .role("button")
+                        .label("Выше")
+                        .size(24.0, 24.0)
+                        .radius(8.0)
+                        .hover(hover_bg())
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if idx > 0 {
+                                s.move_active_username(uname_up.clone(), -1);
+                            }
+                        })
+                        .child(text("↑").font(SMALL_12).color(if idx > 0 { t.text } else { Color::srgb_u8(0x48, 0x48, 0x4A) })),
+                )
+                .child(
+                    el().key(format!("uname-down-{u}"))
+                        .role("button")
+                        .label("Ниже")
+                        .size(24.0, 24.0)
+                        .radius(8.0)
+                        .hover(hover_bg())
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if idx + 1 < total_active {
+                                s.move_active_username(uname_down.clone(), 1);
+                            }
+                        })
+                        .child(text("↓").font(SMALL_12).color(if idx + 1 < total_active { t.text } else { Color::srgb_u8(0x48, 0x48, 0x4A) })),
+                )
+                .child(chip_toggle(
+                    &format!("uname-toggle-{u}"),
+                    "Вкл",
+                    true,
+                    move |s: &mut State| s.toggle_username_active(uname.clone(), false),
+                )),
+        );
+    }
+    for u in &me.disabled_usernames {
+        let uname = u.clone();
+        rows.push(
+            row()
+                .key(format!("uname-off-{u}"))
+                .w_full()
+                .h(44.0)
+                .px(14.0)
+                .gap(6.0)
+                .center_y()
+                .child(
+                    text(format!("@{u}"))
+                        .font(TextStyle::new(14.0, 400.0))
+                        .color(secondary_label())
+                        .grow(1.0)
+                        .truncate(),
+                )
+                .child(chip_toggle(
+                    &format!("uname-toggle-on-{u}"),
+                    "Включить",
+                    false,
+                    move |s: &mut State| s.toggle_username_active(uname.clone(), true),
+                )),
+        );
+    }
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(section_label("Юзернеймы и коллекционные имена", t))
+        .child(list_card(rows))
+}
+
+fn business_links_section(s: &State, t: Theme) -> El {
+    if !s.settings.biz_links_loaded || s.settings.biz_links.is_empty() {
+        return el().size(0.0, 0.0);
+    }
+    let mut rows = Vec::new();
+    for l in s.settings.biz_links.iter().take(6) {
+        let title = if l.title.is_empty() {
+            l.link.clone()
+        } else {
+            l.title.clone()
+        };
+        rows.push(
+            row()
+                .w_full()
+                .h(48.0)
+                .px(14.0)
+                .gap(8.0)
+                .center_y()
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(1.0)
+                        .child(text(title).font(BODY_13).color(t.text).truncate())
+                        .child(text(l.link.clone()).font(SMALL_12).color(tg_blue()).truncate()),
+                )
+                .child(
+                    text(format!("{} просм.", l.view_count))
+                        .font(SMALL_12)
+                        .color(secondary_label()),
+                ),
+        );
+    }
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(section_label("Telegram Business — ссылки", t))
+        .child(list_card(rows))
 }
 
 fn avatar_el_lg(photo: Option<&std::path::PathBuf>, name: &str, s: &State) -> El {

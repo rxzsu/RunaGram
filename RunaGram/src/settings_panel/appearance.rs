@@ -23,13 +23,65 @@ pub(super) fn appearance_detail(s: &State, t: Theme) -> El {
             t,
         )]))
         .child(section_label("Эмодзи и эффекты", t))
-        .child(list_card(vec![switch_row(
-            "opt-animated-emoji",
-            "Анимированные эмодзи",
-            !option_on(s, "disable_animated_emoji"),
-            |s: &mut State| s.toggle_option("disable_animated_emoji"),
-            t,
-        )]))
+        .child(list_card(vec![
+            switch_row(
+                "opt-animated-emoji",
+                "Анимированные эмодзи",
+                !option_on(s, "disable_animated_emoji"),
+                |s: &mut State| s.toggle_option("disable_animated_emoji"),
+                t,
+            ),
+            cycle_row(
+                "pref-font-scale",
+                "Масштаб шрифта",
+                &format!("{}%", (s.prefs.font_scale * 100.0).round() as i32),
+                |s: &mut State| s.cycle_font_scale(),
+                t,
+            ),
+        ]))
+        .child(section_label("Энергосбережение", t))
+        .child(list_card(vec![
+            switch_row(
+                "pref-power-gifs",
+                "Автовоспроизведение GIF",
+                s.prefs.power_autoplay_gifs,
+                |s: &mut State| {
+                    s.prefs.power_autoplay_gifs = !s.prefs.power_autoplay_gifs;
+                    s.persist_prefs();
+                },
+                t,
+            ),
+            switch_row(
+                "pref-power-videos",
+                "Автовоспроизведение видео",
+                s.prefs.power_autoplay_videos,
+                |s: &mut State| {
+                    s.prefs.power_autoplay_videos = !s.prefs.power_autoplay_videos;
+                    s.persist_prefs();
+                },
+                t,
+            ),
+            switch_row(
+                "pref-power-stickers",
+                "Анимации стикеров",
+                s.prefs.power_animate_stickers,
+                |s: &mut State| {
+                    s.prefs.power_animate_stickers = !s.prefs.power_animate_stickers;
+                    s.persist_prefs();
+                },
+                t,
+            ),
+            switch_row(
+                "pref-power-blur",
+                "Эффекты размытия (Blur)",
+                s.prefs.power_blur_effects,
+                |s: &mut State| {
+                    s.prefs.power_blur_effects = !s.prefs.power_blur_effects;
+                    s.persist_prefs();
+                },
+                t,
+            ),
+        ]))
         .child(section_label("Акцентный цвет", t))
         .child(accent_picker(s, t))
         .child(section_label("Акцент профиля", t))
@@ -140,8 +192,9 @@ fn wallpaper_picker(s: &State, t: Theme) -> El {
                 .radius(10.0)
                 .fill(fill_color)
         };
+        let bg_id = bg.id;
         grid = grid.child(
-            el().key(format!("wp-bg-{}", bg.id))
+            el().key(format!("wp-bg-{bg_id}"))
                 .role("button")
                 .label(format!("Обои {}", bg.name))
                 .size(56.0, 42.0)
@@ -157,8 +210,7 @@ fn wallpaper_picker(s: &State, t: Theme) -> El {
                 .press_scale(0.94)
                 .motion(motion::SNAPPY)
                 .on_press(move |s: &mut State| {
-                    s.media.default_wallpaper_path = path_clone.clone();
-                    s.media.default_wallpaper_rgb = rgb_clone;
+                    s.select_wallpaper(bg_id, path_clone.clone(), rgb_clone);
                 })
                 .child(thumb),
         );

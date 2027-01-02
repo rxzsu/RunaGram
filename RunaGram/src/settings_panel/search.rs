@@ -27,7 +27,8 @@ fn catalog() -> Vec<Entry> {
         Entry { tab: Privacy, label: "Время прочтения", keys: "прочтение read date галочки", icon: "privacy-read-date" },
         Entry { tab: Privacy, label: "Писать первыми могут все", keys: "новые чаты new chats", icon: "privacy-new-chats" },
         Entry { tab: Privacy, label: "Удаление при неактивности", keys: "неактивность ttl удаление аккаунта", icon: "privacy-account-ttl" },
-        Entry { tab: Privacy, label: "Код-пароль", keys: "2fa пароль код безопасность", icon: "privacy-code" },
+        Entry { tab: Privacy, label: "Код-пароль (локальный)", keys: "локальный пин пароль код блокировка", icon: "privacy-code" },
+        Entry { tab: Privacy, label: "Платные сообщения от незнакомцев", keys: "платные сообщения звезды paid stars", icon: "stars" },
         Entry { tab: Privacy, label: "Облачный пароль", keys: "облачный пароль синхронизация", icon: "privacy-cloud-pw" },
         Entry { tab: Privacy, label: "Почта для входа", keys: "почта email восстановление", icon: "privacy-recovery-email" },
         Entry { tab: Privacy, label: "Чёрный список", keys: "чёрный список заблокированные блок", icon: "privacy-blacklist" },
@@ -46,6 +47,8 @@ fn catalog() -> Vec<Entry> {
         Entry { tab: Appearance, label: "Акцентный цвет", keys: "цвет акцент тема палитра", icon: "appearance-color" },
         Entry { tab: Appearance, label: "Фон переписки", keys: "обои фон чаты", icon: "appearance-wallpaper" },
         Entry { tab: Appearance, label: "Язык TDLib", keys: "язык locale lang", icon: "appearance-lang" },
+        Entry { tab: Appearance, label: "Масштаб шрифта", keys: "шрифт масштаб размер текста font scale", icon: "pref-font-scale" },
+        Entry { tab: Appearance, label: "Энергосбережение", keys: "энергосбережение батарея gif видео стикеры блюр power saving", icon: "pref-power-blur" },
         // Чаты
         Entry { tab: Chats, label: "Расстояние между чатами", keys: "плотность размер список", icon: "pref-chat-density" },
         Entry { tab: Chats, label: "Папки чатов", keys: "папки folder", icon: "pref-show-folders" },
@@ -97,7 +100,10 @@ fn catalog() -> Vec<Entry> {
         Entry { tab: Proxy, label: "Быстрое подтверждение", keys: "быстрое подтверждение ack", icon: "opt-quick-ack" },
         // О приложении
         Entry { tab: About, label: "Проверить обновления", keys: "обновления версия updater", icon: "about-updates" },
-        Entry { tab: About, label: "О приложении", keys: "версия сборка runagram", icon: "about" },
+        Entry { tab: Account, label: "Юзернеймы и коллекционные имена", keys: "коллекционные юзернеймы nft username", icon: "account-username" },
+        Entry { tab: Account, label: "Telegram Business — ссылки", keys: "бизнес ссылки business links", icon: "account-username" },
+        Entry { tab: About, label: "Вопросы и ответы (FAQ)", keys: "faq помощь справка", icon: "about" },
+        Entry { tab: About, label: "Политика конфиденциальности", keys: "политика конфиденциальность privacy policy", icon: "about" },
     ];
     for kind in PrivacyKind::ALL {
         v.push(Entry {
@@ -144,6 +150,8 @@ pub(super) fn search_results(query: &str, t: Theme) -> El {
     let mut rows = Vec::new();
     for e in matches {
         let tab = e.tab;
+        let icon_key = e.icon;
+        let label_str = e.label;
         let section = e.tab.label().to_string();
         rows.push(
             row()
@@ -159,8 +167,17 @@ pub(super) fn search_results(query: &str, t: Theme) -> El {
                 .press(press_bg())
                 .motion(motion::SNAPPY)
                 .on_press(move |s: &mut State| {
+                    let key = icon_key;
                     s.settings.query = TextEdit::new("");
+                    s.settings.highlighted_setting = Some(key.to_string());
                     s.select_settings_tab(tab);
+                    match key {
+                        "privacy-code" => s.settings.passcode_editor_open = true,
+                        "privacy-cloud-pw" => s.settings.pw_editor_open = true,
+                        "privacy-recovery-email" => s.settings.email_editor_open = true,
+                        _ => {}
+                    }
+                    s.settings.status = format!("Раздел: {} → {label_str}", tab.label());
                 })
                 .child(row_icon(e.icon))
                 .child(

@@ -377,10 +377,12 @@ pub(super) fn close_small(_t: Theme) -> El {
         .on_press(|s: &mut State| s.close_settings())
 }
 
+pub(super) type SegTab<'a> = (&'a str, bool, Box<dyn Fn(&mut State) + 'static>);
+
 /// Compact iOS-style segmented control shared by Notifications, Data and Proxy tabs.
 pub(super) fn segmented_tabs<const N: usize>(
     key_prefix: &str,
-    items: [(&str, bool, Box<dyn Fn(&mut State) + 'static>); N],
+    items: [SegTab<'_>; N],
     t: Theme,
 ) -> El {
     let mut seg = row()

@@ -1298,6 +1298,34 @@ impl State {
             TdEvent::NetworkStats(ns) => {
                 self.settings.network_stats = Some(ns);
             }
+            TdEvent::PrivacyExceptionsLoaded {
+                setting,
+                exceptions,
+            } => {
+                self.settings
+                    .privacy_exceptions
+                    .insert(setting, exceptions);
+            }
+            TdEvent::ChatFolderLoaded(f) => {
+                self.settings.folder_edit_name = TextEdit::new(f.title.clone());
+                self.settings.folder_edit = Some(f);
+            }
+            TdEvent::ChatFolderInviteLinksLoaded { folder_id, links } => {
+                self.settings.folder_links.insert(folder_id, links);
+            }
+            TdEvent::ChatFolderInviteLinkCreated { folder_id, link } => {
+                let url = link.invite_link.clone();
+                self.settings
+                    .folder_links
+                    .entry(folder_id)
+                    .or_default()
+                    .push(link);
+                self.settings.status = format!("Ссылка создана: {url}");
+            }
+            TdEvent::BusinessChatLinksLoaded(links) => {
+                self.settings.biz_links = links;
+                self.settings.biz_links_loaded = true;
+            }
             TdEvent::SavedSounds(sounds) => {
                 self.settings.sounds = sounds;
                 self.settings.sounds_loaded = true;

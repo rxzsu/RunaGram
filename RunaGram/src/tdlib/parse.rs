@@ -1540,19 +1540,30 @@ pub(super) fn parse_me(user: &Value) -> Option<MeProfile> {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
-    let username = user
-        .get("usernames")
-        .and_then(|u| u.get("active_usernames"))
-        .and_then(|a| a.as_array())
-        .and_then(|arr| arr.first())
-        .and_then(|v| v.as_str())
+    let str_vec = |key: &str| -> Vec<String> {
+        user.get("usernames")
+            .and_then(|u| u.get(key))
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let active_usernames = str_vec("active_usernames");
+    let disabled_usernames = str_vec("disabled_usernames");
+    let collectible_usernames = str_vec("collectible_usernames");
+    let username = active_usernames
+        .first()
+        .cloned()
         .or_else(|| {
             user.get("usernames")
                 .and_then(|u| u.get("editable_username"))
                 .and_then(|v| v.as_str())
+                .map(str::to_string)
         })
-        .unwrap_or("")
-        .to_string();
+        .unwrap_or_default();
     let phone = user
         .get("phone_number")
         .and_then(|v| v.as_str())
@@ -1569,6 +1580,9 @@ pub(super) fn parse_me(user: &Value) -> Option<MeProfile> {
         first_name,
         last_name,
         username,
+        active_usernames,
+        disabled_usernames,
+        collectible_usernames,
         phone,
         photo_file_id,
         photo_path,

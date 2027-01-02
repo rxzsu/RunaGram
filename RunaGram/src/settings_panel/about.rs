@@ -182,6 +182,34 @@ pub(super) fn about_detail(s: &State, t: Theme) -> El {
             info_row("Интерфейс", "Rune (Rust)", t),
             info_row("Telegram API", "TDLib 1.8.73", t),
         ]))
+        .child(section_label("Помощь и правовая информация", t))
+        .child(list_card(vec![
+            nav_row(
+                "about-faq",
+                "Вопросы и ответы (FAQ)",
+                "telegram.org",
+                |s: &mut State| {
+                    s.settings.status = "https://telegram.org/faq".into();
+                },
+            ),
+            nav_row(
+                "about-privacy-policy",
+                "Политика конфиденциальности",
+                "telegram.org",
+                |s: &mut State| {
+                    s.settings.status = "https://telegram.org/privacy".into();
+                },
+            ),
+            nav_row(
+                "about-support",
+                "Задать вопрос",
+                "@spambot / FAQ",
+                |s: &mut State| {
+                    s.settings.status = "https://telegram.org/support".into();
+                },
+            ),
+        ]))
+        .child(status_line(s, t))
         .child(
             text("Нативный Telegram-клиент на Rust, Rune и TDLib.")
                 .font(SMALL_12)

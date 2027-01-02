@@ -1425,6 +1425,20 @@ pub enum TdEvent {
         setting: String,
         mode: PrivacyMode,
     },
+    PrivacyExceptionsLoaded {
+        setting: String,
+        exceptions: PrivacyExceptions,
+    },
+    ChatFolderLoaded(ChatFolderEdit),
+    ChatFolderInviteLinksLoaded {
+        folder_id: i32,
+        links: Vec<ChatFolderInviteLinkItem>,
+    },
+    ChatFolderInviteLinkCreated {
+        folder_id: i32,
+        link: ChatFolderInviteLinkItem,
+    },
+    BusinessChatLinksLoaded(Vec<BusinessChatLinkItem>),
     ReadDatePrivacy(bool),
     NewChatPrivacy {
         allow_new_chats: bool,
@@ -1799,9 +1813,107 @@ pub struct MeProfile {
     pub first_name: String,
     pub last_name: String,
     pub username: String,
+    pub active_usernames: Vec<String>,
+    pub disabled_usernames: Vec<String>,
+    pub collectible_usernames: Vec<String>,
     pub phone: String,
     pub photo_file_id: Option<i32>,
     pub photo_path: Option<PathBuf>,
+}
+
+/// Editable snapshot of TDLib `chatFolder`.
+#[derive(Debug, Clone, Default)]
+pub struct ChatFolderEdit {
+    pub id: i32,
+    pub title: String,
+    pub include_contacts: bool,
+    pub include_non_contacts: bool,
+    pub include_groups: bool,
+    pub include_channels: bool,
+    pub include_bots: bool,
+    pub exclude_muted: bool,
+    pub exclude_read: bool,
+    pub exclude_archived: bool,
+    pub is_shareable: bool,
+    pub pinned_chat_ids: Vec<i64>,
+    pub included_chat_ids: Vec<i64>,
+    pub excluded_chat_ids: Vec<i64>,
+}
+
+/// TDLib `chatFolderInviteLink`.
+#[derive(Debug, Clone, Default)]
+pub struct ChatFolderInviteLinkItem {
+    pub name: String,
+    pub invite_link: String,
+    pub chat_count: usize,
+}
+
+/// TDLib `businessChatLink`.
+#[derive(Debug, Clone, Default)]
+pub struct BusinessChatLinkItem {
+    pub link: String,
+    pub text: String,
+    pub title: String,
+    pub view_count: i32,
+}
+
+/// Parsed allow/restrict exceptions from TDLib `userPrivacySettingRules`.
+#[derive(Debug, Clone, Default)]
+pub struct PrivacyExceptions {
+    pub allow_premium: bool,
+    pub allow_bots: bool,
+    pub allow_users: Vec<i64>,
+    pub restrict_users: Vec<i64>,
+    pub allow_chats: Vec<i64>,
+    pub restrict_chats: Vec<i64>,
+}
+
+impl PrivacyExceptions {
+    pub fn from_rules(rules: &serde_json::Value) -> Self {
+        let mut out = Self::default();
+        let Some(arr) = rules.get("rules").and_then(|v| v.as_array()) else {
+            return out;
+        };
+        for r in arr {
+            match r.get("@type").and_then(|v| v.as_str()) {
+                Some("userPrivacySettingRuleAllowPremiumUsers") => out.allow_premium = true,
+                Some("userPrivacySettingRuleAllowBots") => out.allow_bots = true,
+                Some("userPrivacySettingRuleAllowUsers") => {
+                    if let Some(ids) = r.get("user_ids").and_then(|v| v.as_array()) {
+                        out.allow_users.extend(ids.iter().filter_map(|x| x.as_i64()));
+                    }
+                }
+                Some("userPrivacySettingRuleRestrictUsers") => {
+                    if let Some(ids) = r.get("user_ids").and_then(|v| v.as_array()) {
+                        out.restrict_users
+                            .extend(ids.iter().filter_map(|x| x.as_i64()));
+                    }
+                }
+                Some("userPrivacySettingRuleAllowChatMembers") => {
+                    if let Some(ids) = r.get("chat_ids").and_then(|v| v.as_array()) {
+                        out.allow_chats.extend(ids.iter().filter_map(|x| x.as_i64()));
+                    }
+                }
+                Some("userPrivacySettingRuleRestrictChatMembers") => {
+                    if let Some(ids) = r.get("chat_ids").and_then(|v| v.as_array()) {
+                        out.restrict_chats
+                            .extend(ids.iter().filter_map(|x| x.as_i64()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    pub fn count(&self) -> usize {
+        usize::from(self.allow_premium)
+            + usize::from(self.allow_bots)
+            + self.allow_users.len()
+            + self.restrict_users.len()
+            + self.allow_chats.len()
+            + self.restrict_chats.len()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -2084,6 +2196,7 @@ pub struct SessionInfo {
 }
 
 /// TDLib `autosaveSettingsScope`.
+#[allow(clippy::enum_variant_names)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutosaveScope {
     PrivateChats,

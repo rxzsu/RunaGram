@@ -44,10 +44,39 @@ pub struct AppPrefs {
     pub notify_sound: bool,
     #[serde(default = "default_sidebar_width")]
     pub sidebar_width: f32,
+    // ── Local passcode lock (#2) ────────────────────────────────────────────
+    #[serde(default)]
+    pub passcode_hash: Option<String>,
+    #[serde(default = "default_passcode_timeout")]
+    pub passcode_timeout_secs: u32,
+    // ── Appearance & wallpaper persistence (#3) ─────────────────────────────
+    #[serde(default = "default_font_scale")]
+    pub font_scale: f32,
+    #[serde(default)]
+    pub wallpaper_bg_id: Option<i64>,
+    #[serde(default)]
+    pub wallpaper_fill_rgb: Option<u32>,
+    // ── Power saving (#3) ───────────────────────────────────────────────────
+    #[serde(default = "yes")]
+    pub power_autoplay_gifs: bool,
+    #[serde(default = "yes")]
+    pub power_autoplay_videos: bool,
+    #[serde(default = "yes")]
+    pub power_animate_stickers: bool,
+    #[serde(default = "yes")]
+    pub power_blur_effects: bool,
 }
 
 fn default_sidebar_width() -> f32 {
     300.0
+}
+
+fn default_passcode_timeout() -> u32 {
+    300
+}
+
+fn default_font_scale() -> f32 {
+    1.0
 }
 
 impl Default for AppPrefs {
@@ -66,6 +95,15 @@ impl Default for AppPrefs {
             notify_channels: false,
             notify_sound: true,
             sidebar_width: default_sidebar_width(),
+            passcode_hash: None,
+            passcode_timeout_secs: default_passcode_timeout(),
+            font_scale: default_font_scale(),
+            wallpaper_bg_id: None,
+            wallpaper_fill_rgb: None,
+            power_autoplay_gifs: true,
+            power_autoplay_videos: true,
+            power_animate_stickers: true,
+            power_blur_effects: true,
         }
     }
 }
@@ -106,6 +144,50 @@ impl AppPrefs {
             _ => "Свободно",
         }
     }
+
+    pub fn has_passcode(&self) -> bool {
+        self.passcode_hash.as_deref().is_some_and(|h| !h.is_empty())
+    }
+
+    pub fn verify_passcode(&self, code: &str) -> bool {
+        match &self.passcode_hash {
+            Some(expected) if !expected.is_empty() => hash_passcode(code) == *expected,
+            _ => true,
+        }
+    }
+
+    pub fn set_passcode(&mut self, code: &str) {
+        if code.is_empty() {
+            self.passcode_hash = None;
+        } else {
+            self.passcode_hash = Some(hash_passcode(code));
+        }
+    }
+
+    pub fn passcode_timeout_label(&self) -> &'static str {
+        match self.passcode_timeout_secs {
+            0 => "Выкл",
+            60 => "1 мин",
+            300 => "5 мин",
+            900 => "15 мин",
+            3600 => "1 час",
+            _ => "5 мин",
+        }
+    }
+}
+
+fn hash_passcode(code: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"runagram-passcode-v1:");
+    h.update(code.as_bytes());
+    let digest = h.finalize();
+    let mut out = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
 }
 
 pub fn prefs_path() -> PathBuf {

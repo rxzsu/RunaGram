@@ -266,6 +266,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.media.photo_editor.is_some() {
         body_stack = body_stack.child(overlays::photo_editor_modal(s, t));
     }
+    if s.settings.passcode_locked {
+        body_stack = body_stack.child(settings_panel::passcode_lock_overlay(s));
+    }
     body_stack = body_stack
         .child(overlays::location_modal(s, t))
         .child(overlays::contact_send_modal(s, t))
