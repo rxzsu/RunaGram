@@ -1,7 +1,93 @@
 use super::*;
 
 pub(super) fn notifications_detail(s: &State, t: Theme) -> El {
-    let mut out = col()
+    let scope = s.settings.notif_scope;
+    let scope_tabs = segmented_tabs(
+        "notif-scope-tab",
+        [
+            (
+                "Личные",
+                scope == NotifScope::Private,
+                Box::new(|s: &mut State| s.settings.notif_scope = NotifScope::Private),
+            ),
+            (
+                "Группы",
+                scope == NotifScope::Groups,
+                Box::new(|s: &mut State| s.settings.notif_scope = NotifScope::Groups),
+            ),
+            (
+                "Каналы",
+                scope == NotifScope::Channels,
+                Box::new(|s: &mut State| s.settings.notif_scope = NotifScope::Channels),
+            ),
+        ],
+        t,
+    );
+
+    let scope_card = match s.settings.notifs.get(scope.key()) {
+        Some(n) => {
+            let k = scope.key();
+            list_card(vec![
+                switch_row(
+                    &format!("notif-mute-{k}"),
+                    "Уведомления",
+                    !n.muted(),
+                    move |s: &mut State| s.toggle_notif_mute(scope),
+                    t,
+                ),
+                switch_row(
+                    &format!("notif-preview-{k}"),
+                    "Показывать текст",
+                    n.show_preview,
+                    move |s: &mut State| s.toggle_notif_preview(scope),
+                    t,
+                ),
+                switch_row(
+                    &format!("notif-mentions-{k}"),
+                    "Упоминания",
+                    !n.disable_mention_notifications,
+                    move |s: &mut State| s.toggle_notif_mentions(scope),
+                    t,
+                ),
+                switch_row(
+                    &format!("notif-pinned-{k}"),
+                    "Уведомления о закрепах",
+                    !n.disable_pinned_message_notifications,
+                    move |s: &mut State| s.toggle_notif_pinned(scope),
+                    t,
+                ),
+                switch_row(
+                    &format!("notif-stories-{k}"),
+                    "Истории",
+                    !n.mute_stories,
+                    move |s: &mut State| s.toggle_notif_stories(scope),
+                    t,
+                ),
+                cycle_row(
+                    &format!("notif-sound-{k}"),
+                    "Звук",
+                    &sound_label(s, n.sound_id),
+                    move |s: &mut State| s.cycle_notif_sound(scope, false),
+                    t,
+                ),
+                cycle_row(
+                    &format!("notif-story-sound-{k}"),
+                    "Звук историй",
+                    &sound_label(s, n.story_sound_id),
+                    move |s: &mut State| s.cycle_notif_sound(scope, true),
+                    t,
+                ),
+            ])
+        }
+        None => list_card(vec![row()
+            .w_full()
+            .h(46.0)
+            .px(16.0)
+            .center_y()
+            .child(text("Загрузка…").font(BODY_13).color(secondary_label()))]),
+    };
+
+    col()
         .w_full()
         .gap(12.0)
         .child(section_label("Системные уведомления Windows", t))
@@ -46,75 +132,10 @@ pub(super) fn notifications_detail(s: &State, t: Theme) -> El {
                 },
                 t,
             ),
-        ]));
-    for scope in NotifScope::ALL {
-        let card = match s.settings.notifs.get(scope.key()) {
-            Some(n) => {
-                let k = scope.key();
-                list_card(vec![
-                    switch_row(
-                        &format!("notif-mute-{k}"),
-                        "Уведомления",
-                        !n.muted(),
-                        move |s: &mut State| s.toggle_notif_mute(scope),
-                        t,
-                    ),
-                    switch_row(
-                        &format!("notif-preview-{k}"),
-                        "Показывать текст",
-                        n.show_preview,
-                        move |s: &mut State| s.toggle_notif_preview(scope),
-                        t,
-                    ),
-                    switch_row(
-                        &format!("notif-mentions-{k}"),
-                        "Упоминания",
-                        !n.disable_mention_notifications,
-                        move |s: &mut State| s.toggle_notif_mentions(scope),
-                        t,
-                    ),
-                    switch_row(
-                        &format!("notif-pinned-{k}"),
-                        "Уведомления о закрепах",
-                        !n.disable_pinned_message_notifications,
-                        move |s: &mut State| s.toggle_notif_pinned(scope),
-                        t,
-                    ),
-                    switch_row(
-                        &format!("notif-stories-{k}"),
-                        "Истории",
-                        !n.mute_stories,
-                        move |s: &mut State| s.toggle_notif_stories(scope),
-                        t,
-                    ),
-                    cycle_row(
-                        &format!("notif-sound-{k}"),
-                        "Звук",
-                        &sound_label(s, n.sound_id),
-                        move |s: &mut State| s.cycle_notif_sound(scope, false),
-                        t,
-                    ),
-                    cycle_row(
-                        &format!("notif-story-sound-{k}"),
-                        "Звук историй",
-                        &sound_label(s, n.story_sound_id),
-                        move |s: &mut State| s.cycle_notif_sound(scope, true),
-                        t,
-                    ),
-                ])
-            }
-            None => list_card(vec![row()
-                .w_full()
-                .h(44.0)
-                .px(14.0)
-                .center_y()
-                .child(text("Загрузка…").font(BODY_13).color(t.text_secondary))]),
-        };
-        out = out
-            .child(section_label(scope.label(), t))
-            .child(card.key(format!("notif-card-{}", scope.key())));
-    }
-    out = out
+        ]))
+        .child(section_label("Уведомления Telegram", t))
+        .child(scope_tabs)
+        .child(scope_card.key(format!("notif-card-{}", scope.key())))
         .child(section_label("Реакции и опросы", t))
         .child(list_card(vec![
             cycle_row(
@@ -162,9 +183,20 @@ pub(super) fn notifications_detail(s: &State, t: Theme) -> El {
                 |s: &mut State| s.toggle_option("disable_sent_scheduled_message_notifications"),
                 t,
             ),
+            switch_row(
+                "opt-ignore-default-mute",
+                "Игнорировать глобальный mute",
+                option_on(s, "ignore_default_disable_notification"),
+                |s: &mut State| s.toggle_option("ignore_default_disable_notification"),
+                t,
+            ),
         ]))
-        .child(status_line(s, t));
-    out
+        .child(soft_danger_wide(
+            "notif-reset-all",
+            "Сбросить все настройки уведомлений",
+            |s: &mut State| s.reset_all_notifs(),
+        ))
+        .child(status_line(s, t))
 }
 
 fn sound_label(s: &State, id: i64) -> String {

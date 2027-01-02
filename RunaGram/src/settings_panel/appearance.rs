@@ -82,14 +82,9 @@ fn accent_picker(s: &State, t: Theme) -> El {
         );
         swatches = swatches.child(accent_swatch(c.id, color, s.prefs.accent_color_id == c.id));
     }
-    col()
-        .w_full()
+    glass_card()
         .gap(10.0)
         .padding(14.0)
-        .radius(16.0)
-        .continuous_corners()
-        .fill(card_bg())
-        .border_gradient(1.0, card_top_border(), card_bottom_border())
         .child(text("Акцент приложения").font(BODY_13).color(t.text))
         .child(swatches)
         .child(
@@ -168,14 +163,9 @@ fn wallpaper_picker(s: &State, t: Theme) -> El {
                 .child(thumb),
         );
     }
-    col()
-        .w_full()
+    glass_card()
         .gap(10.0)
         .padding(14.0)
-        .radius(16.0)
-        .continuous_corners()
-        .fill(card_bg())
-        .border_gradient(1.0, card_top_border(), card_bottom_border())
         .child(
             text("Фон переписки").font(BODY_13).color(t.text),
         )
@@ -242,15 +232,7 @@ fn profile_accent_picker(s: &State, _t: Theme) -> El {
                 .on_press(move |s: &mut State| s.set_profile_accent(cid)),
         );
     }
-    col()
-        .w_full()
-        .gap(8.0)
-        .padding(14.0)
-        .radius(16.0)
-        .continuous_corners()
-        .fill(card_bg())
-        .border_gradient(1.0, card_top_border(), card_bottom_border())
-        .child(swatches)
+    glass_card().gap(8.0).padding(14.0).child(swatches)
 }
 
 fn language_picker(s: &State, _t: Theme) -> El {
@@ -309,13 +291,5 @@ fn language_picker(s: &State, _t: Theme) -> El {
             );
         }
     }
-    col()
-        .w_full()
-        .gap(8.0)
-        .padding(14.0)
-        .radius(16.0)
-        .continuous_corners()
-        .fill(card_bg())
-        .border_gradient(1.0, card_top_border(), card_bottom_border())
-        .child(chips)
+    glass_card().gap(8.0).padding(14.0).child(chips)
 }

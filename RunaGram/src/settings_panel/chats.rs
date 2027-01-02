@@ -21,6 +21,20 @@ pub(super) fn chats_detail(s: &State, t: Theme) -> El {
                 t,
             ),
             switch_row(
+                "chats-folder-tags",
+                "Теги папок (Premium)",
+                s.settings.folder_tags_enabled,
+                |s: &mut State| s.toggle_folder_tags(),
+                t,
+            ),
+            switch_row(
+                "opt-top-chats",
+                "Часто используемые чаты",
+                !option_on(s, "disable_top_chats"),
+                |s: &mut State| s.toggle_option("disable_top_chats"),
+                t,
+            ),
+            switch_row(
                 "pref-unread-badges",
                 "Счётчик непрочитанных",
                 s.prefs.show_unread_badges,
@@ -129,14 +143,9 @@ fn folders_manager_card(s: &State, t: Theme) -> El {
                 ),
         );
     }
-    col()
-        .w_full()
-        .padding(12.0)
+    glass_card()
+        .padding(14.0)
         .gap(8.0)
-        .radius(16.0)
-        .continuous_corners()
-        .fill(card_bg())
-        .border_gradient(1.0, card_top_border(), card_bottom_border())
         .child(rows)
         .child(
             row()

@@ -257,6 +257,75 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
                 events.push(TdEvent::AutoDownloadPresets(presets));
             }
         }
+        Some("autosaveSettings") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("autosave") {
+                let parse_scope = |v: &Value| ScopeAutosave {
+                    autosave_photos: v
+                        .get("autosave_photos")
+                        .and_then(|x| x.as_bool())
+                        .unwrap_or(false),
+                    autosave_videos: v
+                        .get("autosave_videos")
+                        .and_then(|x| x.as_bool())
+                        .unwrap_or(false),
+                    max_video_file_size: v
+                        .get("max_video_file_size")
+                        .and_then(|x| x.as_i64())
+                        .unwrap_or(0),
+                };
+                let exceptions_count = val
+                    .get("exceptions")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.len())
+                    .unwrap_or(0);
+                events.push(TdEvent::AutosaveSettings(AutosaveSettings {
+                    private_chat_settings: val
+                        .get("private_chat_settings")
+                        .map(parse_scope)
+                        .unwrap_or_default(),
+                    group_settings: val
+                        .get("group_settings")
+                        .map(parse_scope)
+                        .unwrap_or_default(),
+                    channel_settings: val
+                        .get("channel_settings")
+                        .map(parse_scope)
+                        .unwrap_or_default(),
+                    exceptions_count,
+                }));
+            }
+        }
+        Some("networkStatistics") => {
+            if val.get("@extra").and_then(|v| v.as_str()) == Some("net_stats") {
+                let since_date = val.get("since_date").and_then(|v| v.as_i64()).unwrap_or(0);
+                let mut sent_bytes: i64 = 0;
+                let mut received_bytes: i64 = 0;
+                let mut call_duration_secs: f64 = 0.0;
+                if let Some(entries) = val.get("entries").and_then(|v| v.as_array()) {
+                    for e in entries {
+                        sent_bytes += e.get("sent_bytes").and_then(|v| v.as_i64()).unwrap_or(0);
+                        received_bytes += e
+                            .get("received_bytes")
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(0);
+                        if e.get("@type").and_then(|v| v.as_str())
+                            == Some("networkStatisticsEntryCall")
+                        {
+                            call_duration_secs += e
+                                .get("duration")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0);
+                        }
+                    }
+                }
+                events.push(TdEvent::NetworkStats(NetworkStats {
+                    since_date,
+                    sent_bytes,
+                    received_bytes,
+                    call_duration_secs,
+                }));
+            }
+        }
         Some("optionValueBoolean") => {
             if let Some(name) = val
                 .get("@extra")
@@ -465,6 +534,16 @@ pub(super) fn handle(val: &Value, events: &mut Vec<TdEvent>) -> bool {
             }
             if matches!(extra, Some("term_session" | "term_others")) {
                 events.push(TdEvent::SessionsRefresh);
+            }
+            if extra == Some("notif_reset_all") {
+                events.push(TdEvent::AccountStatus(
+                    "Настройки уведомлений сброшены".into(),
+                ));
+            }
+            if extra == Some("autosave_clear") {
+                events.push(TdEvent::AccountStatus(
+                    "Исключения автосохранения очищены".into(),
+                ));
             }
             if extra == Some("setProfilePhoto") {
                 events.push(TdEvent::MeRefresh);

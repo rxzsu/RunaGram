@@ -83,6 +83,16 @@ opt-level = 2
 [profile.dev.package.tlottie]
 opt-level = 3
 
+# Fast CI verification profile: no LLVM optimizations or debug symbols.
+[profile.ci]
+inherits = "dev"
+opt-level = 0
+debug = 0
+incremental = false
+
+[profile.ci.package."*"]
+opt-level = 0
+
 # Optimized release binary with sanitized paths.
 [profile.release]
 opt-level = 3

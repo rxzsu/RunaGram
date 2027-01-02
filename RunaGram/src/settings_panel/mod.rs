@@ -13,7 +13,6 @@ use rune::{
 pub(super) const NAV_W: f32 = 250.0;
 
 const TITLE_28: TextStyle = TextStyle::new(28.0, 700.0);
-const LABEL_14: TextStyle = TextStyle::new(14.0, 500.0);
 const BODY_13: TextStyle = TextStyle::new(13.0, 400.0);
 const SMALL_12: TextStyle = TextStyle::new(12.0, 400.0);
 const BTN_13: TextStyle = TextStyle::new(13.0, 600.0);

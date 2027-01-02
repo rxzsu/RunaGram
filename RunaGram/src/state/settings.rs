@@ -95,6 +95,7 @@ impl State {
         }
         self.load_option("disable_contact_registered_notifications");
         self.load_option("disable_sent_scheduled_message_notifications");
+        self.load_option("ignore_default_disable_notification");
     }
 
     pub fn set_profile_photo(&mut self, path: &std::path::Path) {
@@ -270,6 +271,7 @@ impl State {
             td.get_archive_settings();
             td.get_default_auto_delete();
         }
+        self.load_option("disable_top_chats");
     }
 
     pub fn load_appearance_settings(&mut self) {
@@ -303,8 +305,11 @@ impl State {
 
     pub fn load_data(&mut self) {
         self.settings.auto_download_loaded = false;
+        self.settings.autosave_loaded = false;
         if let Some(td) = &self.td {
             td.get_auto_download_presets();
+            td.get_autosave_settings();
+            td.get_network_statistics(false);
         }
         self.load_option("use_storage_optimizer");
         self.load_option("disable_persistent_network_statistics");
@@ -384,6 +389,128 @@ impl State {
             td.terminate_all_other_sessions();
         }
         self.settings.status = "Завершение сеансов…".into();
+    }
+
+    pub fn toggle_session_calls(&mut self, session_id: i64) {
+        let Some(sess) = self.settings.sessions.iter_mut().find(|x| x.id == session_id) else {
+            return;
+        };
+        let next = !sess.can_accept_calls;
+        sess.can_accept_calls = next;
+        if let Some(td) = &self.td {
+            td.toggle_session_can_accept_calls(session_id, next);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn toggle_session_secret_chats(&mut self, session_id: i64) {
+        let Some(sess) = self.settings.sessions.iter_mut().find(|x| x.id == session_id) else {
+            return;
+        };
+        let next = !sess.can_accept_secret_chats;
+        sess.can_accept_secret_chats = next;
+        if let Some(td) = &self.td {
+            td.toggle_session_can_accept_secret_chats(session_id, next);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn toggle_folder_tags(&mut self) {
+        let next = !self.settings.folder_tags_enabled;
+        self.settings.folder_tags_enabled = next;
+        if let Some(td) = &self.td {
+            td.toggle_chat_folder_tags(next);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn reset_all_notifs(&mut self) {
+        if let Some(td) = &self.td {
+            td.reset_all_notification_settings();
+            for scope in NotifScope::ALL {
+                td.get_scope_notification_settings(scope);
+            }
+        }
+        self.settings.status = "Сброс уведомлений…".into();
+    }
+
+    pub fn toggle_autosave_photos(&mut self, scope: AutosaveScope) {
+        let snap = {
+            let s = self.settings.autosave.get_mut(scope);
+            s.autosave_photos = !s.autosave_photos;
+            s.clone()
+        };
+        if let Some(td) = &self.td {
+            td.set_autosave_settings(scope, &snap);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn toggle_autosave_videos(&mut self, scope: AutosaveScope) {
+        let snap = {
+            let s = self.settings.autosave.get_mut(scope);
+            s.autosave_videos = !s.autosave_videos;
+            s.clone()
+        };
+        if let Some(td) = &self.td {
+            td.set_autosave_settings(scope, &snap);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn cycle_autosave_video_size(&mut self, scope: AutosaveScope) {
+        const P: [i64; 5] = [5, 10, 20, 50, 100];
+        let snap = {
+            let s = self.settings.autosave.get_mut(scope);
+            let cur_mb = s.max_video_file_size / (1024 * 1024);
+            let idx = P.iter().position(|&x| x == cur_mb).unwrap_or(1);
+            s.max_video_file_size = P[(idx + 1) % P.len()] * 1024 * 1024;
+            s.clone()
+        };
+        if let Some(td) = &self.td {
+            td.set_autosave_settings(scope, &snap);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn clear_autosave_exceptions(&mut self) {
+        self.settings.autosave.exceptions_count = 0;
+        if let Some(td) = &self.td {
+            td.clear_autosave_settings_exceptions();
+        }
+        self.settings.status = "Очистка исключений…".into();
+    }
+
+    pub fn cycle_autodl_bitrate(&mut self, preset: NetPreset) {
+        const P: [i32; 4] = [0, 750_000, 1_500_000, 3_000_000];
+        let snap = {
+            let dl = self.settings.auto_download.get_mut(preset);
+            let idx = P
+                .iter()
+                .position(|&x| x == dl.video_upload_bitrate)
+                .unwrap_or(0);
+            dl.video_upload_bitrate = P[(idx + 1) % P.len()];
+            dl.clone()
+        };
+        if let Some(td) = &self.td {
+            td.set_auto_download(preset, &snap);
+        }
+        self.settings.status = "Сохранение…".into();
+    }
+
+    pub fn refresh_network_stats(&mut self) {
+        if let Some(td) = &self.td {
+            td.get_network_statistics(false);
+        }
+    }
+
+    pub fn reset_network_stats(&mut self) {
+        if let Some(td) = &self.td {
+            td.reset_network_statistics();
+            td.get_network_statistics(false);
+        }
+        self.settings.network_stats = None;
+        self.settings.status = "Статистика сети сброшена".into();
     }
 
     fn send_archive(&mut self) {

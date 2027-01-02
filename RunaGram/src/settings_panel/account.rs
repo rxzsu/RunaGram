@@ -45,28 +45,38 @@ pub(super) fn account_detail(s: &State, t: Theme) -> El {
 
     let mut out = col().w_full().gap(12.0);
     if let Some(me) = &s.settings.me {
-        let name = format!("{} {}", me.first_name, me.last_name);
-        let phone = if me.phone.is_empty() {
-            format!("ID {}", me.id)
-        } else {
+        let name = format!("{} {}", me.first_name, me.last_name).trim().to_string();
+        let sub = if !me.username.is_empty() && !me.phone.is_empty() {
+            format!("@{} · {}", me.username, me.phone)
+        } else if !me.username.is_empty() {
+            format!("@{}", me.username)
+        } else if !me.phone.is_empty() {
             me.phone.clone()
+        } else {
+            format!("ID {}", me.id)
         };
         out = out.child(
-            card_box(vec![row()
-                .w_full()
+            glass_card()
+                .padding(18.0)
                 .gap(10.0)
-                .center_y()
-                .child(avatar_el(me.photo_path.as_ref(), &name, s))
+                .items_center()
+                .child(avatar_el_lg(me.photo_path.as_ref(), &name, s))
                 .child(
                     col()
                         .gap(2.0)
-                        .grow(1.0)
-                        .child(text(name.trim().to_string()).font(LABEL_14).color(t.text))
-                        .child(text(phone).font(SMALL_12).color(t.text_secondary)),
-                )]),
+                        .items_center()
+                        .child(
+                            text(name)
+                                .font(TextStyle::new(19.0, 700.0))
+                                .color(t.text),
+                        )
+                        .child(text(sub).font(SMALL_12).color(secondary_label())),
+                )
+                .child(photo_button(t)),
         );
+    } else {
+        out = out.child(photo_button(t));
     }
-    out = out.child(photo_button(t));
     out.child(card_box(fields).key("account-fields"))
         .child(status_line(s, t))
         .child(primary_wide("settings-account-save", "Сохранить", |s: &mut State| {
@@ -75,14 +85,14 @@ pub(super) fn account_detail(s: &State, t: Theme) -> El {
         .child(danger_zone(s, t))
 }
 
-fn avatar_el(photo: Option<&std::path::PathBuf>, name: &str, s: &State) -> El {
+fn avatar_el_lg(photo: Option<&std::path::PathBuf>, name: &str, s: &State) -> El {
     if let Some(path) = photo
         && let Some(decoded) = s.media.images.get(path, true)
     {
         return el()
-            .size(40.0, 40.0)
-            .radius(20.0)
-            .clip_rounded(20.0)
+            .size(64.0, 64.0)
+            .radius(32.0)
+            .clip_rounded(32.0)
             .pixels_fit(&decoded.pixels, SurfaceFit::ScaleDown);
     }
     let initial = name
@@ -92,11 +102,11 @@ fn avatar_el(photo: Option<&std::path::PathBuf>, name: &str, s: &State) -> El {
         .unwrap_or('R')
         .to_uppercase()
         .to_string();
-    el().size(40.0, 40.0)
-        .radius(20.0)
+    el().size(64.0, 64.0)
+        .radius(32.0)
         .fill(tg_blue())
         .center()
-        .child(text(initial).font(LABEL_14).color(Color::WHITE))
+        .child(text(initial).font(TextStyle::new(24.0, 700.0)).color(Color::WHITE))
 }
 
 fn photo_button(_t: Theme) -> El {
@@ -104,19 +114,18 @@ fn photo_button(_t: Theme) -> El {
         .key("account-set-photo")
         .role("button")
         .label("Сменить фото профиля")
-        .w_full()
-        .h(42.0)
-        .radius(13.0)
-        .continuous_corners()
-        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x07))
-        .border(1.0, Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x0C))
-        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x12))
-        .press_scale(0.98)
+        .h(32.0)
+        .px(16.0)
+        .radius(16.0)
+        .fill(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x09))
+        .border(0.5, hairline())
+        .hover(Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x14))
+        .press_scale(0.96)
         .motion(motion::SNAPPY)
         .center()
         .child(
-            text("Сменить фото профиля")
-                .font(BTN_13)
+            text("Сменить фото")
+                .font(TextStyle::new(12.5, 600.0))
                 .color(Color::srgb_u8(0xE6, 0xE8, 0xEE)),
         )
         .on_press(|_s: &mut State, tx: &mut Tx| {
@@ -177,14 +186,7 @@ fn danger_tint_btn<F: Fn(&mut State) + 'static>(
 }
 
 fn danger_zone(s: &State, t: Theme) -> El {
-    let mut card = col()
-        .w_full()
-        .gap(10.0)
-        .padding(14.0)
-        .radius(16.0)
-        .continuous_corners()
-        .fill(card_bg())
-        .border_gradient(1.0, card_top_border(), card_bottom_border());
+    let mut card = glass_card().gap(10.0).padding(14.0);
     match s.settings.confirm {
         Some(SettingsConfirm::Logout) => {
             card = card

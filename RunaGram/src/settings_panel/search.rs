@@ -37,6 +37,8 @@ fn catalog() -> Vec<Entry> {
         Entry { tab: Devices, label: "Активные сеансы", keys: "устройства сессии сеансы terminating", icon: "devices" },
         Entry { tab: Devices, label: "Завершить остальные сеансы", keys: "завершить все устройства", icon: "devices" },
         Entry { tab: Devices, label: "Завершать неактивные через", keys: "неактивные сеансы ttl", icon: "devices-inactive-ttl" },
+        Entry { tab: Devices, label: "Приём звонков на устройстве", keys: "звонки сеанс calls", icon: "session-calls" },
+        Entry { tab: Devices, label: "Секретные чаты на устройстве", keys: "секретные чаты сеанс secret", icon: "session-secret" },
         // Оформление
         Entry { tab: Appearance, label: "Точка «в сети»", keys: "онлайн статусвидимость", icon: "pref-online-dot" },
         Entry { tab: Appearance, label: "Анимации подарков", keys: "подарки анимация", icon: "pref-gift-animations" },
@@ -47,6 +49,8 @@ fn catalog() -> Vec<Entry> {
         // Чаты
         Entry { tab: Chats, label: "Расстояние между чатами", keys: "плотность размер список", icon: "pref-chat-density" },
         Entry { tab: Chats, label: "Папки чатов", keys: "папки folder", icon: "pref-show-folders" },
+        Entry { tab: Chats, label: "Теги папок (Premium)", keys: "теги папок tags premium", icon: "chats-folder-tags" },
+        Entry { tab: Chats, label: "Часто используемые чаты", keys: "топ чаты недавние контакты top chats", icon: "opt-top-chats" },
         Entry { tab: Chats, label: "Счётчик непрочитанных", keys: "непрочитанные бейдж счётчик", icon: "pref-unread-badges" },
         Entry { tab: Chats, label: "Время последнего сообщения", keys: "время сообщение", icon: "pref-chat-time" },
         Entry { tab: Chats, label: "Галочки прочтения", keys: "галочки чекмарки прочтение", icon: "pref-read-ticks" },
@@ -66,6 +70,8 @@ fn catalog() -> Vec<Entry> {
         Entry { tab: Notifications, label: "Показывать имя и эмодзи", keys: "превью уведомления имя", icon: "notif-rx-preview" },
         Entry { tab: Notifications, label: "Контакт зарегистрировался", keys: "контакт регистрация", icon: "opt-contact-registered" },
         Entry { tab: Notifications, label: "Отложенные сообщения", keys: "отложенные send scheduled", icon: "opt-scheduled-sent" },
+        Entry { tab: Notifications, label: "Игнорировать глобальный mute", keys: "игнорировать беззвучный mute", icon: "opt-ignore-default-mute" },
+        Entry { tab: Notifications, label: "Сбросить все настройки уведомлений", keys: "сбросить уведомления reset", icon: "notif-reset-all" },
         // Данные и память
         Entry { tab: Data, label: "Автозагрузка медиа", keys: "автозагрузка медиа данные", icon: "autodl-enabled" },
         Entry { tab: Data, label: "Прелоад видео", keys: "видео предзагрузка", icon: "autodl-videos" },
@@ -77,6 +83,9 @@ fn catalog() -> Vec<Entry> {
         Entry { tab: Data, label: "Оптимизация хранилища", keys: "хранилище оптимизация память", icon: "opt-storage-optimizer" },
         Entry { tab: Data, label: "Статистика сети на диске", keys: "статистика сеть диск", icon: "opt-persistent-stats" },
         Entry { tab: Data, label: "Кэш TDLib", keys: "кэш очистить память", icon: "data-cache" },
+        Entry { tab: Data, label: "Автосохранение фото и видео", keys: "автосохранение галерея autosave фото видео", icon: "autosave-photos" },
+        Entry { tab: Data, label: "Битрейт загрузки видео", keys: "битрейт видео качество bitrate", icon: "autodl-bitrate" },
+        Entry { tab: Data, label: "Использование сети", keys: "статистика сети трафик отправлено получено", icon: "net-stats" },
         // Звёзды
         Entry { tab: Stars, label: "Баланс Telegram Stars", keys: "звёзды stars баланс", icon: "stars" },
         Entry { tab: Stars, label: "История операций", keys: "история операции звёзды", icon: "stars-history" },

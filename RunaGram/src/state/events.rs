@@ -1291,6 +1291,13 @@ impl State {
                 self.settings.auto_download = p;
                 self.settings.auto_download_loaded = true;
             }
+            TdEvent::AutosaveSettings(a) => {
+                self.settings.autosave = a;
+                self.settings.autosave_loaded = true;
+            }
+            TdEvent::NetworkStats(ns) => {
+                self.settings.network_stats = Some(ns);
+            }
             TdEvent::SavedSounds(sounds) => {
                 self.settings.sounds = sounds;
                 self.settings.sounds_loaded = true;

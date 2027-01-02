@@ -101,9 +101,16 @@ fn is_settings_save_extra(extra: &str) -> bool {
             | "term_session"
             | "term_others"
             | "session_ttl_set"
+            | "session_calls_set"
+            | "session_secret_set"
             | "archive_set"
             | "auto_delete_set"
             | "default_reaction_set"
+            | "autosave_set"
+            | "autosave_clear"
+            | "folder_tags_set"
+            | "notif_reset_all"
+            | "net_stats_reset"
             | "setProfilePhoto"
             | "accent_set"
             | "logout"
@@ -127,7 +134,25 @@ fn parse_session(val: &Value) -> SessionInfo {
     SessionInfo {
         id: val.get("id").and_then(|v| v.as_i64()).unwrap_or(0),
         is_current: val.get("is_current").and_then(|v| v.as_bool()).unwrap_or(false),
+        is_unconfirmed: val.get("is_unconfirmed").and_then(|v| v.as_bool()).unwrap_or(false),
+        can_accept_calls: val
+            .get("can_accept_calls")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        can_accept_secret_chats: val
+            .get("can_accept_secret_chats")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        is_official_application: val
+            .get("is_official_application")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
         app_name,
+        app_version: val
+            .get("application_version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
         device_model,
         platform: val
             .get("platform")
@@ -149,6 +174,10 @@ fn parse_session(val: &Value) -> SessionInfo {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
+        log_in_date: val
+            .get("log_in_date")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0),
         last_active_date: val
             .get("last_active_date")
             .and_then(|v| v.as_i64())

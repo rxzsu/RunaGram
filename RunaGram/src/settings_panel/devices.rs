@@ -29,7 +29,7 @@ fn current_badge() -> El {
 }
 
 fn session_card(session: &SessionInfo, t: Theme) -> El {
-    let title = if session.app_name.trim().is_empty() {
+    let base_title = if session.app_name.trim().is_empty() {
         if session.device_model.trim().is_empty() {
             "Устройство".to_string()
         } else {
@@ -39,6 +39,11 @@ fn session_card(session: &SessionInfo, t: Theme) -> El {
         session.app_name.clone()
     } else {
         format!("{} — {}", session.app_name, session.device_model)
+    };
+    let title = if session.app_version.trim().is_empty() {
+        base_title
+    } else {
+        format!("{base_title} · v{}", session.app_version)
     };
     let mut os = String::new();
     if !session.platform.is_empty() {
@@ -64,7 +69,7 @@ fn session_card(session: &SessionInfo, t: Theme) -> El {
         net.push_str(&session.location);
     }
 
-    let mut meta = col().gap(3.0).grow(1.0).child(
+    let mut meta = col().gap(3.0).grow(1.0).shrink().min_w(0.0).child(
         text(title)
             .font(TextStyle::new(14.5, 500.0))
             .color(t.text)
@@ -89,11 +94,17 @@ fn session_card(session: &SessionInfo, t: Theme) -> El {
         .child(meta);
     if session.is_current {
         head = head.child(current_badge());
+    } else if session.is_unconfirmed {
+        head = head.child(status_pill(
+            "Не подтверждён",
+            Color::srgba_u8(0xFF, 0x9F, 0x0A, 0x1E),
+            Color::srgb_u8(0xFF, 0xB3, 0x40),
+        ));
     }
 
     let mut lines = vec![head];
-    if !net.is_empty() || session.last_active_date > 0 {
-        let mut sub = col().w_full().gap(3.0).ml(50.0);
+    if !net.is_empty() || session.last_active_date > 0 || session.log_in_date > 0 {
+        let mut sub = col().w_full().gap(2.5).ml(50.0);
         sub = sub.child(text(os).font(SMALL_12).color(secondary_label()));
         if !net.is_empty() {
             sub = sub.child(text(net).font(SMALL_12).color(secondary_label()));
@@ -108,35 +119,60 @@ fn session_card(session: &SessionInfo, t: Theme) -> El {
                 .color(secondary_label()),
             );
         }
+        if session.log_in_date > 0 && session.log_in_date != session.last_active_date {
+            sub = sub.child(
+                text(format!(
+                    "Вход: {}",
+                    crate::format::format_date_time(session.log_in_date)
+                ))
+                .font(TextStyle::new(11.5, 400.0))
+                .color(Color::srgb_u8(0x6E, 0x6E, 0x73)),
+            );
+        }
         lines.push(sub);
     }
+
+    let id = session.id;
+    let mut actions = row().w_full().ml(50.0).pt(4.0).gap(6.0).flex_wrap();
+    actions = actions
+        .child(chip_toggle(
+            &format!("session-calls-{id}"),
+            "Звонки",
+            session.can_accept_calls,
+            move |s: &mut State| s.toggle_session_calls(id),
+        ))
+        .child(chip_toggle(
+            &format!("session-secret-{id}"),
+            "Секр. чаты",
+            session.can_accept_secret_chats,
+            move |s: &mut State| s.toggle_session_secret_chats(id),
+        ));
     if !session.is_current {
-        let id = session.id;
-        lines.push(
-            row().w_full().ml(50.0).pt(4.0).child(
-                el()
-                    .key(format!("session-terminate-{id}"))
-                    .role("button")
-                    .label("Завершить сеанс")
-                    .h(32.0)
-                    .px(12.0)
-                    .radius(9.0)
-                    .fill(Color::srgba_u8(0xFF, 0x69, 0x60, 0x14))
-                    .hover(Color::srgba_u8(0xFF, 0x69, 0x60, 0x24))
-                    .press_scale(0.97)
-                    .motion(motion::SNAPPY)
-                    .center()
-                    .on_press(move |s: &mut State| s.terminate_session(id))
-                    .child(
-                        text("Завершить сеанс")
-                            .font(TextStyle::new(12.5, 600.0))
-                            .color(Color::srgb_u8(0xFF, 0x69, 0x60)),
-                    ),
-            ),
+        actions = actions.child(
+            el()
+                .key(format!("session-terminate-{id}"))
+                .role("button")
+                .label("Завершить сеанс")
+                .h(28.0)
+                .px(11.0)
+                .radius(9.0)
+                .continuous_corners()
+                .fill(Color::srgba_u8(0xFF, 0x69, 0x60, 0x14))
+                .hover(Color::srgba_u8(0xFF, 0x69, 0x60, 0x24))
+                .press_scale(0.97)
+                .motion(motion::SNAPPY)
+                .center()
+                .on_press(move |s: &mut State| s.terminate_session(id))
+                .child(
+                    text("Завершить")
+                        .font(TextStyle::new(11.5, 600.0))
+                        .color(Color::srgb_u8(0xFF, 0x69, 0x60)),
+                ),
         );
     }
+    lines.push(actions);
     glass_card()
-        .padding(12.0)
+        .padding(14.0)
         .gap(10.0)
         .children(lines)
         .key(format!("session-card-{}", session.id))

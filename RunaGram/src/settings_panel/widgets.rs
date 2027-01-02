@@ -376,3 +376,141 @@ pub(super) fn close_small(_t: Theme) -> El {
         .child(close_icon(Color::srgb_u8(0xE5, 0xE5, 0xEA)))
         .on_press(|s: &mut State| s.close_settings())
 }
+
+/// Compact iOS-style segmented control shared by Notifications, Data and Proxy tabs.
+pub(super) fn segmented_tabs<const N: usize>(
+    key_prefix: &str,
+    items: [(&str, bool, Box<dyn Fn(&mut State) + 'static>); N],
+    t: Theme,
+) -> El {
+    let mut seg = row()
+        .w_full()
+        .h(36.0)
+        .padding(3.0)
+        .gap(3.0)
+        .radius(11.0)
+        .continuous_corners()
+        .fill(input_bg())
+        .border(0.5, hairline());
+    for (i, (label, selected, on_press)) in items.into_iter().enumerate() {
+        let mut pill = el()
+            .key(format!("{key_prefix}-{i}"))
+            .role("button")
+            .label(label)
+            .checked(selected)
+            .grow(1.0)
+            .shrink()
+            .h(28.0)
+            .radius(8.0)
+            .continuous_corners()
+            .motion(motion::SNAPPY)
+            .center();
+        pill = if selected {
+            pill.fill(Color::srgb_u8(0x3A, 0x3A, 0x3C))
+                .shadow(1.0, 3.0, Color::srgba_u8(0x00, 0x00, 0x00, 0x30))
+        } else {
+            pill.fill(Color::TRANSPARENT).hover(hover_bg())
+        };
+        seg = seg.child(
+            pill.press_scale(0.97)
+                .child(
+                    text(label.to_string())
+                        .font(TextStyle::new(12.5, if selected { 600.0 } else { 500.0 }))
+                        .color(if selected { Color::WHITE } else { t.text_secondary }),
+                )
+                .on_press(move |s: &mut State| on_press(s)),
+        );
+    }
+    seg
+}
+
+/// Small pill badge (e.g. "Это устройство", "Не подтверждён").
+pub(super) fn status_pill(label: &str, bg: Color, fg: Color) -> El {
+    row()
+        .h(20.0)
+        .px(8.0)
+        .radius(10.0)
+        .continuous_corners()
+        .fill(bg)
+        .center_y()
+        .child(
+            text(label.to_string())
+                .font(TextStyle::new(10.5, 600.0))
+                .color(fg),
+        )
+}
+
+/// Soft destructive action button spanning the full card width.
+pub(super) fn soft_danger_wide<F: Fn(&mut State) + 'static>(
+    key: &str,
+    label: &'static str,
+    action: F,
+) -> El {
+    el().key(key.to_string())
+        .role("button")
+        .label(label)
+        .w_full()
+        .h(42.0)
+        .radius(11.0)
+        .continuous_corners()
+        .fill(Color::srgba_u8(0xFF, 0x45, 0x3A, 0x12))
+        .border(0.5, Color::srgba_u8(0xFF, 0x45, 0x3A, 0x26))
+        .hover(Color::srgba_u8(0xFF, 0x45, 0x3A, 0x20))
+        .press_scale(0.98)
+        .motion(motion::SNAPPY)
+        .center()
+        .on_press(action)
+        .child(
+            text(label)
+                .font(TextStyle::new(14.0, 500.0))
+                .color(Color::srgb_u8(0xFF, 0x69, 0x61)),
+        )
+}
+
+/// Compact pill toggle chip for per-session capabilities (calls / secret chats).
+pub(super) fn chip_toggle<F: Fn(&mut State) + 'static>(
+    key: &str,
+    label: &'static str,
+    on: bool,
+    action: F,
+) -> El {
+    el().key(key.to_string())
+        .role("switch")
+        .label(label)
+        .checked(on)
+        .h(28.0)
+        .px(11.0)
+        .radius(9.0)
+        .continuous_corners()
+        .fill(if on {
+            tg_blue().alpha(0.18)
+        } else {
+            Color::srgba_u8(0xFF, 0xFF, 0xFF, 0x06)
+        })
+        .border(
+            0.5,
+            if on {
+                tg_blue().alpha(0.45)
+            } else {
+                hairline()
+            },
+        )
+        .hover(if on {
+            tg_blue().alpha(0.26)
+        } else {
+            hover_bg()
+        })
+        .press_scale(0.96)
+        .motion(motion::SNAPPY)
+        .center()
+        .on_press(action)
+        .child(
+            text(if on {
+                format!("✓ {label}")
+            } else {
+                label.to_string()
+            })
+            .font(TextStyle::new(11.5, 600.0))
+            .color(if on { tg_blue() } else { secondary_label() }),
+        )
+}

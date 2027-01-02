@@ -471,10 +471,18 @@ pub(super) fn row_icon(key: &str) -> El {
         video_icon(c)
     } else if k.contains("music") || k.contains("song") {
         music_icon(c)
-    } else if k.contains("download") || k.contains("autodl") {
+    } else if k.contains("bitrate") {
+        video_icon(c)
+    } else if k.contains("download") || k.contains("autodl") || k.contains("autosave") {
         download_icon(c)
-    } else if k.contains("storage") || k.contains("cache") || k.contains("optimizer") || k.contains("stats") || k.contains("data") {
+    } else if k.contains("storage") || k.contains("cache") || k.contains("optimizer") || k.contains("stats") || k.contains("data") || k.contains("net-stats") {
         data_icon(c)
+    } else if k.contains("tags") {
+        folder_icon(c)
+    } else if k.contains("top-chats") {
+        chat_icon(c)
+    } else if k.contains("ignore-default-mute") {
+        bell_icon(c)
     } else if k.contains("chart") || k.contains("persistent") {
         chart_icon(c)
     } else if k.contains("ipv6") || k.contains("network") || k.contains("proxy") || k.contains("link") || k.contains("show_link") {

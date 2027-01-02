@@ -1462,6 +1462,8 @@ pub enum TdEvent {
     DefaultAutoDelete(i64),
     DefaultReaction(String),
     AutoDownloadPresets(AutoDownloadPresets),
+    AutosaveSettings(AutosaveSettings),
+    NetworkStats(NetworkStats),
     SavedSounds(Vec<SavedSound>),
     AccentColors(Vec<AccentSwatch>),
     MeRefresh,
@@ -2066,13 +2068,103 @@ pub struct SavedSound {
 pub struct SessionInfo {
     pub id: i64,
     pub is_current: bool,
+    pub is_unconfirmed: bool,
+    pub can_accept_calls: bool,
+    pub can_accept_secret_chats: bool,
+    pub is_official_application: bool,
     pub app_name: String,
+    pub app_version: String,
     pub device_model: String,
     pub platform: String,
     pub system_version: String,
     pub ip_address: String,
     pub location: String,
+    pub log_in_date: i64,
     pub last_active_date: i64,
+}
+
+/// TDLib `autosaveSettingsScope`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutosaveScope {
+    PrivateChats,
+    GroupChats,
+    ChannelChats,
+}
+
+impl AutosaveScope {
+    pub const ALL: [AutosaveScope; 3] = [
+        AutosaveScope::PrivateChats,
+        AutosaveScope::GroupChats,
+        AutosaveScope::ChannelChats,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            AutosaveScope::PrivateChats => "private",
+            AutosaveScope::GroupChats => "group",
+            AutosaveScope::ChannelChats => "channel",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AutosaveScope::PrivateChats => "ЛС",
+            AutosaveScope::GroupChats => "Группы",
+            AutosaveScope::ChannelChats => "Каналы",
+        }
+    }
+
+    pub fn td_type(self) -> &'static str {
+        match self {
+            AutosaveScope::PrivateChats => "autosaveSettingsScopePrivateChats",
+            AutosaveScope::GroupChats => "autosaveSettingsScopeGroupChats",
+            AutosaveScope::ChannelChats => "autosaveSettingsScopeChannelChats",
+        }
+    }
+}
+
+/// TDLib `scopeAutosaveSettings`.
+#[derive(Debug, Clone, Default)]
+pub struct ScopeAutosave {
+    pub autosave_photos: bool,
+    pub autosave_videos: bool,
+    pub max_video_file_size: i64,
+}
+
+/// TDLib `autosaveSettings`.
+#[derive(Debug, Clone, Default)]
+pub struct AutosaveSettings {
+    pub private_chat_settings: ScopeAutosave,
+    pub group_settings: ScopeAutosave,
+    pub channel_settings: ScopeAutosave,
+    pub exceptions_count: usize,
+}
+
+impl AutosaveSettings {
+    pub fn get(&self, scope: AutosaveScope) -> &ScopeAutosave {
+        match scope {
+            AutosaveScope::PrivateChats => &self.private_chat_settings,
+            AutosaveScope::GroupChats => &self.group_settings,
+            AutosaveScope::ChannelChats => &self.channel_settings,
+        }
+    }
+
+    pub fn get_mut(&mut self, scope: AutosaveScope) -> &mut ScopeAutosave {
+        match scope {
+            AutosaveScope::PrivateChats => &mut self.private_chat_settings,
+            AutosaveScope::GroupChats => &mut self.group_settings,
+            AutosaveScope::ChannelChats => &mut self.channel_settings,
+        }
+    }
+}
+
+/// Summary of TDLib `networkStatistics`.
+#[derive(Debug, Clone, Default)]
+pub struct NetworkStats {
+    pub since_date: i64,
+    pub sent_bytes: i64,
+    pub received_bytes: i64,
+    pub call_duration_secs: f64,
 }
 
 /// TDLib `archiveChatListSettings`.

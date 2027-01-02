@@ -23,8 +23,16 @@ runs:
       with:
         components: clippy
 
+    - name: Exclude Cargo and target from Windows Defender
+      if: runner.os == 'Windows'
+      continue-on-error: true
+      shell: pwsh
+      run: |
+        Add-MpPreference -ExclusionPath "$env:USERPROFILE\.cargo", "$env:GITHUB_WORKSPACE\RunaGram\target"
+
     - name: Cache Cargo (rust-cache)
       uses: Swatinem/rust-cache@v2
       with:
         workspaces: RunaGram
         key: ${{ inputs.profile }}-${{ steps.pin.outputs.rune }}
+        cache-on-failure: true

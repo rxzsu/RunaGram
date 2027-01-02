@@ -182,7 +182,7 @@ fn row_hint(tab: SettingsTab, s: &State) -> String {
                 s.settings.star_count.to_string()
             }
         }
-        SettingsTab::About => "0.1.0".into(),
+        SettingsTab::About => env!("CARGO_PKG_VERSION").into(),
         _ => String::new(),
     }
 }

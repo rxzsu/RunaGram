@@ -165,39 +165,25 @@ pub(super) fn proxy_detail(s: &State, t: Theme) -> El {
 }
 
 fn segmented_proxy(active: ProxyType, t: Theme) -> El {
-    let mut seg = row()
-        .w_full()
-        .h(36.0)
-        .padding(3.0)
-        .gap(3.0)
-        .radius(11.0)
-        .fill(input_bg())
-        .border(1.0, hairline());
-    for kind in [ProxyType::Socks5, ProxyType::Http, ProxyType::Mtproto] {
-        let selected = active == kind;
-        seg = seg.child(
-            el()
-                .key(format!("proxy-type-{}", kind.label()))
-                .role("button")
-                .label(kind.label())
-                .grow(1.0)
-                .h(28.0)
-                .radius(8.0)
-                .fill(if selected {
-                    tg_blue().alpha(0.9)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover(hover_bg())
-                .motion(motion::SNAPPY)
-                .center()
-                .child(
-                    text(kind.label())
-                        .font(TextStyle::new(11.5, 600.0))
-                        .color(if selected { Color::WHITE } else { t.text_secondary }),
-                )
-                .on_press(move |s: &mut State| s.proxy.proxy_type = kind),
-        );
-    }
-    seg
+    segmented_tabs(
+        "proxy-type",
+        [
+            (
+                ProxyType::Socks5.label(),
+                active == ProxyType::Socks5,
+                Box::new(|s: &mut State| s.proxy.proxy_type = ProxyType::Socks5),
+            ),
+            (
+                ProxyType::Http.label(),
+                active == ProxyType::Http,
+                Box::new(|s: &mut State| s.proxy.proxy_type = ProxyType::Http),
+            ),
+            (
+                ProxyType::Mtproto.label(),
+                active == ProxyType::Mtproto,
+                Box::new(|s: &mut State| s.proxy.proxy_type = ProxyType::Mtproto),
+            ),
+        ],
+        t,
+    )
 }

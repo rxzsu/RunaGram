@@ -262,6 +262,86 @@ impl TdClient {
         }));
     }
 
+    pub fn toggle_session_can_accept_calls(&self, session_id: i64, can_accept_calls: bool) {
+        self.send_json(json!({
+            "@type": "toggleSessionCanAcceptCalls",
+            "session_id": session_id,
+            "can_accept_calls": can_accept_calls,
+            "@extra": "session_calls_set"
+        }));
+    }
+
+    pub fn toggle_session_can_accept_secret_chats(
+        &self,
+        session_id: i64,
+        can_accept_secret_chats: bool,
+    ) {
+        self.send_json(json!({
+            "@type": "toggleSessionCanAcceptSecretChats",
+            "session_id": session_id,
+            "can_accept_secret_chats": can_accept_secret_chats,
+            "@extra": "session_secret_set"
+        }));
+    }
+
+    pub fn toggle_chat_folder_tags(&self, are_tags_enabled: bool) {
+        self.send_json(json!({
+            "@type": "toggleChatFolderTags",
+            "are_tags_enabled": are_tags_enabled,
+            "@extra": "folder_tags_set"
+        }));
+    }
+
+    pub fn reset_all_notification_settings(&self) {
+        self.send_json(json!({
+            "@type": "resetAllNotificationSettings",
+            "@extra": "notif_reset_all"
+        }));
+    }
+
+    pub fn get_autosave_settings(&self) {
+        self.send_json(json!({
+            "@type": "getAutosaveSettings",
+            "@extra": "autosave"
+        }));
+    }
+
+    pub fn set_autosave_settings(&self, scope: AutosaveScope, s: &ScopeAutosave) {
+        self.send_json(json!({
+            "@type": "setAutosaveSettings",
+            "scope": { "@type": scope.td_type() },
+            "settings": {
+                "@type": "scopeAutosaveSettings",
+                "autosave_photos": s.autosave_photos,
+                "autosave_videos": s.autosave_videos,
+                "max_video_file_size": s.max_video_file_size
+            },
+            "@extra": "autosave_set"
+        }));
+    }
+
+    pub fn clear_autosave_settings_exceptions(&self) {
+        self.send_json(json!({
+            "@type": "clearAutosaveSettingsExceptions",
+            "@extra": "autosave_clear"
+        }));
+    }
+
+    pub fn get_network_statistics(&self, only_current: bool) {
+        self.send_json(json!({
+            "@type": "getNetworkStatistics",
+            "only_current": only_current,
+            "@extra": "net_stats"
+        }));
+    }
+
+    pub fn reset_network_statistics(&self) {
+        self.send_json(json!({
+            "@type": "resetNetworkStatistics",
+            "@extra": "net_stats_reset"
+        }));
+    }
+
     pub fn get_archive_settings(&self) {
         self.send_json(json!({
             "@type": "getArchiveChatListSettings",

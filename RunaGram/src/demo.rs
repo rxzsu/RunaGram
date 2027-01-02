@@ -454,6 +454,7 @@ fn chats_settings_scene(s: &mut State) {
     s.settings.default_auto_delete = 7 * 86_400;
     s.settings.auto_delete_loaded = true;
     s.settings.default_reaction = "🔥".into();
+    s.settings.folder_tags_enabled = true;
 }
 
 fn privacy_scene(s: &mut State) {
@@ -510,45 +511,69 @@ fn devices_scene(s: &mut State) {
         crate::tdlib::SessionInfo {
             id: 1,
             is_current: true,
+            is_unconfirmed: false,
+            can_accept_calls: true,
+            can_accept_secret_chats: true,
+            is_official_application: false,
             app_name: "RunaGram".into(),
+            app_version: env!("CARGO_PKG_VERSION").into(),
             device_model: "Desktop".into(),
             platform: "Windows".into(),
             system_version: "11".into(),
             ip_address: "127.0.0.1".into(),
             location: "Москва, Россия".into(),
+            log_in_date: 1_797_100_000,
             last_active_date: 1_797_970_000,
         },
         crate::tdlib::SessionInfo {
             id: 2,
             is_current: false,
+            is_unconfirmed: false,
+            can_accept_calls: true,
+            can_accept_secret_chats: false,
+            is_official_application: true,
             app_name: "Telegram".into(),
+            app_version: "11.5".into(),
             device_model: "iPhone 15 Pro".into(),
             platform: "iOS".into(),
             system_version: "18.1".into(),
             ip_address: "95.165.0.1".into(),
             location: "Москва, Россия".into(),
+            log_in_date: 1_796_800_000,
             last_active_date: 1_797_950_000,
         },
         crate::tdlib::SessionInfo {
             id: 3,
             is_current: false,
+            is_unconfirmed: true,
+            can_accept_calls: false,
+            can_accept_secret_chats: false,
+            is_official_application: true,
             app_name: "Telegram Android".into(),
+            app_version: "11.4".into(),
             device_model: "Pixel 8".into(),
             platform: "Android".into(),
             system_version: "15".into(),
             ip_address: "31.170.0.2".into(),
             location: "Санкт-Петербург, Россия".into(),
+            log_in_date: 1_797_850_000,
             last_active_date: 1_797_900_000,
         },
         crate::tdlib::SessionInfo {
             id: 4,
             is_current: false,
+            is_unconfirmed: false,
+            can_accept_calls: true,
+            can_accept_secret_chats: true,
+            is_official_application: true,
             app_name: "Telegram Desktop".into(),
+            app_version: "5.9".into(),
             device_model: "PC".into(),
             platform: "Linux".into(),
             system_version: "6.8".into(),
             ip_address: "188.170.0.3".into(),
             location: "Казань, Россия".into(),
+            log_in_date: 1_795_000_000,
             last_active_date: 1_797_800_000,
         },
     ];
@@ -621,7 +646,7 @@ fn data_scene(s: &mut State) {
         max_photo_file_size: 10 * 1024 * 1024,
         max_video_file_size: 100 * 1024 * 1024,
         max_other_file_size: 50 * 1024 * 1024,
-        video_upload_bitrate: 2000,
+        video_upload_bitrate: 1_500_000,
         preload_large_videos: videos,
         preload_next_audio: audio,
         preload_stories: stories,
@@ -639,6 +664,32 @@ fn data_scene(s: &mut State) {
     s.settings
         .bool_options
         .insert("disable_persistent_network_statistics".into(), false);
+    s.settings.autosave = crate::tdlib::AutosaveSettings {
+        private_chat_settings: crate::tdlib::ScopeAutosave {
+            autosave_photos: true,
+            autosave_videos: true,
+            max_video_file_size: 20 * 1024 * 1024,
+        },
+        group_settings: crate::tdlib::ScopeAutosave {
+            autosave_photos: true,
+            autosave_videos: false,
+            max_video_file_size: 10 * 1024 * 1024,
+        },
+        channel_settings: crate::tdlib::ScopeAutosave {
+            autosave_photos: false,
+            autosave_videos: false,
+            max_video_file_size: 5 * 1024 * 1024,
+        },
+        exceptions_count: 3,
+    };
+    s.settings.autosave_loaded = true;
+    s.settings.network_stats = Some(crate::tdlib::NetworkStats {
+        since_date: 1_795_000_000,
+        sent_bytes: 184 * 1024 * 1024,
+        received_bytes: 1_420 * 1024 * 1024,
+        call_duration_secs: 5400.0,
+    });
+    s.settings.storage_stats = Some((482 * 1024 * 1024, 1284));
 }
 
 fn appearance_scene(s: &mut State) {

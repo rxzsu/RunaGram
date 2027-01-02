@@ -38,22 +38,17 @@ jobs:
       - name: Prepare build environment
         uses: ./.github/actions/prepare
         with:
-          profile: debug
+          profile: ci
 
       - name: Clippy on RunaGram (vendor warnings silenced, ours strict)
         env:
           RUSTFLAGS: "-Awarnings"
         run: cargo clippy --locked --all-targets --no-deps --manifest-path RunaGram/Cargo.toml -- -D warnings
 
-      - name: Build debug binary (no secrets)
-        env:
-          RUSTFLAGS: "-Awarnings"
-        run: cargo build --locked --manifest-path RunaGram/Cargo.toml --quiet
-
       - name: Unit tests
         env:
           RUSTFLAGS: "-Awarnings"
-        run: cargo test --locked --manifest-path RunaGram/Cargo.toml --quiet
+        run: cargo test --locked --profile ci --manifest-path RunaGram/Cargo.toml --quiet
 
       - name: Check without optional features (no miniapps)
         env:
